@@ -2,7 +2,7 @@ import { PPQ, parseProject, newProject, type Project, type Track, type TrackKind
 import { parseChord, transposeChord, progressionInKey, type Quality } from "../theory/chords.ts";
 
 export const PALETTE = ["#71cba7","#7a9ff2","#d49be8","#ecb66c","#e78e95","#73c7e6"];
-export const makeId = () => crypto.randomUUID();
+export const makeId = (): string => crypto.randomUUID();
 export function makeTrack(kind: Exclude<TrackKind,"audio">, index: number, id = makeId()): Track {
   const label = kind === "chord" ? "Harmony" : kind === "drum" ? "Drums" : "Melody";
   return {id,name:label,kind,instrument:kind==="chord"?"pad":kind==="drum"?"drums":"piano",gainDb:-6,pan:0,mute:false,solo:false,color:PALETTE[index%PALETTE.length],clips:[]};
