@@ -12,7 +12,8 @@
     "check": "npm run typecheck && npm test"
   },
   "devDependencies": {
-    "typescript": "^5.6.0",
-    "@types/node": "^22.0.0"
+    "@types/node": "^22.0.0",
+    "fake-indexeddb": "^6.2.9",
+    "typescript": "^5.6.0"
   }
 }

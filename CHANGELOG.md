@@ -1,3 +1,10 @@
+## Unreleased — transport and persistence (claude/transport-persistence)
+- `TempoMap`: exact tick↔seconds across stepped tempo changes (binary search, round-trip tested). `MeterMap`: bar/beat display, bar lookup, metronome clicks with bar-start accents for any time signature.
+- `Transport`: look-ahead scheduler on an injected audio clock and timer. play / pause / stop / seek, loop regions (including mid-song loops across tempo changes and loop-end note clipping), metronome, end-tick auto-stop, live tempo/provider/loop edits. Every event is cancellable; reanchoring never doubles or drops an event, and sounding notes keep ringing when only future events are re-planned.
+- `projectEventProvider`: Project → time-ordered note events (chord clips expand to pad voicings via `voiceChord`; mute/solo respected).
+- `WebAudioSink`: browser output with built-in synths, drum sounds, and a click. Typechecked only (needs a browser).
+- `IndexedDbProjectStore` + `MemoryProjectStore` (same `ProjectStore` contract): validated saves, migrating loads, separate audio store. Tested with fake-indexeddb through a real save → close → reopen cycle.
+
 ## Unreleased — project schema v2 (claude/project-schema)
 - Project model v2: `tempoMap` (stepped tempo changes), `timeSignatures` (bar-aligned changes), `mode`, track `instrument`/`color`, and a new `chord` clip kind that stores chord symbols so progressions stay editable.
 - `parseProject` / `validateProject`: JSON or object in, normalized `Project` out. Collects every problem with a path (`tracks[1].clips[0].notes[3].velocity: expected integer 1–127, got 200`).
