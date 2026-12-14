@@ -1,0 +1,25 @@
+name: Studio checks
+on:
+  push:
+    branches: [feat/studio-workspace]
+  pull_request:
+    branches: [main, feat/core-foundation, claude/theory-spelling, claude/project-schema, claude/transport-persistence, feat/studio-workspace]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-preview
+          path: dist/
