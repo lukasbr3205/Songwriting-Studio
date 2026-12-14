@@ -1,34 +1,289 @@
+// Project model (schema v2) with validation and migration.
+// Positions/durations are integer ticks (PPQ per quarter note). Tempo and meter live in maps
+// so playback, rendering and MIDI export all read the same source of truth.
+import { parseChord, pitchClass } from "../theory/chords.ts";
+
 export const PPQ = 480;
-export interface Note {
-  tick: number;
-  durationTicks: number;
-  pitch: number;
-  velocity: number;
-}
+export const PROJECT_VERSION = 2;
+
+export interface Note { tick: number; durationTicks: number; pitch: number; velocity: number }
 interface ClipBase { id: string; startTick: number; lengthTicks: number }
 export interface MidiClip extends ClipBase { kind: "midi"; notes: Note[] }
 export interface AudioClip extends ClipBase { kind: "audio"; audioId: string; offsetSeconds: number }
-export type Clip = MidiClip | AudioClip;
+/** A chord event; `tick` is relative to the clip start, `symbol` is e.g. "Cmaj7" or "F/A". */
+export interface ChordEvent { tick: number; durationTicks: number; symbol: string }
+export interface ChordClip extends ClipBase { kind: "chord"; chords: ChordEvent[] }
+export type Clip = MidiClip | AudioClip | ChordClip;
+
+export type TrackKind = "midi" | "drum" | "audio" | "chord";
 export interface Track {
   id: string;
   name: string;
-  kind: "midi" | "drum" | "audio";
+  kind: TrackKind;
+  instrument: string;
+  color?: string;
   gainDb: number;
   pan: number;
   mute: boolean;
   solo: boolean;
   clips: Clip[];
 }
+export interface TempoChange { tick: number; bpm: number }
+export interface TimeSignature { tick: number; numerator: number; denominator: number }
+export type Mode = "major" | "minor";
+
 export interface Project {
-  version: 1;
+  version: 2;
   id: string;
   name: string;
-  bpm: number;
   key: string;
+  mode: Mode;
   ppq: typeof PPQ;
+  tempoMap: TempoChange[];
+  timeSignatures: TimeSignature[];
   tracks: Track[];
 }
-export function newProject(id:string,name="Untitled"):Project {
+
+export const LIMITS = {
+  bpm: [20, 400], gainDb: [-60, 12], pan: [-1, 1], numerator: [1, 32],
+  denominators: [1, 2, 4, 8, 16, 32], maxTick: PPQ * 4 * 9999,
+  tracks: 128, clipsPerTrack: 5000, notesPerClip: 50000, chordsPerClip: 2000, tempoChanges: 1000,
+} as const;
+
+export function newProject(id: string, name = "Untitled"): Project {
   if (!id.trim()) throw new Error("Project id required");
-  return { version:1,id,name,bpm:80,key:"D",ppq:PPQ,tracks:[] };
+  return {
+    version: 2, id, name, key: "D", mode: "major", ppq: PPQ,
+    tempoMap: [{ tick: 0, bpm: 80 }],
+    timeSignatures: [{ tick: 0, numerator: 4, denominator: 4 }],
+    tracks: [],
+  };
+}
+
+export const beatTicks = (ts: TimeSignature) => (PPQ * 4) / ts.denominator;
+export const barTicks = (ts: TimeSignature) => ts.numerator * beatTicks(ts);
+
+export class ProjectValidationError extends Error {
+  readonly issues: string[];
+  constructor(issues: string[]) {
+    const shown = issues.slice(0, 20).map((i) => "  - " + i).join("\n");
+    const more = issues.length > 20 ? `\n  …and ${issues.length - 20} more` : "";
+    super(`Invalid project (${issues.length} problem${issues.length === 1 ? "" : "s"}):\n${shown}${more}`);
+    this.name = "ProjectValidationError";
+    this.issues = issues;
+  }
+}
+
+type Raw = Record<string, unknown>;
+const isObj = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
+
+const DEFAULT_INSTRUMENT: Record<string, string> = { midi: "piano", drum: "drums", audio: "audio", chord: "pad" };
+
+/** Upgrade older project JSON to the current shape (no validation; parseProject validates afterwards). */
+export function migrateProject(input: unknown): unknown {
+  if (!isObj(input)) return input;
+  let p: Raw = { ...input };
+  if (p.version === 1) {
+    const { bpm, ...rest } = p;
+    p = {
+      ...rest, version: 2, mode: "major",
+      tempoMap: [{ tick: 0, bpm }],
+      timeSignatures: [{ tick: 0, numerator: 4, denominator: 4 }],
+      tracks: Array.isArray(p.tracks)
+        ? p.tracks.map((t) => (isObj(t) ? { instrument: DEFAULT_INSTRUMENT[String(t.kind)] ?? "piano", ...t } : t))
+        : p.tracks,
+    };
+  }
+  return p;
+}
+
+class Issues {
+  list: string[] = [];
+  add(path: string, msg: string) { this.list.push(`${path}: ${msg}`); }
+  int(path: string, v: unknown, min: number, max: number): v is number {
+    if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) {
+      this.add(path, `expected integer ${min}–${max}, got ${show(v)}`); return false;
+    }
+    return true;
+  }
+  num(path: string, v: unknown, min: number, max: number): v is number {
+    if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max) {
+      this.add(path, `expected number ${min}–${max}, got ${show(v)}`); return false;
+    }
+    return true;
+  }
+  str(path: string, v: unknown, max = 200): v is string {
+    if (typeof v !== "string" || !v.trim() || v.length > max) {
+      this.add(path, `expected non-empty text up to ${max} characters, got ${show(v)}`); return false;
+    }
+    return true;
+  }
+  bool(path: string, v: unknown): v is boolean {
+    if (typeof v !== "boolean") { this.add(path, `expected true or false, got ${show(v)}`); return false; }
+    return true;
+  }
+}
+const show = (v: unknown) => { const s = JSON.stringify(v); return s === undefined ? String(v) : s.length > 40 ? s.slice(0, 37) + "…" : s; };
+
+export type ValidationResult = { ok: true; project: Project } | { ok: false; issues: string[] };
+
+export function validateProject(input: unknown): ValidationResult {
+  const e = new Issues();
+  const raw = migrateProject(input);
+  if (!isObj(raw)) return { ok: false, issues: ["project: expected a JSON object"] };
+
+  const v = raw.version;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1) e.add("version", `missing or invalid (got ${show(v)})`);
+  else if (v > PROJECT_VERSION) e.add("version", `${v} is newer than this app supports (${PROJECT_VERSION}); update the app before opening this project`);
+
+  e.str("id", raw.id, 128);
+  e.str("name", raw.name);
+  if (e.str("key", raw.key, 3)) { try { pitchClass(raw.key); } catch { e.add("key", `not a note name: ${show(raw.key)}`); } }
+  if (raw.mode !== "major" && raw.mode !== "minor") e.add("mode", `expected "major" or "minor", got ${show(raw.mode)}`);
+  if (raw.ppq !== PPQ) e.add("ppq", `expected ${PPQ}, got ${show(raw.ppq)}`);
+
+  // tempo map
+  const tempoMap: TempoChange[] = [];
+  if (!Array.isArray(raw.tempoMap) || raw.tempoMap.length === 0) e.add("tempoMap", "expected at least one entry, e.g. [{ tick: 0, bpm: 90 }]");
+  else if (raw.tempoMap.length > LIMITS.tempoChanges) e.add("tempoMap", `too many entries (max ${LIMITS.tempoChanges})`);
+  else raw.tempoMap.forEach((t, i) => {
+    const p = `tempoMap[${i}]`;
+    if (!isObj(t)) return e.add(p, "expected an object");
+    const okT = e.int(`${p}.tick`, t.tick, 0, LIMITS.maxTick);
+    const okB = e.num(`${p}.bpm`, t.bpm, LIMITS.bpm[0], LIMITS.bpm[1]);
+    if (okT && okB) {
+      if (i === 0 && t.tick !== 0) e.add(`${p}.tick`, "first tempo entry must start at tick 0");
+      if (i > 0 && (t.tick as number) <= tempoMap[tempoMap.length - 1].tick) e.add(`${p}.tick`, "tempo changes must be in strictly increasing tick order");
+      tempoMap.push({ tick: t.tick as number, bpm: t.bpm as number });
+    }
+  });
+
+  // time signatures
+  const timeSignatures: TimeSignature[] = [];
+  if (!Array.isArray(raw.timeSignatures) || raw.timeSignatures.length === 0) e.add("timeSignatures", "expected at least one entry, e.g. [{ tick: 0, numerator: 4, denominator: 4 }]");
+  else if (raw.timeSignatures.length > LIMITS.tempoChanges) e.add("timeSignatures", `too many entries (max ${LIMITS.tempoChanges})`);
+  else raw.timeSignatures.forEach((t, i) => {
+    const p = `timeSignatures[${i}]`;
+    if (!isObj(t)) return e.add(p, "expected an object");
+    const okT = e.int(`${p}.tick`, t.tick, 0, LIMITS.maxTick);
+    const okN = e.int(`${p}.numerator`, t.numerator, LIMITS.numerator[0], LIMITS.numerator[1]);
+    const okD = (LIMITS.denominators as readonly number[]).includes(t.denominator as number);
+    if (!okD) e.add(`${p}.denominator`, `expected one of ${LIMITS.denominators.join(", ")}, got ${show(t.denominator)}`);
+    if (okT && okN && okD) {
+      const ts = { tick: t.tick as number, numerator: t.numerator as number, denominator: t.denominator as number };
+      if (i === 0 && ts.tick !== 0) e.add(`${p}.tick`, "first time signature must start at tick 0");
+      if (i > 0) {
+        const prev = timeSignatures[timeSignatures.length - 1];
+        if (ts.tick <= prev.tick) e.add(`${p}.tick`, "time signature changes must be in strictly increasing tick order");
+        else if ((ts.tick - prev.tick) % barTicks(prev) !== 0) e.add(`${p}.tick`, `must fall on a bar line of the previous ${prev.numerator}/${prev.denominator} section (a multiple of ${barTicks(prev)} ticks after tick ${prev.tick})`);
+      }
+      timeSignatures.push(ts);
+    }
+  });
+
+  // tracks
+  const tracks: Track[] = [];
+  const trackIds = new Map<string, number>();
+  const clipIds = new Map<string, string>();
+  if (!Array.isArray(raw.tracks)) e.add("tracks", "expected an array");
+  else if (raw.tracks.length > LIMITS.tracks) e.add("tracks", `too many tracks (max ${LIMITS.tracks})`);
+  else raw.tracks.forEach((t, i) => {
+    const p = `tracks[${i}]`;
+    if (!isObj(t)) return e.add(p, "expected an object");
+    const okId = e.str(`${p}.id`, t.id, 128);
+    if (okId) {
+      if (trackIds.has(t.id as string)) e.add(`${p}.id`, `duplicate track id ${show(t.id)} (also used by tracks[${trackIds.get(t.id as string)}])`);
+      else trackIds.set(t.id as string, i);
+    }
+    e.str(`${p}.name`, t.name);
+    const kindOk = t.kind === "midi" || t.kind === "drum" || t.kind === "audio" || t.kind === "chord";
+    if (!kindOk) e.add(`${p}.kind`, `expected "midi", "drum", "audio" or "chord", got ${show(t.kind)}`);
+    e.str(`${p}.instrument`, t.instrument, 64);
+    if (t.color !== undefined && (typeof t.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(t.color))) e.add(`${p}.color`, `expected a hex colour like "#4f8cff", got ${show(t.color)}`);
+    e.num(`${p}.gainDb`, t.gainDb, LIMITS.gainDb[0], LIMITS.gainDb[1]);
+    e.num(`${p}.pan`, t.pan, LIMITS.pan[0], LIMITS.pan[1]);
+    e.bool(`${p}.mute`, t.mute);
+    e.bool(`${p}.solo`, t.solo);
+
+    const clips: Clip[] = [];
+    if (!Array.isArray(t.clips)) e.add(`${p}.clips`, "expected an array");
+    else if (t.clips.length > LIMITS.clipsPerTrack) e.add(`${p}.clips`, `too many clips (max ${LIMITS.clipsPerTrack})`);
+    else t.clips.forEach((c, j) => {
+      const cp = `${p}.clips[${j}]`;
+      if (!isObj(c)) return e.add(cp, "expected an object");
+      if (e.str(`${cp}.id`, c.id, 128)) {
+        const prev = clipIds.get(c.id as string);
+        if (prev) e.add(`${cp}.id`, `duplicate clip id ${show(c.id)} (also used at ${prev}); clip ids must be unique across the whole project`);
+        else clipIds.set(c.id as string, cp);
+      }
+      const okS = e.int(`${cp}.startTick`, c.startTick, 0, LIMITS.maxTick);
+      const okL = e.int(`${cp}.lengthTicks`, c.lengthTicks, 1, LIMITS.maxTick);
+      const expected = { midi: "midi", drum: "midi", audio: "audio", chord: "chord" }[t.kind as string];
+      if (kindOk && c.kind !== expected) { e.add(`${cp}.kind`, `a "${t.kind}" track can only hold "${expected}" clips, got ${show(c.kind)}`); return; }
+      if (!okS || !okL) return;
+      const len = c.lengthTicks as number;
+      if (c.kind === "midi") {
+        if (!Array.isArray(c.notes)) return e.add(`${cp}.notes`, "expected an array");
+        if (c.notes.length > LIMITS.notesPerClip) return e.add(`${cp}.notes`, `too many notes (max ${LIMITS.notesPerClip})`);
+        c.notes.forEach((n, k) => {
+          const np = `${cp}.notes[${k}]`;
+          if (!isObj(n)) return e.add(np, "expected an object");
+          const a = e.int(`${np}.tick`, n.tick, 0, LIMITS.maxTick);
+          const b = e.int(`${np}.durationTicks`, n.durationTicks, 1, LIMITS.maxTick);
+          e.int(`${np}.pitch`, n.pitch, 0, 127);
+          e.int(`${np}.velocity`, n.velocity, 1, 127);
+          if (a && b && (n.tick as number) + (n.durationTicks as number) > len) e.add(np, `ends at tick ${(n.tick as number) + (n.durationTicks as number)}, past the clip length of ${len} (note ticks are relative to the clip start)`);
+        });
+        clips.push({ kind: "midi", id: c.id as string, startTick: c.startTick as number, lengthTicks: len, notes: c.notes as Note[] });
+      } else if (c.kind === "audio") {
+        e.str(`${cp}.audioId`, c.audioId, 128);
+        e.num(`${cp}.offsetSeconds`, c.offsetSeconds, 0, 86400);
+        clips.push({ kind: "audio", id: c.id as string, startTick: c.startTick as number, lengthTicks: len, audioId: c.audioId as string, offsetSeconds: c.offsetSeconds as number });
+      } else if (c.kind === "chord") {
+        if (!Array.isArray(c.chords)) return e.add(`${cp}.chords`, "expected an array");
+        if (c.chords.length > LIMITS.chordsPerClip) return e.add(`${cp}.chords`, `too many chords (max ${LIMITS.chordsPerClip})`);
+        c.chords.forEach((n, k) => {
+          const np = `${cp}.chords[${k}]`;
+          if (!isObj(n)) return e.add(np, "expected an object");
+          const a = e.int(`${np}.tick`, n.tick, 0, LIMITS.maxTick);
+          const b = e.int(`${np}.durationTicks`, n.durationTicks, 1, LIMITS.maxTick);
+          if (e.str(`${np}.symbol`, n.symbol, 24)) { try { parseChord(n.symbol); } catch { e.add(`${np}.symbol`, `unsupported chord symbol ${show(n.symbol)}`); } }
+          if (a && b && (n.tick as number) + (n.durationTicks as number) > len) e.add(np, `ends at tick ${(n.tick as number) + (n.durationTicks as number)}, past the clip length of ${len}`);
+        });
+        clips.push({ kind: "chord", id: c.id as string, startTick: c.startTick as number, lengthTicks: len, chords: c.chords as ChordEvent[] });
+      } else e.add(`${cp}.kind`, `expected "midi", "audio" or "chord", got ${show(c.kind)}`);
+    });
+    if (kindOk) tracks.push({
+      id: t.id as string, name: t.name as string, kind: t.kind as TrackKind, instrument: t.instrument as string,
+      ...(t.color ? { color: t.color as string } : {}),
+      gainDb: t.gainDb as number, pan: t.pan as number, mute: t.mute as boolean, solo: t.solo as boolean, clips,
+    });
+  });
+
+  if (e.list.length) return { ok: false, issues: e.list };
+  return {
+    ok: true,
+    project: {
+      version: 2, id: raw.id as string, name: raw.name as string, key: raw.key as string, mode: raw.mode as Mode,
+      ppq: PPQ, tempoMap, timeSignatures, tracks,
+    },
+  };
+}
+
+/** Parse and validate project JSON (string or already-parsed value). Throws ProjectValidationError. */
+export function parseProject(input: string | unknown): Project {
+  let value: unknown = input;
+  if (typeof input === "string") {
+    try { value = JSON.parse(input); }
+    catch (err) { throw new ProjectValidationError([`not valid JSON (${(err as Error).message})`]); }
+  }
+  const r = validateProject(value);
+  if (!r.ok) throw new ProjectValidationError(r.issues);
+  return r.project;
+}
+
+export function bpmAt(project: Pick<Project, "tempoMap">, tick: number): number {
+  let bpm = project.tempoMap[0].bpm;
+  for (const t of project.tempoMap) { if (t.tick <= tick) bpm = t.bpm; else break; }
+  return bpm;
 }
