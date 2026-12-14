@@ -1,6 +1,7 @@
 // Browser sound output for the transport: small built-in synths and drum sounds, no samples or paid services.
 import type { Sink, TransportEvent } from "./transport.ts";
 
+import { pluckSource } from "./pluck.ts";
 import { Channel } from "./mix.ts";
 export const samples = new Map<string, AudioBuffer>();
 type AudioEv = Extract<TransportEvent, { kind: "audio" }>;
@@ -108,6 +109,23 @@ export class WebAudioSink implements Sink {
   private tone(ev: NoteEv, at: number, dur: number): Voice {
     const ctx = this.ctx;
     const vel = (ev.velocity / 127) * dbToGain(ev.gainDb);
+    if (ev.instrument === "guitar") {
+      const src = pluckSource(ctx, ev.pitch);
+      const { input, nodes } = this.out(ev.pan, vel * 0.49, at, this.bus(ev));
+      const color = ctx.createBiquadFilter();
+      color.type = "lowpass";
+      color.frequency.value = Math.min(ctx.sampleRate / 2, Math.max(
+        midiToHz(ev.pitch) * 1.5, 1050 + 6800 * (ev.velocity / 127) ** 2,
+      ));
+      src.connect(color).connect(input);
+      nodes.push(color);
+      const end = at + dur + 0.045;
+      input.gain.setValueAtTime(vel * 0.49, at + dur);
+      input.gain.linearRampToValueAtTime(0, end);
+      src.start(at);
+      src.stop(end);
+      return this.make([src], nodes, input, end);
+    }
     const pad = ev.instrument === "pad";
     const bass = ev.instrument === "bass";
     const peak = vel * (pad ? 0.16 : bass ? 0.5 : 0.3);

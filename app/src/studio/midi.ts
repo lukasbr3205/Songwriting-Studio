@@ -63,7 +63,7 @@ export function midi(project: Project) {
         tick: 0,
         data: [
           192 + ch,
-          t.instrument === "bass" ? 33 : t.instrument === "pad" ? 89 : 0,
+          t.instrument === "guitar" ? 25 : t.instrument === "bass" ? 33 : t.instrument === "pad" ? 89 : 0,
         ],
       });
     track.push({
