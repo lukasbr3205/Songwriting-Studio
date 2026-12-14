@@ -1,27 +1,11 @@
 # Architecture
 
-Status: proposed replacement, not recovered Pocket Rehearsal source.
+The static studio uses TypeScript, DOM event delegation and native browser audio. The build compiles ES modules and copies the two HTML entry points and their styles to `dist/`. All URLs are relative for hosting under a repository path.
 
-## Decisions
-- Local-first React + TypeScript + Vite UI, with a framework-independent theory and project model.
-- Audio scheduling against the Web Audio clock; evaluate Tone.js for transport and synthesis.
-- IndexedDB for project records and separately keyed recordings; versioned JSON plus media backup.
-- Browser MIDI import/export, microphone capture, and offline audio rendering.
-- Lesson content is data, not UI code. Coach offers hints, questions and explanations without a paid API.
-- Keep the original deployment untouched; only switch after acceptance testing and explicit approval.
-- Keep repository private. Free private-repository hosting must be verified separately; do not assume GitHub Pages supports it on the current plan.
+- **Source of truth.** `storage/project.ts` validates schema v2 and migrates v1. Placements are integer ticks at 480 per quarter. Every arrangement edit passes through a validated project snapshot and undo history. Mixer effects and chord section names are optional for older documents.
+- **Transport.** `audio/transport.ts` schedules against AudioContext time. The lookahead timer feeds the audio clock. Tempo, meter and seek anchors handle changes, loop wraps and count-in. `audio/events.ts` expands chord voicings and chases sustained notes and audio offsets when playback starts inside a clip.
+- **Media.** An AudioWorklet sends aligned PCM blocks to the recorder. IndexedDB stores audio separately from the project. Decoded buffers and waveform caches stay in memory. Offline rendering uses the same synth and effects routing. MIDI writing uses project note events without rendering effects.
+- **Editor.** `studio/main.ts` owns selection, rendering, file actions and history. Keep model operations pure in editing, arrange, parts and theory modules. The note editor and recording bridge register their own handlers. The songbook stores project-linked entries in localStorage. Lesson completion is keyed by stable lesson ID across projects.
+- **Education.** Lesson records feed both the studio and the standalone reader. Workbook pages reuse theory, guitar voicing and timing data. Video checks are opt-in network tests. Studio checks need no network after installation.
 
-## Model boundaries
-Musical positions and durations use integer ticks (480 per quarter note); MIDI notes 0–127; velocities 1–127; tempo BPM; gain in dB; pan -1 to 1. The arrangement, piano roll, mixer, playback and exports read the same model. Audio clips reference separately stored assets. The transport is transient, never persisted as project content.
-
-## Acceptance gates
-M0: recover original project files and verify a reproducible local build; otherwise explicitly authorize a replacement.
-M1: theory tests, project schema, IndexedDB round trip, audio-clock transport, save/reopen.
-M2: editable piano roll, drum grid, MIDI export.
-M3: arrangement, mixer and offline rendering.
-M4: chord progression builder, guitar voicings, backing patterns.
-M5: microphone capture, takes, latency handling, tuner.
-M6: interactive lessons, ear training and offline coach.
-M7: songbook, verified educational videos, accessibility and polish.
-
-Current branch delivers only documentation and a small tested-by-design theory/project seed; it does not claim any milestone is complete.
+See [the contributor guide](COLLABORATION.md) for branch ownership and testing. Keep runtime data, screenshots of personal projects and credentials out of Git.

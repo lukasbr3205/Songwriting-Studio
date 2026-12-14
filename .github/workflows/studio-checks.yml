@@ -1,9 +1,9 @@
 name: Studio checks
 on:
   push:
-    branches: [feat/studio-workspace]
+    branches: [feat/studio-workspace, feat/pocket-studio]
   pull_request:
-    branches: [main, feat/core-foundation, claude/theory-spelling, claude/project-schema, claude/transport-persistence, feat/studio-workspace]
+    branches: [main, feat/core-foundation, claude/theory-spelling, claude/project-schema, claude/transport-persistence, feat/studio-workspace, feat/pocket-studio]
 permissions:
   contents: read
 jobs:
