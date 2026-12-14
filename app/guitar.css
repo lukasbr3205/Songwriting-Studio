@@ -1,0 +1,37 @@
+.guitar-panel {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+.guitar-panel p {
+  margin: 0.5rem 0;
+}
+.guitar-grip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.guitar-grip > div {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.guitar-grip select {
+  max-width: 100%;
+}
+.guitar-neck {
+  width: 9rem;
+  max-width: 100%;
+  flex: none;
+}
+.guitar-neck text {
+  font: 13px system-ui;
+  fill: currentColor;
+  text-anchor: middle;
+}
+.guitar-neck circle {
+  fill: var(--accent, currentColor);
+}
+.guitar-neck g {
+  opacity: 0.55;
+}

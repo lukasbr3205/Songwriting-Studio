@@ -1,20 +1,36 @@
-# Songwriting Studio / Pocket Rehearsal
+# Pocket Rehearsal
 
-This private repository is intended to become the shared source of truth for the songwriting studio, editable by ChatGPT and Claude Code.
+A local-first songwriting studio for guitarists and singers. Play the eight-bar **Blue Hour** sketch or choose **New** to start empty. Save projects in the browser, record and compare takes, edit chord sections and MIDI, or practice with 60 guided lessons.
 
-Existing live site: https://pocket-rehearsal.bracedbison32.chatgpt.site
+[Studio preview](https://pocket-rehearsal-studio-preview.bracedbison32.chatgpt.site) · [User guide](docs/STUDIO-PREVIEW.md) · [How the code works](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOY.md)
 
-## Migration status
+## Shared development
 
-The original ChatGPT Sites application source has not yet been exported. This repository is not a copy of the deployed website and does not currently deploy it.
+[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. The current integration branch is **feat/pocket-studio**.
 
-## Workflow
+Use Node 24 with npm. Run the following from a fresh checkout.
 
-1. Export the original application source (not merely its plugin manifest or browser-rendered HTML).
-2. Import the source, excluding credentials, recordings, and private user data.
-3. Establish local development and tests, then configure deployment.
-4. Use separate branches and pull requests for ChatGPT and Claude Code changes. Review and merge before deploying.
+```sh
+git clone --branch feat/pocket-studio https://github.com/lukasbr3205/Songwriting-Studio.git
+cd Songwriting-Studio
+npm ci
+npm run check
+npm run build
+npm run preview
+```
 
-## Product scope
+Open [the local studio](http://127.0.0.1:4173/). Rebuild after source edits. The production app uses browser APIs, with no API keys, external instruments or runtime npm dependencies. The preview URL above is owner-only. Anyone with repository access can run the same build locally.
 
-Editable chord progressions, guitar practice and transposition, guided songwriting lessons, multitrack arrangement, recording and take comparison, production planning, songbook, and MIDI export.
+## Learning materials
+
+The six paths cover melody, harmony, guitar, voice and ear training, lyrics, and production. Each session includes a 25-minute practice sequence and a ten-page workbook. Choose **Lessons**, open a lesson and select **Read or print notes**. Page three links to the named teacher's YouTube video. The optional online check validates oEmbed titles, channels, video lengths and chapter start times.
+
+```sh
+node --experimental-strip-types scripts/verify-lessons.mjs
+```
+
+Edit [lesson data](app/src/studio/lessons.ts), [workbook text](app/src/studio/curriculum/notes.ts), [practice checks](app/src/studio/curriculum/checkpoints.ts) and [references](app/src/studio/curriculum/videos.ts) together. Preserve lesson IDs for existing learners. [Print the whole set](docs/WORKBOOKS.md) from the checked-in sources.
+
+## Data and recovery
+
+Save your project before closing. Use separate backups for project JSON, songbook text, original recordings and the stereo mix. Storage is local to each browser and site origin. Clearing site data can remove all local work. The [sanitized archive](legacy/pocket-rehearsal/README.md) is separate from the app and the [original deployment](https://pocket-rehearsal.bracedbison32.chatgpt.site).

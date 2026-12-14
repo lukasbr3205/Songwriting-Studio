@@ -1,11 +1,5 @@
-# Legacy migration
+# Original Site recovery
 
-Live reference: https://pocket-rehearsal.bracedbison32.chatgpt.site
+The owner-authorized Sites source checkout provided the complete tracked version 3 source. The [archived copy](../legacy/pocket-rehearsal/README.md) removes personal identifiers, private links and deployment identity. The original application and its live configuration were left intact. Its Vinext build and hosted integrations are independent from the GitHub app.
 
-The original plugin package has two metadata files only. Application source, build configuration, dependencies and backend implementation have not been recovered. Do not assume the website is purely static. A browser bundle is not equivalent to the original source.
-
-If an authorized site editor offers export, download it. Otherwise obtain browser-visible resources as reference only, without attempting to bypass access restrictions. Review for secrets, user recordings, personal data, and third-party licensing before committing. Archive verified original source separately under legacy/pocket-rehearsal. Preserve the current deployment.
-
-If no source export exists, build an independently implemented replacement under app/ after agreement. Never label the replacement recovered source. Do not change live DNS or deployment until the owner approves.
-
-To share privately with Claude: download a ZIP of the relevant GitHub branch while signed in, inspect for private material, and upload to Claude. Return its proposed patch or review in chat; ChatGPT can apply it on a separate branch. No access tokens in chat.
+The original included a loop builder, guide notes, guitar fingering search, MIDI generation, vocal takes, waveform editing, a review room and links to private resources. The studio adapts guitar shapes, guide-note practice, backing patterns, local take comparison and exports to the existing schema-v2 arrangement and audio clock. It adds variable chord lengths, named sections, shared MIDI and audio editing, lesson paths and project notebooks. Private resource links and hosted review accounts were excluded. There is no automated transfer of private projects or recordings between origins.
