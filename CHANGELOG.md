@@ -1,3 +1,10 @@
+## Unreleased — studio interface and curriculum
+
+- Added independent browser studio UI built on the existing schema v2, transport, Web Audio, theory and IndexedDB core.
+- Editable chord symbols and per-chord durations, track/clip arrangement, piano roll, drum grid, mixer, transport, undo/redo and local projects.
+- Added 22 original 25-minute lessons with relevant video references, checklists, reflections and a lesson timer.
+- Added static build/preview scripts and seven studio-model tests. Existing live site unchanged. Full browser and dependency validation outstanding.
+
 ## Unreleased — transport and persistence (claude/transport-persistence)
 - `TempoMap`: exact tick↔seconds across stepped tempo changes (binary search, round-trip tested). `MeterMap`: bar/beat display, bar lookup, metronome clicks with bar-start accents for any time signature.
 - `Transport`: look-ahead scheduler on an injected audio clock and timer. play / pause / stop / seek, loop regions (including mid-song loops across tempo changes and loop-end note clipping), metronome, end-tick auto-stop, live tempo/provider/loop edits. Every event is cancellable; reanchoring never doubles or drops an event, and sounding notes keep ringing when only future events are re-planned.
