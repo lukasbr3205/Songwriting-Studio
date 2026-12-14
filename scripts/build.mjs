@@ -4,4 +4,7 @@ rmSync("dist",{recursive:true,force:true});
 const result=spawnSync(process.execPath,["node_modules/typescript/bin/tsc","-p","tsconfig.browser.json"],{stdio:"inherit"});
 if(result.status!==0) process.exit(result.status??1);
 mkdirSync("dist",{recursive:true});cpSync("app/index.html","dist/index.html");cpSync("app/studio.css","dist/studio.css");
+cpSync("app/arrange.css","dist/arrange.css");
+cpSync("app/guitar.css","dist/guitar.css");
+cpSync("app/songbook.css","dist/songbook.css");
 console.log("Built dist/ — serve using any static HTTP server.");

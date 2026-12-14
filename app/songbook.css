@@ -1,0 +1,67 @@
+#songbook {
+  max-width: 76rem;
+  margin-inline: auto;
+  padding-block: 1rem;
+  overflow-wrap: anywhere;
+}
+#songbook :is(.sb-head,.sb-head>div:last-child,.sb-tools,.sb-add,.sb-prompt) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+#songbook .sb-head {
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+#songbook h1 { margin: .25rem 0; font-size: 1.7rem }
+#songbook small { color: #c0c2d0; font-size: .86rem; line-height: 1.5 }
+#songbook .sb-layout {
+  display: grid;
+  grid-template-columns: minmax(15rem,23%) minmax(0,1fr);
+  gap: 1rem;
+  align-items: start;
+}
+#songbook :is(.sb-shelf,.sb-editor) {
+  display: grid;
+  gap: .9rem;
+  background: #1c1e25;
+  border: 1px solid #353842;
+  border-radius: .85rem;
+  padding: 1rem;
+  min-width: 0;
+  grid-template-columns: minmax(0,1fr);
+}
+#songbook .sb-add select { flex: 1 }
+#sb-list { display: grid; gap: .2rem; overflow-y: auto; max-height: 45vh }
+#sb-list button { display: grid; gap: .15rem; text-align: left; background: transparent; border-color: transparent; padding: .55rem .7rem; }
+#sb-list button strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0 }
+#sb-list button:hover { background: #2a2c36 }
+#sb-list [aria-current=true] { background: #352e49; border-color: #77639d; color: #f6f3ff }
+#sb-list [aria-current=true] small { color: #cbbaff }
+#songbook .sb-record { display: grid; gap: .7rem; border-top: 1px solid #353842; padding-top: .95rem }
+#songbook .sb-editor { padding: clamp(1rem,2.6vw,2.4rem) }
+#sb-title { font-size: 1.55rem; font-weight: 650; padding: .3rem 0; background: none; border-color: transparent }
+#sb-title:hover { border-bottom-color: #77639d }
+#sb-text {
+  width: 100%;
+  min-height: 17rem;
+  resize: vertical;
+  padding: .05rem .8rem;
+  border-color: transparent;
+  font: 1.15rem/2.15rem Georgia,serif;
+  background: repeating-linear-gradient(to bottom,transparent 0 calc(2.15rem - 1px),#32343e calc(2.15rem - 1px) 2.15rem);
+}
+#songbook .sb-prompt { padding: .7rem 1rem; background: #262532; border-left: 3px solid #b9a0ff; border-radius: .25rem }
+#sb-cue { flex: 1 1 14rem; color: #e2dcf5; line-height: 1.6 }
+#songbook .sb-tools .danger,#sb-count+button { margin-left: auto }
+#songbook .sb-versions { border-top: 1px solid #353842; padding-top: 1rem }
+#songbook summary { cursor: pointer; color: #cbbaff; padding: .3rem 0 }
+#songbook pre { white-space: pre-wrap; font: inherit }
+#songbook :is(input,select,button,textarea) { max-width: 100%; min-width: 0 }
+#songbook :focus-visible { outline: 2px solid #cbbaff; outline-offset: -2px }
+@media(max-width: 760px){
+ #songbook .sb-layout { grid-template-columns: minmax(0,1fr) }
+ #sb-list { max-height: 9rem }
+ #songbook .sb-record { display: flex; flex-wrap: wrap; align-items: center }
+}

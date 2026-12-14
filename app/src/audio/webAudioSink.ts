@@ -1,6 +1,9 @@
 // Browser sound output for the transport: small built-in synths and drum sounds, no samples or paid services.
 import type { Sink, TransportEvent } from "./transport.ts";
 
+import { Channel } from "./mix.ts";
+export const samples = new Map<string, AudioBuffer>();
+type AudioEv = Extract<TransportEvent, { kind: "audio" }>;
 type NoteEv = Extract<TransportEvent, { kind: "note" }>;
 interface Voice { stop(at?: number): void; end: number }
 
@@ -8,12 +11,13 @@ const dbToGain = (db: number) => Math.pow(10, db / 20);
 const midiToHz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 export class WebAudioSink implements Sink {
-  readonly ctx: AudioContext;
+  readonly ctx: AudioContext | OfflineAudioContext;
+  private channels = new Map<string,Channel>();
   private master: GainNode;
   private voices = new Set<Voice>();
   private noise?: AudioBuffer;
 
-  constructor(ctx: AudioContext, masterGain = 0.8) {
+  constructor(ctx: AudioContext | OfflineAudioContext, masterGain = 0.8) {
     this.ctx = ctx;
     this.master = ctx.createGain();
     this.master.gain.value = masterGain;
@@ -26,8 +30,8 @@ export class WebAudioSink implements Sink {
 
   schedule(ev: TransportEvent, when: number, durationSeconds: number): unknown {
     const t = Math.max(when, this.ctx.currentTime);
-    const voice = ev.kind === "click" ? this.click(ev.accent, t) : ev.drum ? this.drum(ev, t) : this.tone(ev, t, durationSeconds);
-    this.voices.add(voice);
+    const voice = ev.kind === "audio" ? this.sample(ev, t, durationSeconds, t - when) : ev.kind === "click" ? this.click(ev.accent, t) : ev.drum ? this.drum(ev, t) : this.tone(ev, t, durationSeconds);
+    if (voice.end > t) this.voices.add(voice);
     return voice;
   }
 
@@ -37,20 +41,50 @@ export class WebAudioSink implements Sink {
     const t = this.ctx.currentTime;
     for (const v of this.voices) v.stop(t);
     this.voices.clear();
+    for (const channel of this.channels.values()) channel.disconnect();
+    this.channels.clear();
   }
 
-  // ---- voices ----
+  resetTracks() { this.silence(); }
+  level(id: string) { return this.channels.get(id)?.peak() ?? 0; }
 
-  private out(pan: number, gain: number, at: number): { input: GainNode; nodes: AudioNode[] } {
+  private bus(ev: NoteEv | AudioEv): GainNode {
+    let channel = this.channels.get(ev.trackId);
+    if (!channel) {
+      channel = new Channel(this.master, ev.fx);
+      this.channels.set(ev.trackId, channel);
+    }
+    return channel.input;
+  }
+
+  private sample(ev: AudioEv, at: number, dur: number, late: number): Voice {
+    const buffer = samples.get(ev.audioId);
+    const offset = ev.offsetSeconds + late;
+    if (!buffer || offset >= buffer.duration || dur <= late) return { stop() {}, end: at };
+    const length = Math.min(buffer.duration - offset, dur - late);
+    const gain = dbToGain(ev.gainDb);
+    const { input, nodes } = this.out(ev.pan, 0, at, this.bus(ev));
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(input);
+    const fade = Math.min(length / 2, 0.003);
+    input.gain.linearRampToValueAtTime(gain, at + fade);
+    input.gain.setValueAtTime(gain, at + length - fade);
+    input.gain.linearRampToValueAtTime(0, at + length);
+    src.start(at, offset, length);
+    return this.make([src], nodes, input, at + length);
+  }
+
+  private out(pan: number, gain: number, at: number, bus = this.master): { input: GainNode; nodes: AudioNode[] } {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(gain, at);
     const nodes: AudioNode[] = [g];
     if (typeof this.ctx.createStereoPanner === "function") {
       const p = this.ctx.createStereoPanner();
       p.pan.value = Math.max(-1, Math.min(1, pan));
-      g.connect(p).connect(this.master);
+      g.connect(p).connect(bus);
       nodes.push(p);
-    } else g.connect(this.master);
+    } else g.connect(bus);
     return { input: g, nodes };
   }
 
@@ -77,14 +111,14 @@ export class WebAudioSink implements Sink {
     const pad = ev.instrument === "pad";
     const bass = ev.instrument === "bass";
     const peak = vel * (pad ? 0.16 : bass ? 0.5 : 0.3);
-    const { input, nodes } = this.out(ev.pan, 0.0001, at);
-    const attack = pad ? 0.08 : 0.005;
+    const { input, nodes } = this.out(ev.pan, 0.0001, at, this.bus(ev));
+    const attack = Math.min(dur / 2, pad ? 0.08 : 0.005);
     const release = pad ? 0.25 : bass ? 0.08 : 0.2;
     const end = at + Math.max(dur, 0.05);
     input.gain.setValueAtTime(0.0001, at);
     input.gain.linearRampToValueAtTime(peak, at + attack);
     if (!pad) input.gain.exponentialRampToValueAtTime(peak * (bass ? 0.7 : 0.35), at + Math.min(0.6, dur));
-    input.gain.setValueAtTime(input.gain.value || peak * 0.35, end);
+    input.gain.setValueAtTime(peak * (pad ? 1 : bass ? 0.7 : 0.35), end);
     input.gain.exponentialRampToValueAtTime(0.0001, end + release);
 
     const filter = ctx.createBiquadFilter();
@@ -126,7 +160,7 @@ export class WebAudioSink implements Sink {
   private drum(ev: NoteEv, at: number): Voice {
     const ctx = this.ctx;
     const vel = (ev.velocity / 127) * dbToGain(ev.gainDb);
-    const { input, nodes } = this.out(ev.pan, vel * 0.6, at);
+    const { input, nodes } = this.out(ev.pan, vel * 0.6, at, this.bus(ev));
     const p = ev.pitch;
     const sources: AudioScheduledSourceNode[] = [];
     let end = at + 0.2;

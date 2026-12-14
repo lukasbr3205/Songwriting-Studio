@@ -1,7 +1,7 @@
 import { PPQ, parseProject, newProject, type Project, type Track, type TrackKind, type ChordClip, type MidiClip, type Clip } from "../storage/project.ts";
 import { parseChord, transposeChord, progressionInKey, type Quality } from "../theory/chords.ts";
 
-export const PALETTE = ["#71cba7","#7a9ff2","#d49be8","#ecb66c","#e78e95","#73c7e6"];
+export const PALETTE = ["#b9a0ff","#6fd4c0","#77b5ff","#ffab78","#e78e95","#73c7e6"];
 export const makeId = (): string => crypto.randomUUID();
 export function makeTrack(kind: Exclude<TrackKind,"audio">, index: number, id = makeId()): Track {
   const label = kind === "chord" ? "Harmony" : kind === "drum" ? "Drums" : "Melody";
@@ -9,7 +9,7 @@ export function makeTrack(kind: Exclude<TrackKind,"audio">, index: number, id = 
 }
 export function parseProgression(text:string):string[] {
   const symbols=text.trim().split(/[\s,;|]+/).filter(Boolean);
-  if(!symbols.length || symbols.length>128) throw new Error("Enter 1–128 chord symbols, separated by spaces or commas.");
+  if(!symbols.length || symbols.length>2000) throw new Error("Enter 1–2000 chord symbols, separated by spaces or commas.");
   for(const token of symbols) parseChordToken(token);
   return symbols;
 }
@@ -32,7 +32,7 @@ export function progressionPreview(text:string):string {
   return parseProgression(text).map(token=>{const {symbol,beats}=parseChordToken(token);return symbol+(beats===undefined?"":" ("+beats+" beats)")+": "+parseChord(symbol).notes.join(" ")}).join(" · ");
 }
 export function chordClip(symbols:string[],beats:number,startTick:number,id=makeId()):ChordClip {
-  if(!Number.isInteger(beats*PPQ)||beats<=0||beats>32||!Number.isInteger(startTick)||startTick<0||!symbols.length||symbols.length>128) throw new Error("Invalid chord clip timing or length.");
+  if(!Number.isInteger(beats*PPQ)||beats<=0||beats>32||!Number.isInteger(startTick)||startTick<0||!symbols.length||symbols.length>2000) throw new Error("Invalid chord clip timing or length.");
   let tick=0;
   const chords=symbols.map(token=>{const parsed=parseChordToken(token);const durationTicks=(parsed.beats??beats)*PPQ;const ch={symbol:parsed.symbol,tick,durationTicks};tick+=durationTicks;return ch});
   return {kind:"chord",id,startTick,lengthTicks:tick,chords};

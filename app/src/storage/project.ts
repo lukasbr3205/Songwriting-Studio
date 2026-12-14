@@ -12,11 +12,16 @@ export interface MidiClip extends ClipBase { kind: "midi"; notes: Note[] }
 export interface AudioClip extends ClipBase { kind: "audio"; audioId: string; offsetSeconds: number }
 /** A chord event; `tick` is relative to the clip start, `symbol` is e.g. "Cmaj7" or "F/A". */
 export interface ChordEvent { tick: number; durationTicks: number; symbol: string }
-export interface ChordClip extends ClipBase { kind: "chord"; chords: ChordEvent[] }
+export interface ChordClip extends ClipBase { kind: "chord"; section?: string; chords: ChordEvent[] }
 export type Clip = MidiClip | AudioClip | ChordClip;
 
 export type TrackKind = "midi" | "drum" | "audio" | "chord";
+export const effectRanges = {
+  low: [-12, 12], high: [-12, 12], compression: [0, 100], reverb: [0, 100], delay: [0, 100],
+} as const;
+export type Effects = Partial<Record<keyof typeof effectRanges, number>>;
 export interface Track {
+  fx?: Effects;
   id: string;
   name: string;
   kind: TrackKind;
@@ -153,7 +158,7 @@ export function validateProject(input: unknown): ValidationResult {
     const okB = e.num(`${p}.bpm`, t.bpm, LIMITS.bpm[0], LIMITS.bpm[1]);
     if (okT && okB) {
       if (i === 0 && t.tick !== 0) e.add(`${p}.tick`, "first tempo entry must start at tick 0");
-      if (i > 0 && (t.tick as number) <= tempoMap[tempoMap.length - 1].tick) e.add(`${p}.tick`, "tempo changes must be in strictly increasing tick order");
+      if (tempoMap.length && (t.tick as number) <= tempoMap[tempoMap.length - 1].tick) e.add(`${p}.tick`, "tempo changes must be in strictly increasing tick order");
       tempoMap.push({ tick: t.tick as number, bpm: t.bpm as number });
     }
   });
@@ -172,7 +177,7 @@ export function validateProject(input: unknown): ValidationResult {
     if (okT && okN && okD) {
       const ts = { tick: t.tick as number, numerator: t.numerator as number, denominator: t.denominator as number };
       if (i === 0 && ts.tick !== 0) e.add(`${p}.tick`, "first time signature must start at tick 0");
-      if (i > 0) {
+      if (timeSignatures.length) {
         const prev = timeSignatures[timeSignatures.length - 1];
         if (ts.tick <= prev.tick) e.add(`${p}.tick`, "time signature changes must be in strictly increasing tick order");
         else if ((ts.tick - prev.tick) % barTicks(prev) !== 0) e.add(`${p}.tick`, `must fall on a bar line of the previous ${prev.numerator}/${prev.denominator} section (a multiple of ${barTicks(prev)} ticks after tick ${prev.tick})`);
@@ -204,6 +209,16 @@ export function validateProject(input: unknown): ValidationResult {
     e.num(`${p}.pan`, t.pan, LIMITS.pan[0], LIMITS.pan[1]);
     e.bool(`${p}.mute`, t.mute);
     e.bool(`${p}.solo`, t.solo);
+
+    const fx: Effects = {};
+    if (t.fx !== undefined) {
+      if (!isObj(t.fx)) e.add(p + ".fx", "expected an object");
+      else for (const key of Object.keys(effectRanges) as (keyof Effects)[]) {
+        const value = t.fx[key];
+        const [min, max] = effectRanges[key];
+        if (value !== undefined && e.num(p + ".fx." + key, value, min, max)) fx[key] = value;
+      }
+    }
 
     const clips: Clip[] = [];
     if (!Array.isArray(t.clips)) e.add(`${p}.clips`, "expected an array");
@@ -240,6 +255,7 @@ export function validateProject(input: unknown): ValidationResult {
         e.num(`${cp}.offsetSeconds`, c.offsetSeconds, 0, 86400);
         clips.push({ kind: "audio", id: c.id as string, startTick: c.startTick as number, lengthTicks: len, audioId: c.audioId as string, offsetSeconds: c.offsetSeconds as number });
       } else if (c.kind === "chord") {
+        if(c.section!==undefined)e.str(`${cp}.section`,c.section,80);
         if (!Array.isArray(c.chords)) return e.add(`${cp}.chords`, "expected an array");
         if (c.chords.length > LIMITS.chordsPerClip) return e.add(`${cp}.chords`, `too many chords (max ${LIMITS.chordsPerClip})`);
         c.chords.forEach((n, k) => {
@@ -250,11 +266,12 @@ export function validateProject(input: unknown): ValidationResult {
           if (e.str(`${np}.symbol`, n.symbol, 24)) { try { parseChord(n.symbol); } catch { e.add(`${np}.symbol`, `unsupported chord symbol ${show(n.symbol)}`); } }
           if (a && b && (n.tick as number) + (n.durationTicks as number) > len) e.add(np, `ends at tick ${(n.tick as number) + (n.durationTicks as number)}, past the clip length of ${len}`);
         });
-        clips.push({ kind: "chord", id: c.id as string, startTick: c.startTick as number, lengthTicks: len, chords: c.chords as ChordEvent[] });
+        clips.push({ kind: "chord", ...(c.section?{section:c.section as string}:{}), id: c.id as string, startTick: c.startTick as number, lengthTicks: len, chords: c.chords as ChordEvent[] });
       } else e.add(`${cp}.kind`, `expected "midi", "audio" or "chord", got ${show(c.kind)}`);
     });
     if (kindOk) tracks.push({
       id: t.id as string, name: t.name as string, kind: t.kind as TrackKind, instrument: t.instrument as string,
+      ...(t.fx !== undefined ? { fx } : {}),
       ...(t.color ? { color: t.color as string } : {}),
       gainDb: t.gainDb as number, pan: t.pan as number, mute: t.mute as boolean, solo: t.solo as boolean, clips,
     });

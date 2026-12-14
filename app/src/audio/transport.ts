@@ -2,12 +2,15 @@
 // Everything with side effects (clock, timer, sound output) is injected so it can be tested deterministically.
 import type { TempoMap, MeterMap } from "./tempo.ts";
 
+import type { Effects } from "../storage/project.ts";
+
 export type TransportEvent =
-  | { kind: "note"; tick: number; durationTicks: number; trackId: string; instrument: string; drum: boolean; pitch: number; velocity: number; gainDb: number; pan: number }
+  | { kind: "audio"; tick: number; durationTicks: number; trackId: string; audioId: string; offsetSeconds: number; gainDb: number; pan: number; fx?: Effects }
+  | { kind: "note"; fx?: Effects; tick: number; durationTicks: number; trackId: string; instrument: string; drum: boolean; pitch: number; velocity: number; gainDb: number; pan: number }
   | { kind: "click"; tick: number; accent: boolean };
 
 /** Must return events with fromTick <= tick < toTick. */
-export type EventProvider = (fromTick: number, toTick: number) => TransportEvent[];
+export type EventProvider = (fromTick: number, toTick: number, chase?: boolean) => TransportEvent[];
 
 export interface Sink {
   /** Schedule `ev` to sound at audio-clock time `when` (seconds). Return a handle usable with cancel(). */
@@ -16,6 +19,8 @@ export interface Sink {
   cancel(handle: unknown): void;
   /** Stop everything currently sounding (used on pause, stop, seek). */
   silence(): void;
+  /** Opt into restarting sustained events when editing or seeking. */
+  resetTracks?(): void;
 }
 
 export interface Timer { setInterval(fn: () => void, ms: number): unknown; clearInterval(handle: unknown): void }
@@ -173,14 +178,14 @@ export class Transport {
   }
 
   private scheduleWindow(from: number, to: number, a: Anchor, aSec: number): void {
-    const events: TransportEvent[] = [...this.provider(from, to)];
+    const events: TransportEvent[] = [...this.provider(from, to, from === a.tick)];
     if (this.metronome) for (const c of this.meter.clicks(from, to)) events.push({ kind: "click", tick: c.tick, accent: c.accent });
     events.sort((x, y) => x.tick - y.tick);
     const loop = this.loop;
     for (const ev of events) {
       const when = a.time + (this.tempo.tickToSeconds(ev.tick) - aSec);
       let dur = 0.05;
-      if (ev.kind === "note") {
+      if (ev.kind !== "click") {
         let end = ev.tick + ev.durationTicks;
         if (loop && a.tick < loop.endTick && end > loop.endTick) end = loop.endTick;
         dur = Math.max(0.001, this.tempo.tickToSeconds(end) - this.tempo.tickToSeconds(ev.tick));
@@ -218,13 +223,15 @@ export class Transport {
   private reanchor(tickExact: number): void {
     const from = Math.ceil(tickExact - 1e-6);
     this.cancelFromTick(from);
+    this.cancelUnstarted();
+    this.sink.resetTracks?.();
     const lead = Math.max(0, this.tempo.tickToSeconds(from) - this.tempo.tickToSeconds(Math.max(0, tickExact)));
     this.anchors = [{ tick: from, time: this.clock() + this.latency + lead }];
     this.scheduledUntil = from;
     this.pump();
   }
 
-  /** Re-plan future events from the current position (after loop/metronome/provider edits). Sounding notes keep ringing. */
+  /** Re-plan future events from the current position (after loop/metronome/provider edits). Sinks supporting resetTracks will chase sustained notes. */
   private reschedule(): void {
     if (this._state !== "playing") return;
     this.reanchor(this.tickAt(this.clock()));
