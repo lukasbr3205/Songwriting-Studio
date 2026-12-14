@@ -79,7 +79,7 @@ function editTrack(tid:string,fn:(t:Track)=>void,message:string){change(p=>{cons
 function editClip(fn:(c:Clip)=>Clip,message:string){const c=clip(),t=track();if(!c||!t)throw Error("Select a clip first.");editTrack(t.id,tr=>{tr.clips=tr.clips.map(x=>x.id===c.id?fn(x):x)},message)}
 function load(p:Project){transport?.stop();customLoop=undefined;project=parseProject(p);draft="";beats=4;dock="Harmony";undo=[];redo=[];dirty=false;seekTick=0;setSelection(project.tracks[0]?.id??"",project.tracks[0]?.clips[0]?.id??"");sync();render();status("Opened "+project.name);if(p.tracks.some(t=>t.kind==="audio"))void prepareAudio(project,db).then(()=>{if(project.id===p.id)render()}).catch(fail)}
 function history(back:boolean){const from=back?undo:redo,to=back?redo:undo;const p=from.pop();if(!p)return;to.push(structuredClone(project));const old=project;project=p;dirty=true;repairSelection();const c=clip();if(c?.kind==="chord"){beats=c.chords[0]?.durationTicks/PPQ||4;draft=chordDraft(c,beats)}sync(old);render();status(back?"Undo · Unsaved":"Redo · Unsaved")}
-function switchView(v:typeof view){view=v;render();window.scrollTo(0,0)}
+function switchView(v:typeof view){view=v;render();window.scrollTo(0,0);if(v==="journal")status("Save this project to reopen its songbook. Entries autosave locally.")}
 async function play(){
   if(starting||document.querySelector('#record-dialog[open]'))return;
   starting=true;
@@ -158,8 +158,8 @@ function renderChords(){
   return '<section class="panel harmony"><div class="heading"><h2>Harmony</h2>'+button("side","×",'aria-label="Collapse harmony"')+'</div><div class="fields"><div class="inline"><label>Key<select id="key">'+[...new Set([...keys,project.key])].map(k=>opt(k,k,k===project.key)).join("")+'</select></label><label>Mode<select id="mode">'+["major","minor"].map(v=>opt(v,v,v===project.mode)).join("")+'</select></label><label class="check"><input type="checkbox" id="sevenths" '+(sevenths?"checked":"")+'> 7ths</label></div><div class="chord-options">'+options.map(s=>button("append-chord",esc(s),dat("symbol",s)+' title="Add '+esc(s)+'"')).join("")+'</div>'+
   '<label>Progression<textarea id="chord-draft" class="chord-entry" rows="2" placeholder="Am7:2 D9:2 Gmaj7:4">'+esc(draft)+'</textarea></label>'+
   '<div id="chord-preview" class="note-preview">'+esc(info)+'</div>'+
-  '<div class="sequence">'+sequence.map((s,i)=>button("pick-chord",esc(s),dat("index",i)+' aria-pressed="'+(chordIndex===i)+'"')).join("")+'</div>'+
-  (selected?'<div class="inline"><label>'+esc(selected.symbol)+' beats<input type="number" min="0.125" step="0.125" max="32" id="duration" value="'+(selected.beats??beats)+'"></label>'+button("earlier","‹",'aria-label="Earlier" title="Move earlier"'+(!chordIndex?' disabled':''))+button("later","›",'aria-label="Later" title="Move later"'+(chordIndex===sequence.length-1?' disabled':''))+button("copy-chord","Copy")+button("remove-chord","×",'aria-label="Remove chord"')+'</div>':"")+
+  '<div id="sequence-editor"><div class="sequence">'+sequence.map((s,i)=>button("pick-chord",esc(s),dat("index",i)+' aria-pressed="'+(chordIndex===i)+'"')).join("")+'</div>'+
+  (selected?'<div class="inline"><label>'+esc(selected.symbol)+' beats<input type="number" min="0.125" step="0.125" max="32" id="duration" value="'+(selected.beats??beats)+'"></label>'+button("earlier","‹",'aria-label="Earlier" title="Move earlier"'+(!chordIndex?' disabled':''))+button("later","›",'aria-label="Later" title="Move later"'+(chordIndex===sequence.length-1?' disabled':''))+button("copy-chord","Copy")+button("remove-chord","×",'aria-label="Remove chord"')+'</div>':"")+'</div>'+
   '<div class="inline"><label>Default beats<select id="chord-beats">'+[...new Set([1,2,3,4,6,8,beats])].sort((a,b)=>a-b).map(n=>opt(n,n,n===beats)).join("")+'</select></label><label>Transpose<span>'+button("transpose","−1",dat("amount",-1))+button("transpose","+1",dat("amount",1))+'</span></label></div>'+
   button("apply-chords",editing?"Update chord clip":"Add chord clip",'class="primary"')+button("append-clip","Add as new section")+
   '<details><summary>Starting points</summary><div class="chord-options">'+[["Soul","Dm7 G7 Cmaj7"],["Minor","Am F Dm E7"],["Open","D A/C# Bm7 Gadd9"],["Two chords","Em7 A7"],["Borrowed","C F Fm C"],["Blank",""]].map(([label,s])=>button("preset",label,dat("symbol",s))).join("")+'</div><p>Use chord:beats for uneven changes. Transpose shifts the selected clip or an uncommitted draft. Key and mode change the palette.</p></details></div></section>'
@@ -200,7 +200,7 @@ function renderLessons(){
   const n=lessons.filter(l=>lp(l.id).done.length===l.steps.length).length;
   if(!selectedLesson)return '<div class="heading"><div><h1>Lesson library</h1><p>25-minute guided sessions · Choose any topic or use your own song.</p></div><span class="tag">'+n+' / '+lessons.length+' completed</span></div><div class="progress"><div style="width:'+100*n/lessons.length+'%"></div></div><div class="lesson-filter"><input id="lesson-search" placeholder="Search lessons" aria-label="Search lessons" value="'+esc(query)+'"><select id="lesson-category" aria-label="Learning path">'+["All",...new Set(lessons.map(l=>l.category))].map(c=>opt(c,c,c===category)).join("")+'</select></div><div class="catalog" id="catalog">'+catalog()+'</div>';
   const l=lessons.find(x=>x.id===selectedLesson);if(!l){selectedLesson="";return renderLessons()}const p=lp(l.id);
-  return '<div class="heading">'+button("lesson-back","‹ All lessons")+'<span class="tag">'+esc(l.category+" · "+l.level+" · 25 min")+'</span></div><h1>'+esc(l.title)+'</h1><p>'+esc(l.goal)+'</p><div class="lesson-layout"><section class="panel"><div class="heading"><h2>Practice session</h2><span id="lesson-timer" class="readout">25:00</span>'+button("timer",timerLesson===l.id&&timerEnd>Date.now()?"Reset timer":"Start 25 min",dat("lesson",l.id))+'</div><div class="progress"><div style="width:'+100*p.done.length/l.steps.length+'%"></div></div>'+l.steps.map((s,i)=>'<label class="lesson-step"><input type="checkbox" data-lesson-step="'+i+'" '+(p.done.includes(i)?"checked":"")+'><div><small>Step '+(i+1)+' · '+s.minutes+' min</small><p>'+esc(s.text)+'</p></div></label>').join("")+'<h3 style="margin-top:15px">Your deliverable</h3><p class="hint">'+esc(l.deliverable)+'</p><label>Reflection / lyrics / what you heard<textarea id="lesson-notes" placeholder="Write what changed and why…">'+esc(p.notes)+'</textarea></label>'+button("lesson-complete",p.done.length===l.steps.length?"Completed ✓":"Mark all steps complete",'class="primary"')+'</section><aside class="stack"><section class="panel"><h2>Practice accompaniment</h2><p>Use your own progression, or add the suggested example as a new clip at the end of the current project.</p>'+(l.progression?'<div class="note-preview">'+esc(l.progression)+'</div>'+button("lesson-example","Add example to arrangement",dat("lesson",l.id)):"")+' '+button("studio","Open my arrangement")+'</section><section class="panel"><h2>Video reference</h2><h3>'+esc(l.video.title)+'</h3><p>'+esc(l.video.teacher)+'</p><p>'+esc(l.video.watch)+'</p><a href="'+esc(l.video.url)+'" target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a><p class="meter-note">Use the suggested excerpt within the first step or watch the full video separately. The 25 minutes are practice time, not the full video runtime.</p></section></aside></div>';
+  return '<div class="heading">'+button("lesson-back","‹ All lessons")+'<span class="tag">'+esc(l.category+" · "+l.level+" · 25 min")+'</span></div><h1>'+esc(l.title)+'</h1><p>'+esc(l.goal)+'</p><p class="explanation">'+esc(l.explanation)+'</p><div class="lesson-layout"><section class="panel"><div class="heading"><h2>Practice session</h2><span id="lesson-timer" class="readout">25:00</span>'+button("timer",timerLesson===l.id&&timerEnd>Date.now()?"Reset timer":"Start 25 min",dat("lesson",l.id))+'</div><div class="progress"><div style="width:'+100*p.done.length/l.steps.length+'%"></div></div>'+l.steps.map((s,i)=>'<label class="lesson-step"><input type="checkbox" data-lesson-step="'+i+'" '+(p.done.includes(i)?"checked":"")+'><div><small>Step '+(i+1)+' · '+s.minutes+' min</small><p>'+esc(s.text)+'</p></div></label>').join("")+'<h3 style="margin-top:15px">Your deliverable</h3><p class="hint">'+esc(l.deliverable)+'</p><details><summary>Extra challenge</summary><p>'+esc(l.challenge)+'</p></details><br><label>Reflection / lyrics / what you heard<textarea id="lesson-notes" placeholder="Write what changed and why…">'+esc(p.notes)+'</textarea></label>'+button("assignment","Save to Songbook")+' '+button("lesson-complete",p.done.length===l.steps.length?"Completed ✓":"Mark all steps complete",'class="primary"')+'</section><aside class="stack"><section class="panel"><h2>Practice accompaniment</h2><p>Use your own progression, or add the suggested example as a new clip at the end of the current project.</p>'+(l.progression?'<div class="note-preview">'+esc(l.progression)+'</div>'+button("lesson-example","Add example to arrangement",dat("lesson",l.id)):"")+' '+button("studio","Open my arrangement")+'</section><section class="panel"><h2>Video reference</h2><h3>'+esc(l.video.title)+'</h3><p>'+esc(l.video.teacher)+'</p><p>'+esc(l.video.watch)+'</p><a href="'+esc(l.video.url+(l.video.start?"&t="+l.video.start+"s":""))+'" target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a><p class="meter-note">Optional listening outside your 25 minutes of practice.</p></section></aside></div>';
 }
 function catalog(){return lessons.filter(l=>(category==="All"||l.category===category)&&[l.title,l.category,l.goal,l.level].join(" ").toLowerCase().includes(query.toLowerCase())).map(l=>'<article class="lesson-card"><div class="meta">'+esc(l.category+" / "+l.level)+'</div><h3>'+esc(l.title)+'</h3><p>'+esc(l.goal)+'</p><small>25 min · '+lp(l.id).done.length+'/'+l.steps.length+' steps</small>'+button("lesson-open",lp(l.id).done.length?"Resume lesson":"Start lesson",dat("lesson",l.id)+' class="primary"')+'</article>').join("")||'<p>No lessons match your search.</p>'}
 function renderJournal(){return songbook(project,journals[project.id]??"")}
@@ -224,16 +224,27 @@ function addChords(symbols:string[],append:boolean){
   if(!append&&c?.kind==="chord"&&t){editClip(()=>({...chordClip(symbols,beats,c.startTick,c.id),section:c.section}),"Updated chord progression");return}
   const start=append?nextBar(endTick()):barStart(tick());const newC=chordClip(symbols,beats,start);
   if(!target){target=makeTrack("chord",project.tracks.length);const nt=target;change(p=>{p.tracks.push({...nt,clips:[newC]})},"Added chord track and clip")}
-  else editTrack(target.id,tr=>tr.clips.push(newC),"Added chord clip");
-  setSelection(target.id,newC.id);seek(newC.startTick);render();
+  else editTrack(target.id,tr=>{
+ if(tr.clips.some(c=>newC.startTick<c.startTick+c.lengthTicks&&newC.startTick+newC.lengthTicks>c.startTick))newC.startTick=nextBar(Math.max(...tr.clips.map(c=>c.startTick+c.lengthTicks)))
+ tr.clips.push(newC)
+},"Added chord clip");
+  setSelection(target.id,newC.id);seek(newC.startTick);render();revealClip()
+}
+function revealClip(){
+ const scroller=$("timeline-scroll"),el=document.querySelector<HTMLElement>(".clip.selected")
+ if(!scroller||!el)return
+ scroller.scrollLeft=Math.max(0,el.offsetLeft-24)
+ if(el.getBoundingClientRect().bottom>scroller.getBoundingClientRect().bottom)scroller.scrollTop+=el.getBoundingClientRect().bottom-scroller.getBoundingClientRect().bottom+6
 }
 function addClip(){
   const t=track();if(!t)throw Error("Select a track first.");
   if(t.kind==="audio")throw Error("Use Record or File › Add audio to create a take.");
-  const start=barStart(tick()),id=makeId();
+  let start=barStart(tick());const id=makeId()
+  const initialLength=t.kind==="chord"?chordClip(parseProgression(draft),beats,0).lengthTicks:meter().tickOfBar(meter().barBeatAt(start).bar+1)-start
+  if(t.clips.some(c=>start<c.startTick+c.lengthTicks&&start+initialLength>c.startTick))start=nextBar(Math.max(...t.clips.map(c=>c.startTick+c.lengthTicks)));
   if(t.kind==="chord"){const c=chordClip(parseProgression(draft),beats,start,id);editTrack(t.id,tr=>tr.clips.push(c),"Added chord clip")}
   else{const c:MidiClip={kind:"midi",id,startTick:start,lengthTicks:meter().tickOfBar(meter().barBeatAt(start).bar+1)-start,notes:[]};editTrack(t.id,tr=>tr.clips.push(c),"Added MIDI clip")}
-  setSelection(t.id,id);render();
+  setSelection(t.id,id);seek(start);dock="Editor";render();revealClip()
 }
 function download(name:string,text:string|Blob,type="application/json"){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function fileName(s:string){return s.replace(/[^\w-]+/g,"-").slice(0,80)||"song"}
@@ -298,7 +309,7 @@ async function action(a:string,b:HTMLElement){
     case "add-clip":addClip();break;
     case "delete-track":if(confirm("Delete this track and all its clips? You can undo."))change(p=>{p.tracks=p.tracks.filter(t=>t.id!==tid)},"Deleted track");break;
     case "delete-clip":{const id=clipId;editTrack(tid,t=>{t.clips=t.clips.filter(c=>c.id!==id)},"Deleted clip");break}
-    case "duplicate":{const c=clip();if(!c)throw Error("Select a clip");const d={...structuredClone(c),id:makeId(),startTick:Math.max(...track()!.clips.map(x=>x.startTick+x.lengthTicks))};editTrack(tid,t=>t.clips.push(d),"Duplicated clip");setSelection(tid,d.id);render();break}
+    case "duplicate":{const c=clip();if(!c)throw Error("Select a clip");const d={...structuredClone(c),id:makeId(),startTick:Math.max(...track()!.clips.map(x=>x.startTick+x.lengthTicks))};editTrack(tid,t=>t.clips.push(d),"Duplicated clip");setSelection(tid,d.id);render();revealClip();break}
     case "zoom":zoom=clamp(zoom+Number(b.dataset.amount),8,160);render();break;
     case "append-chord":draft=(draft.trim()+" "+(b.dataset.symbol??"")).trim();render();break;
     case "preset":draft=b.dataset.symbol??"";render();break;
@@ -342,7 +353,12 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("input",e=>{
   const x=e.target as HTMLInputElement;
-  if(x.id==="chord-draft"){draft=x.value;try{$("chord-preview").textContent=progressionPreview(draft)}catch{$("chord-preview").textContent="Check chord spelling."}}
+  if(x.id==="chord-draft"){
+   draft=x.value
+   const fresh=document.createElement('div')
+   fresh.innerHTML=renderChords()
+   for(const id of ['sequence-editor','chord-preview'])$(id).replaceWith(fresh.querySelector('#'+id)!)
+  }
   if(x.id==="lesson-search"){query=x.value;$("catalog").innerHTML=catalog()}
   if(x.id==="lesson-notes"){lp(selectedLesson).notes=x.value;saveProgress()}
   
@@ -427,7 +443,7 @@ document.addEventListener("keydown",e=>{
  if(e.key==='Escape'){$("context").hidden=true;document.querySelector(".menu")?.removeAttribute("open")}
  if(document.querySelector('dialog[open]')||e.defaultPrevented)return
  const target=e.target as HTMLElement,mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase()
- if(mod&&key==="s"){e.preventDefault();void save().catch(fail);return}
+ if(mod&&key==="s"){e.preventDefault();if(target.matches("input:not([type=range]),textarea"))target.blur();void save().catch(fail);return}
  if(target.closest('input,textarea,select,[contenteditable],[data-cell]')||view!=="studio"||e.altKey)return
  const a=mod?(key==="z"?(e.shiftKey?"redo":"undo"):key==="d"?"duplicate":""):key==="l"?"loop":key==="s"?"split":key==="delete"?"delete-clip":e.code==="Space"&&!target.closest("button,summary,a")?"play":""
  if(a){e.preventDefault();void action(a,target).catch(fail)}
@@ -448,6 +464,7 @@ document.addEventListener("keydown",e=>{
 })
 setInterval(renderTimer,1000);const frame=()=>{if(transport?.state==="playing")renderTransport();requestAnimationFrame(frame)};render();requestAnimationFrame(frame);
 const last=localGet("pr-last-project","");if(last&&db)void db.load(last).then(p=>{if(p&&!dirty)load(p)}).catch(fail);
+
 
 
 

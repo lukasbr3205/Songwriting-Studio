@@ -23,7 +23,7 @@ export function projectNoteEvents(project: Project): NoteEvent[] {
         for (const ch of c.chords) {
           const v = voiceChord(ch.symbol);
           const tick = c.startTick + ch.tick;
-          for (const p of v.pad) out.push({ ...base, tick, durationTicks: ch.durationTicks, pitch: p, velocity: 70 });
+          for (const p of ch.symbol.includes("/") ? [v.bass,...v.pad] : v.pad) out.push({ ...base, tick, durationTicks: ch.durationTicks, pitch: p, velocity: 70 });
         }
       }
     }

@@ -34,7 +34,7 @@ export function renderRoll({step,page,octave,velocity,length,clip:c,track}:Edito
       const onset=starts.get(key),index=onset??tails.get(key),note=index===undefined?undefined:c.notes[index];
       const tail=note&&note.tick+note.durationTicks<=tick+step;
       const label=name+" step "+(pos+1)+(note?(onset===undefined?" held":" on")+", velocity "+note.velocity+", start tick "+note.tick:" off");
-      cells+=`<button data-cell data-pitch="${pitch}" data-tick="${tick}" ${note?'data-note="'+index+'" style="--velocity:'+Math.round(note.velocity/127*100)+'%"':""}
+      cells+=`<button tabindex="${pitch===rows[0][0]&&i===0?0:-1}" data-cell data-pitch="${pitch}" data-tick="${tick}" ${note?'data-note="'+index+'" style="--velocity:'+Math.round(note.velocity/127*100)+'%"':""}
         class="${note?"on ":""}${tick%PPQ===0?"beat":""}" aria-label="${label}" title="${label}" aria-pressed="${!!note}" ${tick>=c.lengthTicks?"disabled":""}>
         ${onset!==undefined?"●":note?"━":""}${tail?'<span class="handle" aria-hidden="true"></span>':""}</button>`;
     }
@@ -145,3 +145,9 @@ export function bindRoll(current:()=>Editor|undefined,commit:(c:MidiClip,message
     };
   });
 }
+if(typeof document!=="undefined")document.addEventListener("focusin",e=>{
+ const cell=(e.target as HTMLElement).closest<HTMLButtonElement>("[data-cell]")
+ if(!cell)return
+ document.querySelectorAll<HTMLButtonElement>('[data-cell][tabindex="0"]').forEach(b=>b.tabIndex=-1)
+ cell.tabIndex=0
+})

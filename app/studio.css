@@ -24,3 +24,4 @@ dialog{width:min(490px,94vw);color:var(--text);padding:24px}dialog::backdrop{bac
 .dock .panel:has(#section)>label{grid-row:2;grid-column:2}
 @media(max-width:1300px){.dock .panel:has(#section){display:flex;flex-direction:column}}
 @media(max-width:650px){.arrangement .arrange-tools{gap:5px}.arrange-tools button,.arrange-tools select{padding-inline:7px}}
+#sequence-editor .inline{margin-top:12px}.explanation{max-width:78ch;font-size:1rem}.lesson-layout .panel>button{margin:5px 6px 4px 0}.lessons h3{margin-top:8px}

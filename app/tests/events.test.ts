@@ -58,3 +58,9 @@ test("drum tracks flag their notes as drums; end tick is the last clip end", () 
   assert.equal(projectNoteEvents(p).filter((e) => e.drum).length, 1);
   assert.equal(projectEndTick(p), PPQ * 16);
 });
+test('chord playback sounds the specified slash bass even without a bass track',()=>{
+ const p=proj(), c=p.tracks[0].clips[0]
+ if(c.kind!=='chord')throw Error()
+ c.chords[0].symbol='C/E'
+ assert.deepEqual(projectNoteEvents(p).filter(n=>n.tick===PPQ*4).map(n=>n.pitch),[40,60,64,67])
+})
