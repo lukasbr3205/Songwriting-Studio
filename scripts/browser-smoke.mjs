@@ -109,6 +109,11 @@ try {
   await page.locator('[data-act="lesson-open"]').first().click();
   await click('[data-lesson-step="0"]');
   await page.fill("#lesson-notes", "Kept the beat, changed the bass.");
+  const workbook = await page.locator("a[href*='notes.html']").getAttribute("href");
+  const reader = await context.newPage();
+  await reader.goto(new URL(workbook, page.url()).href);
+  assert.equal(await reader.locator("article").count(), 10);
+  await reader.close();
   await page.keyboard.press("Control+s");
   await page.waitForFunction(() => /Saved locally/.test(document.querySelector("#status").textContent));
   await page.close();
