@@ -27,7 +27,7 @@ test("invalid inputs reject instead of silently wrapping",()=>{
 test("project defaults and JSON round trip",()=>{
   const p=newProject("project-1");
   assert.equal(p.ppq,PPQ);
-  assert.equal(p.version,1);
+  assert.equal(p.version,2);
   assert.deepEqual(JSON.parse(JSON.stringify(p)),p);
   assert.throws(()=>newProject(""));
 });

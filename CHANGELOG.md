@@ -1,3 +1,10 @@
+## Unreleased — project schema v2 (claude/project-schema)
+- Project model v2: `tempoMap` (stepped tempo changes), `timeSignatures` (bar-aligned changes), `mode`, track `instrument`/`color`, and a new `chord` clip kind that stores chord symbols so progressions stay editable.
+- `parseProject` / `validateProject`: JSON or object in, normalized `Project` out. Collects every problem with a path (`tracks[1].clips[0].notes[3].velocity: expected integer 1–127, got 200`).
+- Checks: numeric ranges, unique track ids and project-wide unique clip ids, note/chord timing inside the clip, clip kind matching track kind, chord symbols parse, time-signature changes land on bar lines, strictly increasing ticks.
+- `migrateProject`: v1 → v2 (bpm → tempo map, 4/4 added, instruments filled). Idempotent, never mutates input. Newer versions are rejected with an "update the app" message.
+- Note: tests run with Node strip-types, which forbids TypeScript parameter properties (`constructor(readonly x)`); use explicit fields.
+
 # Changelog
 
 ## Unreleased — theory spelling fix (claude/theory-spelling)
