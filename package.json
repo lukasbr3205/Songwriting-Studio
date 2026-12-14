@@ -9,7 +9,9 @@
   "scripts": {
     "test": "node --experimental-strip-types --test app/tests/*.test.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/serve.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
