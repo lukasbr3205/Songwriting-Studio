@@ -4,6 +4,10 @@ A local-first songwriting studio for guitarists and singers. Play the eight-bar 
 
 [Studio preview](https://pocket-rehearsal-studio-preview.bracedbison32.chatgpt.site) · [User guide](docs/STUDIO-PREVIEW.md) · [How the code works](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOY.md)
 
+## Session videos
+
+Open **Lessons → Session videos** for 14 songwriting and studio sessions, with listening prompts and exercises connected to the course. See the [Gemini and Claude handoff](docs/LESSON-SESSIONS.md) for code, verification and follow-up instructions.
+
 ## Wave 8
 
 Select a chord section and choose **Rehearse** to practice with your lyrics or a slower guitar guide. Find **My guitar ideas** under Guitar and **Sing it back** under Ear Lab. The File menu offers a portable song backup and separate WAV tracks. Read the [Wave 8 guide](docs/WAVE-8.md) before sharing a backup.
@@ -14,12 +18,12 @@ Open **Studio Guide** in the top bar for the searchable gear reference. See [Wav
 
 ## Shared development
 
-[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. For Wave 8 work use **feat/codex-wave-8**, stacked on **feat/gemini-wave-7** in [PR #8](https://github.com/lukasbr3205/Songwriting-Studio/pull/8).
+[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/lesson-sessions**, stacked on **feat/codex-wave-8** in [PR #9](https://github.com/lukasbr3205/Songwriting-Studio/pull/9).
 
 Use Node 24 with npm. Run the following from a fresh checkout.
 
 ```sh
-git clone --branch feat/codex-wave-8 https://github.com/lukasbr3205/Songwriting-Studio.git
+git clone --branch feat/lesson-sessions https://github.com/lukasbr3205/Songwriting-Studio.git
 cd Songwriting-Studio
 npm ci
 npm run check

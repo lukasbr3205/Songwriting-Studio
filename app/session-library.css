@@ -1,0 +1,336 @@
+.lesson-modes,
+.session-tools,
+.session-filters,
+.session-actions,
+.session-watch,
+.session-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lesson-modes {
+  margin: 20px 0 14px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.lesson-modes button {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #c3c7d2;
+  min-height: 42px;
+}
+.lesson-modes button[aria-pressed="true"] {
+  background: #342e46;
+  color: #e2d3ff;
+  border-color: #675887;
+}
+.lesson-modes span {
+  font-size: 0.75rem;
+  background: #ffffff12;
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+.session-tools {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 14px 0 18px;
+  border-top: 1px solid var(--border);
+}
+.session-tools input {
+  width: min(100%, 360px);
+  min-height: 40px;
+}
+.session-filters {
+  flex-wrap: wrap;
+}
+.session-filters button {
+  background: var(--panel);
+  color: #c4c7d4;
+  border-radius: 18px;
+  min-height: 38px;
+}
+.session-filters [aria-pressed="true"] {
+  background: #1b3734;
+  border-color: #49786d;
+  color: #a6f0da;
+}
+.session-browser {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.93fr) minmax(0, 1.6fr);
+  gap: 20px;
+  align-items: start;
+}
+.session-picker,
+.session-detail {
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.session-picker {
+  padding: 8px;
+}
+.session-picker select {
+  display: none;
+}
+.session-count {
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  padding: 5px 9px 10px;
+}
+.session-list {
+  position: relative;
+  overflow: auto;
+  max-height: clamp(370px, 62vh, 696px);
+  scrollbar-color: #575667 transparent;
+  overscroll-behavior: contain;
+  padding: 3px;
+}
+.session-choice {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  width: 100%;
+  gap: 12px;
+  align-items: center;
+  padding: 13px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--text);
+  background: transparent;
+  text-align: left;
+  font-weight: 400;
+  white-space: normal;
+}
+.session-choice strong,
+.session-choice small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.session-choice small,
+.session-choice time {
+  color: #babfcc;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.session-choice time {
+  font-variant-numeric: tabular-nums;
+}
+.session-choice[aria-current="true"] {
+  background: #322d41;
+  border-color: #695a87;
+}
+.session-icon {
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  height: 36px;
+  width: 36px;
+  background: #ffffff0b;
+  color: #beb4eb;
+}
+.session-choice[aria-current="true"] .session-icon {
+  color: #251c36;
+  background: #c7b1ff;
+}
+.session-detail {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.session-detail:has(> h2) {
+  padding: 24px;
+}
+.session-lead,
+.session-study {
+  padding: 23px clamp(18px, 2.3vw, 32px);
+}
+.session-lead {
+  background: linear-gradient(115deg, #29253b, #202532);
+  border-bottom: 1px solid #413950;
+}
+.session-kicker {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  font-weight: 680;
+  text-transform: uppercase;
+  color: #b8f2df;
+}
+.session-detail h2 {
+  font-size: clamp(1.35rem, 2.1vw, 1.95rem);
+  letter-spacing: -0.022em;
+  line-height: 1.22;
+  margin: 12px 0 6px;
+  text-wrap: balance;
+}
+.session-creator {
+  margin: 0 0 18px;
+  color: #cfd2e2;
+}
+.session-actions {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.session-watch,
+.session-chapter,
+.session-watched {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 620;
+  line-height: 1.35;
+}
+.session-watch {
+  background: #d1bdff;
+  color: #201630;
+  padding: 10px 15px;
+  border-radius: 9px;
+  text-decoration: none;
+}
+.session-watch:hover {
+  background: #e1d4ff;
+  color: #19142c;
+}
+.session-chapter {
+  color: #dfd0ff;
+  text-underline-offset: 3px;
+}
+.session-watched {
+  margin-left: auto;
+  background: #191c26;
+  border-color: #525767;
+}
+.session-watched[aria-pressed="true"] {
+  background: #173530;
+  color: #aff6e0;
+  border-color: #4b8274;
+}
+.session-study h3,
+.session-study label {
+  display: block;
+  color: #ccb7fc;
+  font-size: 1rem;
+  font-weight: 660;
+  margin: 0 0 5px;
+}
+.session-study p {
+  line-height: 1.55;
+  margin: 0 0 18px;
+  color: #e2e4f0;
+  max-width: 68ch;
+}
+.session-study .session-lesson {
+  text-align: left;
+  justify-content: start;
+  font-size: 0.9rem;
+  white-space: normal;
+  line-height: 1.45;
+  margin-bottom: 20px;
+  border-color: #3e565d;
+  background: #202f39;
+  color: #b6e3ff;
+}
+.session-study label {
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+  margin-bottom: 9px;
+}
+.session-study textarea {
+  width: 100%;
+  font: inherit;
+  min-height: 84px;
+  resize: vertical;
+  display: block;
+}
+.session-state {
+  display: block;
+  margin-top: 8px;
+  color: #b6bac9;
+}
+@media (max-width: 820px) {
+  .session-browser {
+    display: block;
+  }
+  .session-list {
+    display: none;
+  }
+  .session-picker {
+    margin-bottom: 12px;
+    padding: 10px;
+  }
+  .session-picker select:not([hidden]) {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    font-size: 1rem;
+  }
+  .session-count {
+    padding: 0 0 8px;
+  }
+  .session-tools input {
+    width: 100%;
+    font-size: 1rem;
+  }
+  .session-actions {
+    gap: 10px;
+  }
+  .session-watched {
+    margin-left: 0;
+  }
+  .session-watch,
+  .session-watched,
+  .session-chapter,
+  .session-filters button {
+    min-height: 44px;
+  }
+  .session-choice {
+    white-space: normal;
+  }
+  .session-study textarea {
+    font-size: 1rem;
+  }
+}
+@media (max-width: 500px) {
+  .lesson-modes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .lesson-modes button {
+    padding: 6px 3px;
+    font-size: 0.88rem;
+    gap: 4px;
+  }
+  .lesson-modes svg {
+    display: none;
+  }
+  .session-filters {
+    gap: 5px;
+  }
+  .session-filters button {
+    font-size: 0.82rem;
+    padding: 6px 9px;
+  }
+  .session-tools {
+    padding: 12px 0;
+    gap: 12px;
+  }
+  .session-lead,
+  .session-study {
+    padding: 18px 15px;
+  }
+  .session-watch {
+    width: 100%;
+    justify-content: center;
+  }
+  .session-actions {
+    justify-content: space-between;
+  }
+}
+@media (max-width: 370px) {
+  .lesson-modes span {
+    display: none;
+  }
+  .session-filters button {
+    padding: 5px 6px;
+    font-size: 0.78rem;
+  }
+}

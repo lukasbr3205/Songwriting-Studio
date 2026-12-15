@@ -93,6 +93,7 @@ import { Transport } from "../audio/transport.ts";
 import { WebAudioSink } from "../audio/webAudioSink.ts";
 import { projectEventProvider, projectEndTick } from "../audio/events.ts";
 import { lessons } from "./lessons.ts";
+import { SessionLibrary, lessonSwitcher } from "./sessionLibrary.ts";
 import { getLessonEnrichment } from "./curriculum/enrich/index.ts";
 import {
   renderSongwriterQuote,
@@ -160,8 +161,11 @@ const keys = [
   "Bb",
   "B",
 ];
+const sessionLibrary = new SessionLibrary();
+let showSessions = location.hash === "#sessions";
+let libraryScroll = 0;
 let project = demo(),
-  view: "studio" | "lessons" | "journal" | "ear" = "studio";
+  view: "studio" | "lessons" | "journal" | "ear" = showSessions ? "lessons" : "studio";
 let earLab: EarLabState = createInitialEarLabState();
 const starredTakes = new Set<string>();
 let trackId = project.tracks[0].id,
@@ -406,6 +410,16 @@ function history(back: boolean) {
   render();
   status(back ? "Undo · Unsaved" : "Redo · Unsaved");
 }
+function historyUrl(fragment: string) {
+  window.history.replaceState(window.history.state, "", location.pathname + location.search + fragment);
+}
+window.addEventListener("hashchange", () => {
+  if (location.hash === "#sessions" || (!location.hash && $("session-library"))) {
+    showSessions = location.hash === "#sessions";
+    selectedLesson = "";
+    switchView("lessons");
+  }
+});
 function switchView(v: typeof view) {
   stopAudition();
   if (v==="ear" && transport?.state==="playing") transport.pause();
@@ -1084,6 +1098,9 @@ function renderStudio() {
   );
 }
 function renderLessons() {
+  if (!selectedLesson && showSessions)
+    return '<div class="heading"><div><h1>Lesson library</h1><p>Watch songwriters build a song and musicians record it in the studio.</p></div></div>' +
+      lessonSwitcher(true) + '<div id="session-library"></div>';
   const n = lessons.filter(
     (l) => lp(l.id).done.length === l.steps.length,
   ).length;
@@ -1095,7 +1112,7 @@ function renderLessons() {
       lessons.length +
       ' completed</span></div><div class="progress"><div style="width:' +
       (100 * n) / lessons.length +
-      '%"></div></div><div class="lesson-filter"><input id="lesson-search" placeholder="Search lessons" aria-label="Search lessons" value="' +
+      '%"></div></div>' + lessonSwitcher(false) + '<div class="lesson-filter"><input type="search" id="lesson-search" placeholder="Search lessons" aria-label="Search lessons" value="' +
       esc(query) +
       '"><select id="lesson-category" aria-label="Learning path">' +
       ["All", ...new Set(lessons.map((l) => l.category))]
@@ -1115,7 +1132,7 @@ function renderLessons() {
   const enrich = getLessonEnrichment(l.id);
   return (
     '<div class="heading">' +
-    button("lesson-back", "‹ All lessons") +
+    button("lesson-back", showSessions ? "‹ Session videos" : "‹ All lessons") +
     '<span class="tag">' +
     esc(l.category + " · " + l.level + " · 25 min") +
     "</span></div><h1>" +
@@ -1199,7 +1216,7 @@ function catalog() {
           [l.title, l.category, l.goal, l.level]
             .join(" ")
             .toLowerCase()
-            .includes(query.toLowerCase()),
+            .includes(query.trim().toLowerCase()),
       )
       .map(
         (l) =>
@@ -1216,7 +1233,7 @@ function catalog() {
           " steps</small>" +
           button(
             "lesson-open",
-            lp(l.id).done.length ? "Resume lesson" : "Start lesson",
+            lp(l.id).done.length === l.steps.length ? "Review lesson" : lp(l.id).done.length ? "Resume lesson" : "Start lesson",
             dat("lesson", l.id) + ' class="primary"',
           ) +
           "</article>",
@@ -1247,6 +1264,17 @@ function render() {
         : view === "ear"
           ? renderEarLabPanel(earLab)
           : renderJournal();
+  const library = $("session-library");
+  if (library) {
+    sessionLibrary.mount(library);
+    status("Videos open in a new YouTube tab.");
+  } else if ($("status").textContent === "Videos open in a new YouTube tab.") {
+    status(view === "lessons" ? "Lesson progress saves in this browser." : "Ready");
+  }
+  if (library && location.hash !== "#sessions")
+    historyUrl("#sessions");
+  else if (!library && location.hash === "#sessions")
+    historyUrl("");
   if (view === "ear") {
     mountPitchCoach(document.querySelector<HTMLElement>(".ear-lab")!, () => {
       if (transport?.state === "playing") transport.pause();
@@ -1286,10 +1314,14 @@ function renderTimer() {
     timerLesson === selectedLesson && timerEnd
       ? Math.max(0, Math.ceil((timerEnd - Date.now()) / 1000))
       : 1500;
-  x.textContent =
+  const timer = document.querySelector<HTMLButtonElement>('[data-act="timer"]');
+  if (timer && seconds === 0 && timer.textContent !== "Start 25 min")
+    timer.textContent = "Start 25 min";
+  const remaining =
     String(Math.floor(seconds / 60)).padStart(2, "0") +
     ":" +
     String(seconds % 60).padStart(2, "0");
+  if (x.textContent !== remaining) x.textContent = remaining;
 }
 function addChords(symbols: string[], append: boolean, section?: string) {
   const c = clip(),
@@ -2256,16 +2288,29 @@ async function action(a: string, b: HTMLElement) {
       page += Number(b.dataset.amount);
       render();
       break;
+    case "lesson-mode":
+      showSessions = b.dataset.mode === "sessions";
+      selectedLesson = "";
+      render();
+      document.querySelector<HTMLButtonElement>('.lesson-modes [aria-pressed="true"]')?.focus({preventScroll:true});
+      break;
     case "lesson-open":
+      libraryScroll = window.scrollY;
       selectedLesson = b.dataset.lesson ?? "";
       render();
       window.scrollTo(0, 0);
       $("main").focus({ preventScroll: true });
       break;
-    case "lesson-back":
+    case "lesson-back": {
+      const id = selectedLesson;
       selectedLesson = "";
       render();
+      const source = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-act="lesson-open"]'))
+        .find(button => button.dataset.lesson === id);
+      window.scrollTo(0, libraryScroll);
+      source?.focus({preventScroll:true});
       break;
+    }
     case "lesson-example": {
       const l = lessons.find((x) => x.id === b.dataset.lesson);
       if (l?.progression) {
