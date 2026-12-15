@@ -3,10 +3,13 @@ import type { TempoMap } from "../audio/tempo.ts";
 
 // Intersect each event with a half-open slice. Sustains that cross the cut
 // re-attack on the right so either half can be moved and played independently.
-function crop<T extends {tick:number; durationTicks:number}>(events:T[], from:number, to:number):T[] {
+function crop<T extends {tick:number; durationTicks:number; frets?:number[]}>(events:T[], from:number, to:number):T[] {
   return events.flatMap(e=>{
     const start=Math.max(from,e.tick), end=Math.min(to,e.tick+e.durationTicks);
-    return end<=start ? [] : [{...e,tick:start-from,durationTicks:end-start}];
+    if (end<=start) return [];
+    const copy = {...e, tick:start-from, durationTicks:end-start};
+    if (e.frets) copy.frets = [...e.frets];
+    return [copy];
   });
 }
 

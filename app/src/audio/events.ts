@@ -1,10 +1,13 @@
 // Flattens a Project into time-ordered note events for the transport.
-import type { Project, Track } from "../storage/project.ts";
+import { LIMITS, PPQ, type ChordEvent, type Project, type Track } from "../storage/project.ts";
 import { TempoMap } from "./tempo.ts";
 import { voiceChord } from "../theory/voicing.ts";
+import { guitarShapes } from "../studio/guitar.ts";
+import { pickNotes } from "../studio/picking.ts";
 import type { EventProvider, TransportEvent } from "./transport.ts";
 
 type NoteEvent = Extract<TransportEvent, { kind: "note" }>;
+const MAX_PROJECT_NOTES = LIMITS.notesPerClip * 4;
 
 /** Mute/solo rule: if any track is soloed, only soloed tracks sound; otherwise muted tracks are silent. */
 export function audibleTracks(tracks: readonly Track[]): Track[] {
@@ -12,18 +15,60 @@ export function audibleTracks(tracks: readonly Track[]): Track[] {
   return tracks.filter((t) => (anySolo ? t.solo : !t.mute));
 }
 
+function expandGuitarChord(ch: ChordEvent, maxDuration: number): { tick: number; durationTicks: number; pitch: number; velocity: number }[] | null {
+  const duration = Math.min(ch.durationTicks, maxDuration);
+  if (duration <= 0) return [];
+  const capo = ch.capo ?? 0;
+  const pattern = ch.pattern ?? "strum";
+  const step = ch.stepTicks ?? PPQ / 2;
+  if (ch.frets !== undefined) {
+    // Explicit all-muted frets represent an intentional rest; do not fall back to pad voicing.
+    if (ch.frets.every((f) => f < 0)) return [];
+    return pickNotes(ch.frets, capo, pattern, step, duration);
+  }
+  const shape = guitarShapes(ch.symbol, capo)[0];
+  if (!shape) return null;
+  return pickNotes(shape, capo, pattern, step, duration);
+}
+
 export function projectNoteEvents(project: Project): NoteEvent[] {
   const out: NoteEvent[] = [];
   for (const t of audibleTracks(project.tracks)) {
     const base = { kind: "note" as const, trackId: t.id, instrument: t.instrument, fx: t.fx, drum: t.kind === "drum", gainDb: t.gainDb, pan: t.pan };
     for (const c of t.clips) {
+      const clipEnd = c.startTick + c.lengthTicks;
       if (c.kind === "midi") {
-        for (const n of c.notes) out.push({ ...base, tick: c.startTick + n.tick, durationTicks: n.durationTicks, pitch: n.pitch, velocity: n.velocity });
+        for (const n of c.notes) {
+          if (out.length >= MAX_PROJECT_NOTES) break;
+          const tick = c.startTick + n.tick;
+          if (tick >= clipEnd) continue;
+          const durationTicks = Math.min(n.durationTicks, clipEnd - tick);
+          if (durationTicks > 0) out.push({ ...base, tick, durationTicks, pitch: n.pitch, velocity: n.velocity });
+        }
       } else if (c.kind === "chord") {
         for (const ch of c.chords) {
-          const v = voiceChord(ch.symbol);
-          const tick = c.startTick + ch.tick;
-          for (const p of ch.symbol.includes("/") ? [v.bass,...v.pad] : v.pad) out.push({ ...base, tick, durationTicks: ch.durationTicks, pitch: p, velocity: 70 });
+          if (out.length >= MAX_PROJECT_NOTES) break;
+          const baseTick = c.startTick + ch.tick;
+          const remaining = clipEnd - baseTick;
+          if (remaining <= 0) continue;
+          const useGuitar = t.instrument === "guitar" || (t.instrument === "pad" && (ch.frets !== undefined || ch.pattern !== undefined));
+          const picked = useGuitar ? expandGuitarChord(ch, remaining) : null;
+          if (picked !== null) {
+            const guitarBase = base.instrument === "guitar" ? base : { ...base, instrument: "guitar" };
+            for (const n of picked) {
+              if (out.length >= MAX_PROJECT_NOTES) break;
+              const tick = baseTick + n.tick;
+              if (tick >= clipEnd) continue;
+              const durationTicks = Math.min(n.durationTicks, clipEnd - tick);
+              if (durationTicks > 0) out.push({ ...guitarBase, tick, durationTicks, pitch: n.pitch, velocity: n.velocity });
+            }
+          } else {
+            const v = voiceChord(ch.symbol);
+            const durationTicks = Math.min(ch.durationTicks, remaining);
+            if (durationTicks <= 0) continue;
+            for (const p of ch.symbol.includes("/") ? [v.bass, ...v.pad] : v.pad)
+              out.push({ ...base, tick: baseTick, durationTicks, pitch: p, velocity: 70 });
+          }
         }
       }
     }
@@ -54,10 +99,11 @@ export function projectEventProvider(project: Project): EventProvider {
     const first = lowerBound(from);
     const result = events.slice(first, lowerBound(to));
     // Only chase at an anchor (seek, edit, loop wrap or resume), never on each pump.
+    // Skip percussive attacks (drums and plucked guitar strings) so seeking mid-strum never re-plucks.
     if (chase) for (let i = 0; i < first; i++) {
       const ev = events[i];
       const remaining = ev.tick + ev.durationTicks - from;
-      if (remaining <= 0 || (ev.kind === "note" && ev.drum)) continue;
+      if (remaining <= 0 || (ev.kind === "note" && (ev.drum || ev.instrument === "guitar"))) continue;
       const timing = {tick: from, durationTicks: remaining};
       if (ev.kind === "audio") result.push({...ev, ...timing,
         offsetSeconds: ev.offsetSeconds + tempo.secondsBetween(ev.tick, from)});

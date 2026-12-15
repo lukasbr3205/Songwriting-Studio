@@ -68,7 +68,8 @@ export function identify(
   const matches: { symbol: string; score: number }[] = [];
   for (const root of [...sounding].sort((a, b) => a - b)) {
     const sameRoot = prior && pitchClass(prior.root) === root;
-    const name = sameRoot ? prior.root : transpose("C", root, preferFlats);
+    const defaultName = transpose("C", root, preferFlats);
+    const preferredName = sameRoot ? prior.root : defaultName;
     for (const { quality, intervals } of patterns) {
       const tones = intervals.map((i) => (root + i) % 12);
       const missing = tones.filter((n) => !sounding.has(n));
@@ -93,15 +94,23 @@ export function identify(
       // Combining an unexplained pedal with an omitted fifth can create
       // confusing alternatives like A6/D for a complete Dmaj7 shape.
       if (pedal && missing.length && !exactHint) continue;
-      const tone = chordNotes(name, quality).find(
-        (n) => pitchClass(n) === bass,
-      );
+      let name = preferredName;
+      let spelled: string[];
+      try {
+        spelled = chordNotes(name, quality);
+      } catch {
+        // Theoretical preferred roots (e.g. Cb/Fb with dim7, B# with aug) need triple accidentals.
+        name = defaultName;
+        spelled = chordNotes(name, quality);
+      }
+      const tone = spelled.find((n) => pitchClass(n) === bass);
       // The project accepts one accidental per slash note.
-      const bassName = exactHint
-        ? prior.bass
-        : tone && tone.length <= 2
-          ? tone
-          : transpose("C", bass, preferFlats);
+      const bassName =
+        exactHint && name === preferredName
+          ? prior.bass
+          : tone && tone.length <= 2
+            ? tone
+            : transpose("C", bass, preferFlats);
       const symbol =
         name + suffix[quality] + (root === bass ? "" : "/" + bassName);
       const score = exactHint

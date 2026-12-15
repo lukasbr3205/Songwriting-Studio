@@ -67,3 +67,18 @@
   outline-offset: -2px;
   outline: 2px solid #ffc56d;
 }
+
+/* FL Studio / Ableton style scale highlighting in Piano Roll */
+.roll button.in-scale:not(.on) {
+  background: color-mix(in srgb, var(--accent, #5eead4) 7%, var(--panel, #181a22));
+}
+.roll button.scale-root:not(.on) {
+  background: color-mix(in srgb, var(--accent, #5eead4) 15%, var(--panel, #181a22));
+}
+.roll button.out-scale:not(.on) {
+  opacity: 0.72;
+}
+.roll button.pitch.scale-root {
+  color: var(--accent, #5eead4);
+  font-weight: 700;
+}

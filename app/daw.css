@@ -1,0 +1,1899 @@
+/* ==========================================================================
+   Pocket Rehearsal — Pro-Grade DAW Stylesheet (app/daw.css)
+   Standalone layer that upgrades transport, toolbar, FX rack, live input rig,
+   chromatic tuner, and master metering while preserving studio.css,
+   arrange.css, and guitar.css layout invariants.
+   ========================================================================== */
+
+:root {
+  /* Alias & surface tokens harmonized with studio.css */
+  --ink: var(--text, #f1f2fa);
+  --daw-surface: #1d2028;
+  --daw-surface-raised: #262a34;
+  --daw-surface-hover: #303543;
+  --daw-surface-inset: #12141a;
+  --daw-border-subtle: #2e323d;
+  --daw-border-strong: #4e5466;
+  --daw-focus: #ffda83;
+
+  /* Semantic DAW state colors (Logic / Ableton / FL warmth + clarity) */
+  --daw-emerald: #34d399;
+  --daw-emerald-strong: #22c55e;
+  --daw-emerald-bg: #13382c;
+  --daw-emerald-border: #2da677;
+  --daw-emerald-ink: #072117;
+
+  --daw-crimson: #ff5c6c;
+  --daw-crimson-strong: #ef4456;
+  --daw-crimson-bg: #4b1823;
+  --daw-crimson-border: #c94455;
+  --daw-crimson-ink: #fff2f4;
+
+  --daw-amber: #fbbf24;
+  --daw-amber-bg: #3e2e12;
+  --daw-amber-border: #c5911f;
+  --daw-amber-ink: #fff6db;
+
+  --daw-cyan: #38bdf8;
+  --daw-cyan-bg: #123244;
+  --daw-cyan-border: #2b8fb8;
+  --daw-cyan-ink: #e2f6ff;
+
+  --daw-violet: var(--accent, #c0a9ff);
+  --daw-violet-bg: #312a46;
+  --daw-violet-border: #7d6bb8;
+  --daw-violet-ink: #ece4ff;
+
+  /* Meter colors */
+  --daw-meter-low: #34d399;
+  --daw-meter-mid: #fbbf24;
+  --daw-meter-hot: #fb923c;
+  --daw-meter-clip: #ff4d5e;
+
+  /* Tactile lighting & radii */
+  --daw-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --daw-shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --daw-shadow-md: 0 6px 18px rgba(0, 0, 0, 0.36);
+  --daw-radius-pill: 999px;
+  --daw-radius-md: 10px;
+  --daw-radius-lg: 14px;
+  --daw-ease: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Global horizontal overflow guard (preserves sticky & inner scroll containers) */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+/* ==========================================================================
+   1. Friendly, Clear Buttons & Transport Ergonomics
+   ========================================================================== */
+
+.top nav button,
+.file-actions button,
+.file-actions .menu summary,
+.transport .controls button,
+.transport .history button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  min-width: 36px;
+  width: auto;
+  height: auto;
+  padding: 6px 13px;
+  border-radius: var(--daw-radius-pill);
+  border: 1px solid var(--daw-border-subtle);
+  background: linear-gradient(180deg, #2b2f3b 0%, #232731 100%);
+  color: var(--ink);
+  font-weight: 580;
+  letter-spacing: -0.005em;
+  box-shadow: var(--daw-bevel), 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition:
+    transform var(--daw-ease),
+    background-color var(--daw-ease),
+    border-color var(--daw-ease),
+    box-shadow var(--daw-ease),
+    color var(--daw-ease),
+    filter var(--daw-ease);
+}
+
+.top nav button:hover:not(:disabled),
+.file-actions button:hover:not(:disabled),
+.file-actions .menu summary:hover,
+.transport .controls button:hover:not(:disabled),
+.transport .history button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, #353a48 0%, #2b303c 100%);
+  border-color: var(--daw-border-strong);
+  box-shadow: var(--daw-bevel), var(--daw-shadow-sm);
+}
+
+.top nav button:active:not(:disabled),
+.file-actions button:active:not(:disabled),
+.file-actions .menu summary:active,
+.transport .controls button:active:not(:disabled),
+.transport .history button:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.top nav button:focus-visible,
+.file-actions button:focus-visible,
+.file-actions .menu summary:focus-visible,
+.transport .controls button:focus-visible,
+.transport .history button:focus-visible,
+.daw-toolbar :is(button, select, input):focus-visible,
+.fx-rack :is(button, select, input):focus-visible,
+.fx-preset-row :is(button, select):focus-visible,
+.live-rig :is(button, select, input):focus-visible {
+  outline: 3px solid var(--daw-focus);
+  outline-offset: 2px;
+  z-index: 2;
+}
+
+/* Header navigation pills */
+.top nav {
+  gap: 6px;
+}
+
+.top nav button {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.top nav button:hover:not(:disabled) {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--daw-border-subtle);
+}
+
+.top nav button.active,
+.top nav button[aria-current="page"] {
+  background: linear-gradient(180deg, #3b3256 0%, #2e2745 100%);
+  border-color: var(--daw-violet-border);
+  color: var(--daw-violet-ink);
+  box-shadow:
+    var(--daw-bevel),
+    0 0 0 1px rgba(192, 169, 255, 0.16),
+    0 3px 10px rgba(139, 108, 232, 0.2);
+}
+
+/* File actions pills */
+.file-actions {
+  gap: 6px;
+}
+
+.file-actions button,
+.file-actions .menu summary {
+  padding: 6px 12px;
+  font-size: 0.84rem;
+}
+
+.file-actions [data-act="help"] {
+  min-width: 36px;
+  padding-inline: 10px;
+}
+
+.file-actions [data-act="save"] {
+  background: linear-gradient(180deg, #36324d 0%, #2b283f 100%);
+  border-color: var(--daw-violet-border);
+  color: var(--daw-violet-ink);
+}
+
+.file-actions [data-act="save"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #433d5f 0%, #34304c 100%);
+  border-color: var(--daw-violet);
+}
+
+/* Transport bar refinement */
+.transport {
+  gap: 12px 16px;
+  padding-block: 8px;
+}
+
+.transport .controls {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.transport .controls button {
+  min-height: 38px;
+  min-width: 38px;
+  padding: 6px 12px;
+}
+
+.transport .controls button svg,
+.transport .history button svg,
+.top nav button svg,
+.file-actions button svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+
+/* Icon + label spacing & keyboard shortcut hints */
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  line-height: 1;
+}
+
+.btn-label {
+  display: inline-block;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 2px;
+  padding: 1px 5px;
+  min-width: 18px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--muted);
+  font:
+    600 0.68rem/1.35 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+}
+
+/* Semantic Transport Color States */
+
+/* Emerald Play */
+.transport .controls #play,
+.transport .controls button[data-act="play"] {
+  min-width: 44px;
+  min-height: 40px;
+  padding: 6px 16px;
+  background: linear-gradient(180deg, #4ade80 0%, #22c55e 100%);
+  border-color: #6ee7b7;
+  color: var(--daw-emerald-ink);
+  font-weight: 700;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 2px 10px rgba(34, 197, 94, 0.3);
+}
+
+.transport .controls #play:hover:not(:disabled),
+.transport .controls button[data-act="play"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #5eeaa0 0%, #2dd46d 100%);
+  border-color: #a7f3d0;
+  filter: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    0 4px 14px rgba(52, 211, 153, 0.4);
+}
+
+.transport .controls #play .kbd-hint,
+.transport .controls button[data-act="play"] .kbd-hint {
+  background: rgba(7, 33, 23, 0.18);
+  border-color: rgba(7, 33, 23, 0.26);
+  color: var(--daw-emerald-ink);
+}
+
+.transport .controls #play.is-playing,
+.transport .controls #play[aria-pressed="true"],
+.transport .controls button[data-act="play"].is-playing,
+.transport .controls button[data-act="play"][aria-pressed="true"] {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 0 0 3px rgba(52, 211, 153, 0.28),
+    0 4px 16px rgba(52, 211, 153, 0.45);
+}
+
+/* Crimson Record (+ pulsing armed/recording) */
+.transport .controls #record,
+.transport .controls button[data-act="record"] {
+  background: linear-gradient(180deg, #351d24 0%, #28161c 100%);
+  border-color: #6b2b39;
+  color: #ff8592;
+}
+
+.transport .controls #record:hover:not(:disabled),
+.transport .controls button[data-act="record"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #48212c 0%, #361922 100%);
+  border-color: var(--daw-crimson);
+  color: #ffb0b8;
+}
+
+.transport .controls #record.is-armed,
+.transport .controls button[data-act="record"].is-armed {
+  background: linear-gradient(180deg, #622030 0%, #4b1824 100%);
+  border-color: var(--daw-crimson);
+  color: var(--daw-crimson-ink);
+  animation: daw-rec-armed 1.5s ease-in-out infinite;
+}
+
+.transport .controls #record.is-recording,
+.transport .controls #record[aria-pressed="true"],
+.transport .controls button[data-act="record"].is-recording,
+.transport .controls button[data-act="record"][aria-pressed="true"] {
+  background: linear-gradient(180deg, #ff5c6c 0%, #dc263c 100%);
+  border-color: #ffa3ad;
+  color: var(--daw-crimson-ink);
+  font-weight: 700;
+  animation: daw-rec-pulse 1.15s ease-in-out infinite;
+}
+
+.transport .controls #record.is-recording .kbd-hint,
+.transport .controls #record[aria-pressed="true"] .kbd-hint {
+  background: rgba(0, 0, 0, 0.25);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: var(--daw-crimson-ink);
+}
+
+/* Amber Loop active */
+.transport .controls button[data-act="loop"][aria-pressed="true"],
+.transport .controls button[data-act="loop"].is-active {
+  background: linear-gradient(180deg, #523b15 0%, #3d2c10 100%);
+  border-color: var(--daw-amber);
+  color: var(--daw-amber-ink);
+  box-shadow:
+    var(--daw-bevel),
+    0 0 0 2px rgba(251, 191, 36, 0.22),
+    0 3px 10px rgba(251, 191, 36, 0.22);
+}
+
+.transport .controls button[data-act="loop"][aria-pressed="true"] .kbd-hint,
+.transport .controls button[data-act="loop"].is-active .kbd-hint {
+  color: var(--daw-amber-ink);
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+/* Cyan Metronome & Tap active */
+.transport .controls button[data-act="click"][aria-pressed="true"],
+.transport .controls button[data-act="click"].is-active,
+.transport .controls button[data-act="tap"].is-active,
+.transport .controls button[data-act="tap"].is-flashing {
+  background: linear-gradient(180deg, #16445c 0%, #103244 100%);
+  border-color: var(--daw-cyan);
+  color: var(--daw-cyan-ink);
+  box-shadow:
+    var(--daw-bevel),
+    0 0 0 2px rgba(56, 189, 248, 0.22),
+    0 3px 10px rgba(56, 189, 248, 0.22);
+}
+
+.transport .controls button[data-act="click"][aria-pressed="true"] .kbd-hint,
+.transport .controls button[data-act="click"].is-active .kbd-hint {
+  color: var(--daw-cyan-ink);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+@keyframes daw-rec-armed {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 92, 108, 0.36);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(255, 92, 108, 0.08);
+  }
+}
+
+@keyframes daw-rec-pulse {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      0 0 0 2px rgba(255, 92, 108, 0.45),
+      0 0 14px rgba(255, 92, 108, 0.45);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      0 0 0 6px rgba(255, 92, 108, 0.12),
+      0 0 20px rgba(255, 92, 108, 0.65);
+  }
+}
+
+/* ==========================================================================
+   2. DAW Power-Toolbar (.daw-toolbar)
+   ========================================================================== */
+
+.daw-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, #1b1e26 0%, #161820 100%);
+  border: 1px solid var(--daw-border-subtle);
+  border-radius: var(--daw-radius-lg);
+  box-shadow: var(--daw-bevel), var(--daw-shadow-sm);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.daw-toolbar-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.daw-toolbar-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.daw-toolbar-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--daw-border-subtle);
+  flex: none;
+}
+
+.daw-toolbar button,
+.daw-toolbar select {
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: var(--daw-radius-pill);
+  border: 1px solid var(--daw-border-subtle);
+  background: var(--daw-surface-raised);
+  color: var(--ink);
+  font-size: 0.83rem;
+  font-weight: 560;
+  box-shadow: var(--daw-bevel);
+  transition:
+    transform var(--daw-ease),
+    background-color var(--daw-ease),
+    border-color var(--daw-ease),
+    box-shadow var(--daw-ease),
+    color var(--daw-ease);
+}
+
+.daw-toolbar select {
+  background: var(--daw-surface-inset);
+  padding-right: 24px;
+}
+
+.daw-toolbar button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: var(--daw-surface-hover);
+  border-color: var(--daw-border-strong);
+}
+
+.daw-toolbar button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Snap Grid selector */
+.daw-snap-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: var(--daw-radius-pill);
+  background: var(--daw-surface-inset);
+  border: 1px solid var(--daw-border-subtle);
+}
+
+.daw-snap-toggle[aria-pressed="true"],
+.daw-snap-toggle.is-active {
+  background: var(--daw-violet-bg);
+  border-color: var(--daw-violet-border);
+  color: var(--daw-violet-ink);
+}
+
+.daw-snap-select {
+  border-color: transparent;
+  background: transparent;
+  min-width: 4.5rem;
+}
+
+/* Quantize & Humanize */
+.daw-quantize-btn:hover:not(:disabled),
+.daw-humanize-btn:hover:not(:disabled) {
+  border-color: var(--daw-violet-border);
+}
+
+.daw-quantize-btn.is-active,
+.daw-humanize-btn.is-active {
+  background: var(--daw-violet-bg);
+  border-color: var(--daw-violet);
+  color: var(--daw-violet-ink);
+}
+
+/* Tap Tempo with live flash feedback */
+.daw-tap-btn {
+  border-color: #26485b;
+  background: linear-gradient(180deg, #1b313f 0%, #152631 100%);
+  color: #bcebff;
+}
+
+.daw-tap-btn:hover:not(:disabled) {
+  border-color: var(--daw-cyan);
+  background: linear-gradient(180deg, #1f3c4e 0%, #18303f 100%);
+}
+
+.daw-tap-btn.is-flashing,
+.daw-tap-btn.is-tapping {
+  background: linear-gradient(180deg, #38bdf8 0%, #0ea5e9 100%);
+  border-color: #bae6fd;
+  color: #06212e;
+  font-weight: 700;
+  animation: daw-tap-flash 260ms ease-out;
+}
+
+.daw-tap-readout {
+  font:
+    650 0.78rem/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  padding: 2px 6px;
+  border-radius: var(--daw-radius-pill);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--daw-cyan);
+}
+
+.daw-tap-btn.is-flashing .daw-tap-readout {
+  background: rgba(6, 33, 46, 0.2);
+  color: #06212e;
+}
+
+@keyframes daw-tap-flash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.65);
+  }
+  100% {
+    box-shadow: 0 0 0 8px rgba(56, 189, 248, 0);
+  }
+}
+
+/* Transpose segmented controls (-8va / - / + / +8va) */
+.daw-transpose-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--daw-radius-pill);
+  background: var(--daw-surface-inset);
+  border: 1px solid var(--daw-border-subtle);
+}
+
+.daw-transpose-btn {
+  min-width: 34px;
+  padding: 4px 9px;
+  border-color: transparent;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+.daw-transpose-btn:hover:not(:disabled) {
+  background: var(--daw-surface-hover);
+  border-color: var(--daw-border-strong);
+}
+
+.daw-transpose-readout {
+  padding: 0 6px;
+  font:
+    600 0.78rem/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: var(--daw-violet);
+  white-space: nowrap;
+}
+
+/* Live Guitar / Mic Rig launch button */
+.daw-rig-launch {
+  margin-left: auto;
+  background: linear-gradient(180deg, #352b4a 0%, #272038 100%);
+  border-color: var(--daw-violet-border);
+  color: var(--daw-violet-ink);
+  font-weight: 650;
+}
+
+.daw-rig-launch::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+  transition:
+    background-color var(--daw-ease),
+    box-shadow var(--daw-ease);
+}
+
+.daw-rig-launch:hover:not(:disabled) {
+  background: linear-gradient(180deg, #43365d 0%, #312747 100%);
+  border-color: var(--daw-violet);
+}
+
+.daw-rig-launch[aria-pressed="true"],
+.daw-rig-launch.is-live {
+  background: linear-gradient(180deg, #164034 0%, #103127 100%);
+  border-color: var(--daw-emerald);
+  color: #d9fff0;
+  box-shadow:
+    var(--daw-bevel),
+    0 0 0 2px rgba(52, 211, 153, 0.22);
+}
+
+.daw-rig-launch[aria-pressed="true"]::before,
+.daw-rig-launch.is-live::before {
+  background: var(--daw-emerald);
+  box-shadow: 0 0 8px var(--daw-emerald);
+}
+
+/* ==========================================================================
+   3. Plugin Rack & Channel Strip Cards (.fx-rack, .fx-module, .fx-preset-row)
+   ========================================================================== */
+
+.fx-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-radius: var(--daw-radius-md);
+  background: var(--daw-surface-inset);
+  border: 1px solid var(--daw-border-subtle);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fx-preset-label {
+  font-size: 0.76rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-right: 4px;
+}
+
+.fx-preset-btn {
+  min-height: 36px;
+  padding: 5px 12px;
+  border-radius: var(--daw-radius-pill);
+  border: 1px solid var(--daw-border-subtle);
+  background: var(--daw-surface-raised);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 560;
+  transition:
+    transform var(--daw-ease),
+    background-color var(--daw-ease),
+    border-color var(--daw-ease),
+    color var(--daw-ease);
+}
+
+.fx-preset-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--daw-border-strong);
+  background: var(--daw-surface-hover);
+}
+
+.fx-preset-btn[aria-pressed="true"],
+.fx-preset-btn.is-active {
+  background: var(--daw-violet-bg);
+  border-color: var(--daw-violet);
+  color: var(--daw-violet-ink);
+  box-shadow: 0 0 0 1px rgba(192, 169, 255, 0.2);
+}
+
+.fx-preset-select {
+  min-height: 36px;
+  border-radius: var(--daw-radius-pill);
+  background: var(--daw-surface);
+  border: 1px solid var(--daw-border-subtle);
+  font-size: 0.82rem;
+  padding: 5px 12px;
+}
+
+.fx-rack {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fx-rack--compact {
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  gap: 10px;
+}
+
+.fx-module {
+  --fx-accent: var(--daw-violet);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 12px;
+  border-radius: var(--daw-radius-md);
+  border: 1px solid var(--daw-border-subtle);
+  border-top: 3px solid var(--fx-accent);
+  background: linear-gradient(180deg, #21242e 0%, #1a1d25 100%);
+  box-shadow: var(--daw-bevel), var(--daw-shadow-sm);
+  transition:
+    border-color var(--daw-ease),
+    box-shadow var(--daw-ease),
+    opacity var(--daw-ease);
+}
+
+/* Semantic per-module accent colors */
+.fx-module--eq {
+  --fx-accent: #38bdf8;
+}
+.fx-module--amp,
+.fx-module--drive {
+  --fx-accent: #fb923c;
+}
+.fx-module--dynamics,
+.fx-module--comp {
+  --fx-accent: #fbbf24;
+}
+.fx-module--chorus,
+.fx-module--mod {
+  --fx-accent: #34d399;
+}
+.fx-module--delay {
+  --fx-accent: #c0a9ff;
+}
+.fx-module--reverb {
+  --fx-accent: #f472b6;
+}
+
+.fx-module.is-active {
+  border-color: color-mix(in srgb, var(--fx-accent) 42%, var(--daw-border-subtle));
+  box-shadow:
+    var(--daw-bevel),
+    0 4px 14px rgba(0, 0, 0, 0.32),
+    0 0 0 1px color-mix(in srgb, var(--fx-accent) 18%, transparent);
+}
+
+.fx-module.is-bypassed {
+  opacity: 0.64;
+  border-top-color: var(--daw-border-strong);
+}
+
+.fx-module-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fx-bypass-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 4px 10px 4px 8px;
+  border-radius: var(--daw-radius-pill);
+  border: 1px solid var(--daw-border-subtle);
+  background: var(--daw-surface-inset);
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 650;
+  text-align: left;
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-start;
+}
+
+.fx-bypass-btn:hover:not(:disabled) {
+  border-color: var(--daw-border-strong);
+  background: #1a1d26;
+}
+
+.fx-led {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  background: #484d5c;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+  transition:
+    background-color var(--daw-ease),
+    box-shadow var(--daw-ease);
+}
+
+.fx-module.is-active .fx-led,
+.fx-bypass-btn[aria-pressed="true"] .fx-led {
+  background: var(--fx-accent);
+  box-shadow:
+    0 0 6px var(--fx-accent),
+    0 0 12px color-mix(in srgb, var(--fx-accent) 55%, transparent);
+}
+
+.fx-module-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-module-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--daw-radius-pill);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--daw-border-subtle);
+  color: var(--muted);
+  font:
+    600 0.72rem/1.3 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+
+.fx-module-body {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+
+.fx-param {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fx-param-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fx-param-label {
+  font-size: 0.78rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-readout {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--daw-radius-pill);
+  background: var(--daw-surface-inset);
+  border: 1px solid var(--daw-border-subtle);
+  color: var(--ink);
+  font:
+    600 0.74rem/1.35 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-module input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--fx-accent);
+  cursor: pointer;
+}
+
+.fx-module-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* ==========================================================================
+   4. Live Guitar / Mic Input Rig & Chromatic Tuner
+      (.live-rig, .tuner-card, .tuner-gauge, .input-meter-bar)
+   ========================================================================== */
+
+.live-rig {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--daw-radius-lg);
+  border: 1px solid var(--daw-border-subtle);
+  background: linear-gradient(180deg, #1e212b 0%, #171921 100%);
+  box-shadow: var(--daw-bevel), var(--daw-shadow-md);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.live-rig-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.live-rig-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.rig-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--daw-radius-pill);
+  border: 1px solid var(--daw-border-subtle);
+  background: var(--daw-surface-inset);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+.rig-status-pill::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.rig-status-pill.is-live {
+  border-color: var(--daw-emerald-border);
+  background: var(--daw-emerald-bg);
+  color: #c8ffea;
+}
+
+.rig-status-pill.is-live::before {
+  background: var(--daw-emerald);
+  box-shadow: 0 0 8px var(--daw-emerald);
+}
+
+.rig-status-pill.is-recording {
+  border-color: var(--daw-crimson);
+  background: var(--daw-crimson-bg);
+  color: var(--daw-crimson-ink);
+}
+
+.rig-status-pill.is-recording::before {
+  background: var(--daw-crimson);
+  box-shadow: 0 0 8px var(--daw-crimson);
+}
+
+.live-rig-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+
+@media (min-width: 780px) {
+  .live-rig-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    align-items: stretch;
+  }
+}
+
+/* Chromatic Tuner Card */
+.tuner-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--daw-radius-md);
+  border: 1px solid var(--daw-border-subtle);
+  background: radial-gradient(
+      circle at 50% 0%,
+      rgba(192, 169, 255, 0.08),
+      transparent 65%
+    ),
+    var(--daw-surface-inset);
+  min-width: 0;
+  max-width: 100%;
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background 180ms ease;
+}
+
+.tuner-card.in-tune {
+  border-color: var(--daw-emerald);
+  background: radial-gradient(
+      circle at 50% 20%,
+      rgba(52, 211, 153, 0.18),
+      transparent 70%
+    ),
+    var(--daw-surface-inset);
+  box-shadow:
+    0 0 0 1px rgba(52, 211, 153, 0.3),
+    0 0 24px rgba(52, 211, 153, 0.16);
+}
+
+.tuner-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tuner-string-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--daw-radius-pill);
+  border: 1px solid var(--daw-violet-border);
+  background: var(--daw-violet-bg);
+  color: var(--daw-violet-ink);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.tuner-card.in-tune .tuner-string-pill {
+  border-color: var(--daw-emerald);
+  background: var(--daw-emerald-bg);
+  color: #d2ffef;
+}
+
+.tuner-freq {
+  font:
+    600 0.8rem/1.2 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tuner-note-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.tuner-note {
+  font-size: clamp(2.4rem, 7vw, 3.25rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  transition:
+    color 150ms ease,
+    text-shadow 150ms ease;
+}
+
+.tuner-card.in-tune .tuner-note {
+  color: var(--daw-emerald);
+  text-shadow: 0 0 18px rgba(52, 211, 153, 0.45);
+}
+
+.tuner-octave {
+  font-size: 0.48em;
+  font-weight: 650;
+  color: var(--muted);
+  margin-left: 1px;
+}
+
+.tuner-cents {
+  padding: 3px 9px;
+  border-radius: var(--daw-radius-pill);
+  background: var(--daw-surface-raised);
+  border: 1px solid var(--daw-border-subtle);
+  font:
+    650 0.82rem/1.2 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.tuner-cents.in-tune,
+.tuner-card.in-tune .tuner-cents {
+  background: var(--daw-emerald-bg);
+  border-color: var(--daw-emerald);
+  color: var(--daw-emerald);
+}
+
+.tuner-cents.is-flat {
+  border-color: var(--daw-cyan-border);
+  color: var(--daw-cyan);
+}
+
+.tuner-cents.is-sharp {
+  border-color: var(--daw-amber-border);
+  color: var(--daw-amber);
+}
+
+/* Cents Needle Gauge (-50 to +50) */
+.tuner-gauge {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tuner-track {
+  position: relative;
+  height: 22px;
+  border-radius: var(--daw-radius-pill);
+  border: 1px solid var(--daw-border-subtle);
+  background: linear-gradient(
+    90deg,
+    rgba(56, 189, 248, 0.14) 0%,
+    rgba(255, 255, 255, 0.03) 38%,
+    rgba(52, 211, 153, 0.18) 46%,
+    rgba(52, 211, 153, 0.24) 50%,
+    rgba(52, 211, 153, 0.18) 54%,
+    rgba(255, 255, 255, 0.03) 62%,
+    rgba(251, 191, 36, 0.14) 100%
+  );
+  overflow: hidden;
+}
+
+.tuner-center-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: rgba(52, 211, 153, 0.7);
+  pointer-events: none;
+}
+
+.tuner-needle {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: clamp(4%, var(--cents-pct, 50%), 96%);
+  width: 6px;
+  border-radius: var(--daw-radius-pill);
+  transform: translateX(-50%);
+  background: var(--ink);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.55);
+  transition:
+    left 70ms linear,
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.tuner-card.in-tune .tuner-needle,
+.tuner-gauge.in-tune .tuner-needle {
+  background: var(--daw-emerald);
+  box-shadow: 0 0 12px var(--daw-emerald);
+}
+
+.tuner-scale {
+  display: flex;
+  justify-content: space-between;
+  font:
+    550 0.7rem/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  padding-inline: 2px;
+}
+
+/* Input Routing, Meter & Calibration Card */
+.rig-controls {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--daw-radius-md);
+  border: 1px solid var(--daw-border-subtle);
+  background: var(--daw-surface);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Live Horizontal Peak / RMS Input Meter */
+.input-meter-wrap {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.input-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.input-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.input-meter-bar {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 14px;
+  border-radius: var(--daw-radius-pill);
+  background: var(--daw-surface-inset);
+  border: 1px solid var(--daw-border-subtle);
+  overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.input-meter-rms {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: clamp(0%, var(--rms, 0%), 100%);
+  background: linear-gradient(
+    90deg,
+    var(--daw-meter-low) 0%,
+    var(--daw-meter-low) 62%,
+    var(--daw-meter-mid) 80%,
+    var(--daw-meter-hot) 92%,
+    var(--daw-meter-clip) 100%
+  );
+  border-radius: inherit;
+  transition: width 50ms linear;
+}
+
+.input-meter-peak {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  left: clamp(0%, var(--peak, 0%), 99%);
+  width: 3px;
+  border-radius: 2px;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.75);
+  transition: left 60ms linear;
+}
+
+.clip-led {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--daw-radius-pill);
+  border: 1px solid var(--daw-border-subtle);
+  background: var(--daw-surface-inset);
+  color: var(--muted);
+  font:
+    700 0.66rem/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.clip-led.is-clipping {
+  border-color: #ffa3ad;
+  background: var(--daw-meter-clip);
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(255, 77, 94, 0.75);
+}
+
+.input-meter-scale {
+  display: flex;
+  justify-content: space-between;
+  font:
+    500 0.68rem/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+/* Device picker, Hi-Z vs Mic mode pills, Monitor Off/Dry/FX segmented control */
+.rig-device-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rig-device-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  border-radius: var(--daw-radius-md);
+  background: var(--daw-surface-inset);
+  border: 1px solid var(--daw-border-subtle);
+}
+
+.rig-routing-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.rig-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.rig-field-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.rig-mode-pills,
+.rig-monitor-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--daw-radius-pill);
+  background: var(--daw-surface-inset);
+  border: 1px solid var(--daw-border-subtle);
+  min-width: 0;
+}
+
+.rig-mode-btn,
+.rig-seg-btn {
+  min-height: 36px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: var(--daw-radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rig-mode-btn:hover:not(:disabled),
+.rig-seg-btn:hover:not(:disabled) {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.rig-mode-btn[aria-pressed="true"],
+.rig-mode-btn.is-active {
+  background: var(--daw-violet-bg);
+  border-color: var(--daw-violet-border);
+  color: var(--daw-violet-ink);
+}
+
+.rig-seg-btn[aria-pressed="true"],
+.rig-seg-btn.is-active {
+  background: var(--daw-cyan-bg);
+  border-color: var(--daw-cyan-border);
+  color: var(--daw-cyan-ink);
+}
+
+/* Gain & Latency Sliders */
+.rig-sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.rig-slider-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rig-slider-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.rig-readout {
+  padding: 1px 7px;
+  border-radius: var(--daw-radius-pill);
+  background: var(--daw-surface-inset);
+  border: 1px solid var(--daw-border-subtle);
+  font:
+    600 0.74rem/1.35 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.rig-slider-row input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* Prominent Take Controls (Record / Stop / Keep / Retake) */
+.rig-take-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--daw-border-subtle);
+  min-width: 0;
+}
+
+.rig-take-bar button {
+  min-height: 40px;
+  padding: 7px 16px;
+  border-radius: var(--daw-radius-pill);
+  font-weight: 680;
+  font-size: 0.88rem;
+  box-shadow: var(--daw-bevel), var(--daw-shadow-sm);
+  transition:
+    transform var(--daw-ease),
+    background-color var(--daw-ease),
+    border-color var(--daw-ease),
+    box-shadow var(--daw-ease);
+}
+
+.rig-take-bar button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.rig-btn-record {
+  background: linear-gradient(180deg, #ff5c6c 0%, #dc263c 100%);
+  border-color: #ffa3ad;
+  color: var(--daw-crimson-ink);
+}
+
+.rig-btn-record.is-recording,
+.rig-btn-record[aria-pressed="true"] {
+  animation: daw-rec-pulse 1.15s ease-in-out infinite;
+}
+
+.rig-btn-stop {
+  background: linear-gradient(180deg, #323746 0%, #262a36 100%);
+  border-color: var(--daw-border-strong);
+  color: var(--ink);
+}
+
+.rig-btn-keep {
+  background: linear-gradient(180deg, #34d399 0%, #16a34a 100%);
+  border-color: #86efac;
+  color: var(--daw-emerald-ink);
+}
+
+.rig-btn-retake {
+  background: linear-gradient(180deg, #4b3614 0%, #38280f 100%);
+  border-color: var(--daw-amber-border);
+  color: var(--daw-amber-ink);
+}
+
+.rig-take-meta {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font:
+    600 0.82rem/1.2 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rig-timer {
+  padding: 4px 10px;
+  border-radius: var(--daw-radius-pill);
+  background: var(--daw-surface-inset);
+  border: 1px solid var(--daw-border-subtle);
+  color: var(--ink);
+}
+
+/* ==========================================================================
+   5. Master Output Meter (.master-meter)
+   ========================================================================== */
+
+.master-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: var(--daw-radius-pill);
+  border: 1px solid var(--daw-border-subtle);
+  background: var(--daw-surface-inset);
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.master-meter-label {
+  font:
+    700 0.68rem/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.master-meter-channels {
+  display: grid;
+  gap: 3px;
+  width: 84px;
+  min-width: 52px;
+}
+
+.master-meter-bar {
+  position: relative;
+  height: 5px;
+  border-radius: var(--daw-radius-pill);
+  background: #1f232d;
+  overflow: hidden;
+}
+
+.master-meter-fill {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: clamp(0%, var(--level, 0%), 100%);
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    var(--daw-meter-low) 0%,
+    var(--daw-meter-low) 65%,
+    var(--daw-meter-mid) 84%,
+    var(--daw-meter-clip) 100%
+  );
+  transition: width 45ms linear;
+}
+
+.master-meter-peak-hold {
+  position: absolute;
+  inset-block: 0;
+  left: clamp(0%, var(--peak, 0%), 98%);
+  width: 2px;
+  background: #ffffff;
+}
+
+.master-meter-db {
+  font:
+    600 0.72rem/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  min-width: 4ch;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.master-meter-clip {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: #363a47;
+  border: 1px solid var(--daw-border-subtle);
+}
+
+.master-meter-clip.is-clipping {
+  background: var(--daw-meter-clip);
+  border-color: #ffb4bc;
+  box-shadow: 0 0 8px var(--daw-meter-clip);
+}
+
+/* ==========================================================================
+   6. Mobile & Narrow Viewport Safety (<= 700px, 390px, 320px)
+   ========================================================================== */
+
+@media (max-width: 700px) {
+  /* Hide desktop keyboard shortcut badges cleanly on narrow mobile */
+  .kbd-hint {
+    display: none;
+  }
+
+  /* Enforce >= 42px touch targets on mobile */
+  .top nav button,
+  .file-actions button,
+  .file-actions .menu summary,
+  .transport .controls button,
+  .transport .history button,
+  .daw-toolbar button,
+  .daw-toolbar select,
+  .fx-preset-btn,
+  .fx-preset-select,
+  .fx-bypass-btn,
+  .rig-mode-btn,
+  .rig-seg-btn,
+  .rig-device-select,
+  .rig-take-bar button {
+    min-height: 42px;
+    min-width: 42px;
+  }
+
+  .top nav button,
+  .file-actions button,
+  .file-actions .menu summary {
+    padding: 8px 11px;
+  }
+
+  .transport {
+    gap: 8px;
+  }
+
+  .transport .controls {
+    gap: 6px;
+    max-width: 100%;
+  }
+
+  .transport .controls button {
+    padding: 6px 11px;
+  }
+
+  .transport .history button {
+    width: auto;
+    padding: 6px 10px;
+  }
+
+  .daw-toolbar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .daw-toolbar-sep {
+    display: none;
+  }
+
+  .daw-rig-launch {
+    margin-left: 0;
+  }
+
+  .live-rig {
+    padding: 12px;
+  }
+
+  .rig-take-meta {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .master-meter-channels {
+    width: 60px;
+  }
+}
+
+@media (max-width: 420px) {
+  .top,
+  .transport {
+    padding-inline: 8px;
+  }
+
+  .file-actions {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .daw-toolbar-group {
+    width: 100%;
+  }
+
+  .daw-snap-group,
+  .daw-transpose-group {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .daw-rig-launch {
+    width: 100%;
+  }
+
+  .rig-take-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rig-take-bar button {
+    width: 100%;
+    padding-inline: 10px;
+  }
+
+  .rig-take-meta {
+    grid-column: 1 / -1;
+  }
+
+  .master-meter-db {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   Accessibility: Reduced Motion & High-Contrast / Forced Colors
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .top nav button,
+  .file-actions button,
+  .file-actions .menu summary,
+  .transport .controls button,
+  .transport .history button,
+  .daw-toolbar button,
+  .fx-preset-btn,
+  .rig-take-bar button,
+  .tuner-needle,
+  .input-meter-rms,
+  .input-meter-peak,
+  .master-meter-fill {
+    transition: none;
+  }
+
+  .transport .controls #record.is-armed,
+  .transport .controls #record.is-recording,
+  .transport .controls #record[aria-pressed="true"],
+  .rig-btn-record.is-recording,
+  .rig-btn-record[aria-pressed="true"],
+  .daw-tap-btn.is-flashing,
+  .daw-tap-btn.is-tapping {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .top nav button,
+  .file-actions button,
+  .file-actions .menu summary,
+  .transport .controls button,
+  .transport .history button,
+  .daw-toolbar,
+  .daw-toolbar button,
+  .daw-toolbar select,
+  .fx-preset-row,
+  .fx-preset-btn,
+  .fx-module,
+  .fx-bypass-btn,
+  .live-rig,
+  .tuner-card,
+  .rig-controls,
+  .rig-mode-btn,
+  .rig-seg-btn,
+  .rig-take-bar button,
+  .master-meter {
+    border: 1px solid ButtonBorder;
+    box-shadow: none;
+  }
+
+  .top nav button.active,
+  .transport .controls #play,
+  .transport .controls #record[aria-pressed="true"],
+  .transport .controls #record.is-recording,
+  .transport .controls button[data-act="loop"][aria-pressed="true"],
+  .transport .controls button[data-act="click"][aria-pressed="true"],
+  .daw-snap-toggle[aria-pressed="true"],
+  .daw-rig-launch[aria-pressed="true"],
+  .fx-preset-btn[aria-pressed="true"],
+  .rig-mode-btn[aria-pressed="true"],
+  .rig-seg-btn[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .tuner-track,
+  .tuner-needle,
+  .input-meter-bar,
+  .input-meter-rms,
+  .input-meter-peak,
+  .master-meter-bar,
+  .master-meter-fill,
+  .fx-led,
+  .clip-led.is-clipping,
+  .master-meter-clip.is-clipping {
+    forced-color-adjust: none;
+  }
+
+  .tuner-needle,
+  .input-meter-rms,
+  .master-meter-fill,
+  .fx-module.is-active .fx-led,
+  .clip-led.is-clipping,
+  .master-meter-clip.is-clipping {
+    background: Highlight;
+  }
+
+  :focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* Keep the labelled buttons and bar counter intact as the transport narrows. */
+.transport .controls #play { width: auto; border-radius: 999px; }
+.transport .controls, .transport .history, .transport .lcd { flex: none; flex-wrap: nowrap; }
+.transport .lcd > * { padding-inline: 9px; }
+#position { white-space: nowrap; }
+.transport .project input { max-width: 100%; }
+.transport .project { flex: 1 1 100px; }
+.transport .count { white-space: nowrap; }
+.plugin-modules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 14rem), 1fr));
+  gap: 12px;
+}
+.plugin-control { display: block; margin-top: 6px; }
+.plugin-control output { float: right; }
+.plugin-control input { display: block; width: 100%; padding: 0; margin: 3px 0; }
+@media (max-width: 1380px) {
+  .transport .history .btn-label { display: none; }
+  .transport .controls button, .transport .history button { padding-inline: 8px; }
+  .transport { gap: 8px; }
+}
+@media (max-width: 1200px) {
+  .transport .controls .btn-label { display: none; }
+  .transport .controls #play { width: 42px; }
+  .transport .lcd > * { padding-inline: 6px; }
+}
+@media (max-width: 980px) {
+  .transport { flex-wrap: wrap; justify-content: space-between; }
+  .transport .controls, .transport .history { gap: 3px; }
+}
+@media (max-width: 660px) {
+  .transport { gap: 5px; }
+  .transport .controls, .transport .history { order: -1; }
+  .transport .project { flex: 1 1 35%; }
+  .transport .lcd { order: 1; }
+  .transport .lcd > * { padding-inline: 4px; }
+  .transport .master-meter { margin-left: auto; }
+  .transport .count { order: 1; }
+  .transport .project input { max-width: 42vw; width: 100%; }
+  .transport #key-display { display: none; }
+  .transport .history button, .transport .controls button { min-width: 38px; }
+  .transport .lcd :is(input, select, b) { font-size: .875rem; }
+}
+@media (max-height: 500px) {
+  .transport { position: static; }
+}

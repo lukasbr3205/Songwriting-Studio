@@ -3,17 +3,22 @@ import {
   type MidiClip,
   type Track,
   type Note,
+  type Mode,
 } from "../storage/project.ts";
+import { pitchClass } from "../theory/chords.ts";
 import { WebAudioSink } from "../audio/webAudioSink.ts";
 import { editNote } from "./arrange.ts";
 import { toggleNote } from "./editing.ts";
 
 type Grid = {
   step: number;
+  snapStep?: number;
   page: number;
   octave: number;
   velocity: number;
   length: number;
+  key?: string;
+  mode?: Mode;
 };
 type Editor = Grid & { clip: MidiClip; track: Track };
 const pitches = [
@@ -55,8 +60,21 @@ export function renderRoll({
   length,
   clip: c,
   track,
+  key,
+  mode,
 }: Editor) {
   const drums = track.kind === "drum";
+  let rootPc = -1;
+  let scalePcs: Set<number> | undefined;
+  if (!drums && key) {
+    try {
+      rootPc = pitchClass(key);
+      const intervals = mode === "minor" ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11];
+      scalePcs = new Set(intervals.map((iv) => (rootPc + iv) % 12));
+    } catch {
+      scalePcs = undefined;
+    }
+  }
   const rows = drums
     ? kit
     : Array.from({ length: 24 }, (_, i) => {
@@ -82,7 +100,15 @@ export function renderRoll({
       (_, i) => '<span class="stepnum">' + (first + i + 1) + "</span>",
     ).join("");
   for (const [pitch, name] of rows) {
-    cells += `<button class="pitch" data-audition="${pitch}" aria-label="Audition ${name}">${name}</button>`;
+    const pc = pitch % 12;
+    const scaleCls = scalePcs
+      ? pc === rootPc
+        ? " scale-root"
+        : scalePcs.has(pc)
+          ? " in-scale"
+          : " out-scale"
+      : "";
+    cells += `<button class="pitch${scaleCls}" data-audition="${pitch}" aria-label="Audition ${name}">${name}</button>`;
     for (let i = 0; i < 16; i++) {
       const pos = first + i,
         tick = pos * step,
@@ -103,7 +129,7 @@ export function renderRoll({
             note.tick
           : " off");
       cells += `<button tabindex="${pitch === rows[0][0] && i === 0 ? 0 : -1}" data-cell data-pitch="${pitch}" data-tick="${tick}" ${note ? 'data-note="' + index + '" style="--velocity:' + Math.round((note.velocity / 127) * 100) + '%"' : ""}
-        class="${note ? "on " : ""}${tick % PPQ === 0 ? "beat" : ""}" aria-label="${label}" title="${label}" aria-pressed="${!!note}" ${tick >= c.lengthTicks ? "disabled" : ""}>
+        class="${note ? "on " : ""}${tick % PPQ === 0 ? "beat" : ""}${scaleCls}" aria-label="${label}" title="${label}" aria-pressed="${!!note}" ${tick >= c.lengthTicks ? "disabled" : ""}>
         ${onset !== undefined ? "●" : note ? "━" : ""}${tail ? '<span class="handle" aria-hidden="true"></span>' : ""}</button>`;
     }
   }
@@ -112,6 +138,7 @@ export function renderRoll({
       [
         [60, "1/32"],
         [120, "1/16"],
+        [160, "1/8T"],
         [240, "1/8"],
         [480, "1/4"],
       ],
@@ -146,6 +173,23 @@ export function renderRoll({
     <button data-act="page" aria-label="Previous steps" data-amount="-1" ${page === 0 ? "disabled" : ""}>‹</button>
     <span class="tag">${page + 1} / ${pages}</span>
     <button data-act="page" aria-label="Next steps" data-amount="1" ${page === pages - 1 ? "disabled" : ""}>›</button>
+  </div>
+  <div class="daw-toolbar" role="toolbar" aria-label="MIDI tools">
+    <div class="daw-toolbar-group">
+      <button type="button" class="daw-quantize-btn" data-act="quantize" title="Snap notes to current grid">Quantize</button>
+      <button type="button" class="daw-humanize-btn" data-act="humanize" title="Add subtle groove and velocity variation">Humanize</button>
+    </div>
+    ${
+      drums
+        ? ""
+        : `<div class="daw-toolbar-group daw-transpose-group" aria-label="Transpose notes">
+      <span class="daw-toolbar-label">Transpose</span>
+      <button type="button" class="daw-transpose-btn" data-act="midi-transpose" data-amount="-12" title="Down one octave">−8va</button>
+      <button type="button" class="daw-transpose-btn" data-act="midi-transpose" data-amount="-1" title="Down one semitone">−1</button>
+      <button type="button" class="daw-transpose-btn" data-act="midi-transpose" data-amount="1" title="Up one semitone">+1</button>
+      <button type="button" class="daw-transpose-btn" data-act="midi-transpose" data-amount="12" title="Up one octave">+8va</button>
+    </div>`
+    }
   </div>
   <p class="meter-note">${c.notes.length} notes · Click to toggle, drag to move or drag the end to resize. Shift-click to set velocity.</p>
   <div class="roll-wrap"><div class="roll" style="grid-template-columns:92px repeat(16,minmax(24px,1fr))">${cells}</div></div>

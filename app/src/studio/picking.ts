@@ -1,38 +1,7 @@
 import { LIMITS, PPQ, type Note } from "../storage/project.ts";
+import { parsePattern, presets, tuning } from "../theory/pattern.ts";
 
-// Low E through high e. Physical string numbers run in the opposite direction.
-export const tuning = [40, 45, 50, 55, 59, 64] as const;
-
-export const presets: Record<string, string> = {
-  "Travis picking": "B+2 3 A 1 B 2 A 3",
-  "Forward roll": "B 3 2 1 A 3 2 1",
-  "Reverse roll": "B 1 2 3 A 1 2 3",
-  Pinch: "B+1 - 3+2 - A+1 - 3+2 -",
-  "Six-step arpeggio": "B 3 2 1 2 3",
-  "Syncopated bass": "B - 3 1+2 - A 3 2",
-};
-
-/** One token per subdivision. Plus joins strings attacked together. */
-export function parsePattern(text: string): string[] {
-  const tokens = text.trim().toUpperCase().split(/\s+/);
-  if (!tokens[0] || tokens.length > 64)
-    throw Error("Enter 1–64 picking steps separated by spaces.");
-  for (const [index, token] of tokens.entries()) {
-    if (token === "-") continue;
-    const strings = token.split("+");
-    if (
-      strings.length > 6 ||
-      strings.some((s) => !/^[1-6BA]$/.test(s)) ||
-      new Set(strings).size !== strings.length
-    )
-      throw Error(
-        "Check step " +
-          (index + 1) +
-          ". Use 6–1, B or A for bass, + for a pinch, or - to skip a step.",
-      );
-  }
-  return tokens;
-}
+export { parsePattern, presets, tuning };
 
 /**
  * Editable notes relative to one chord, in integer project ticks.
@@ -48,12 +17,16 @@ export function pickNotes(
 ): Note[] {
   if (
     frets.length !== 6 ||
-    !tuning.every(
-      (_, i) => Number.isInteger(frets[i]) && frets[i] >= -1 && frets[i] <= 24,
-    ) ||
     !Number.isInteger(capo) ||
     capo < 0 ||
-    capo > 12
+    capo > LIMITS.maxCapo ||
+    !tuning.every(
+      (_, i) =>
+        Number.isInteger(frets[i]) &&
+        frets[i] >= -1 &&
+        frets[i] <= LIMITS.maxFret &&
+        (frets[i] < 0 || frets[i] + capo <= LIMITS.maxFret),
+    )
   )
     throw Error("Choose six valid guitar frets and a capo position.");
   if (
@@ -86,6 +59,9 @@ export function pickNotes(
     length: number,
     velocity: number,
   ) {
+    if (tick >= duration) return;
+    const clampedLen = Math.min(duration - tick, length);
+    if (clampedLen <= 0) return;
     const last = previous.get(pitch);
     if (last) {
       if (last.tick === tick) return;
@@ -98,7 +74,7 @@ export function pickNotes(
     const note = {
       pitch,
       tick,
-      durationTicks: Math.min(duration - tick, length),
+      durationTicks: clampedLen,
       velocity,
     };
     previous.set(pitch, note);
@@ -122,7 +98,12 @@ export function pickNotes(
           .filter((p) => p >= 0),
   );
   if (sequence.every((chord) => !chord.length)) return notes;
+  const maxSteps = LIMITS.notesPerClip * 4;
   for (let tick = 0, i = 0; tick < duration; tick += step, i++) {
+    if (i >= maxSteps)
+      throw Error(
+        "Too many picking steps. Shorten the section or choose a slower subdivision.",
+      );
     for (const pitch of sequence[i % sequence.length]) {
       const thumb = pitch === basses[0] || pitch === basses[1];
       const accent = tick % PPQ === 0 ? 8 : 0;

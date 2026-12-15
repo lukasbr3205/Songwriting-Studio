@@ -2,6 +2,7 @@
 // Positions/durations are integer ticks (PPQ per quarter note). Tempo and meter live in maps
 // so playback, rendering and MIDI export all read the same source of truth.
 import { parseChord, pitchClass } from "../theory/chords.ts";
+import { isValidPattern } from "../theory/pattern.ts";
 
 export const PPQ = 480;
 export const PROJECT_VERSION = 2;
@@ -11,13 +12,26 @@ interface ClipBase { id: string; startTick: number; lengthTicks: number }
 export interface MidiClip extends ClipBase { kind: "midi"; notes: Note[] }
 export interface AudioClip extends ClipBase { kind: "audio"; audioId: string; offsetSeconds: number }
 /** A chord event; `tick` is relative to the clip start, `symbol` is e.g. "Cmaj7" or "F/A". */
-export interface ChordEvent { tick: number; durationTicks: number; symbol: string }
+export interface ChordEvent {
+  tick: number;
+  durationTicks: number;
+  symbol: string;
+  /** Six guitar frets (low E to high e), -1 = mute, 0 = open, 1..24 relative to capo. */
+  frets?: number[];
+  /** Capo fret 0..12. */
+  capo?: number;
+  /** "strum" or a valid fingerstyle picking pattern. */
+  pattern?: string;
+  /** Picking subdivision in integer project ticks. */
+  stepTicks?: number;
+}
 export interface ChordClip extends ClipBase { kind: "chord"; section?: string; chords: ChordEvent[] }
 export type Clip = MidiClip | AudioClip | ChordClip;
 
 export type TrackKind = "midi" | "drum" | "audio" | "chord";
 export const effectRanges = {
-  low: [-12, 12], high: [-12, 12], compression: [0, 100], reverb: [0, 100], delay: [0, 100],
+  hpf: [0, 400], low: [-12, 12], mid: [-12, 12], high: [-12, 12],
+  drive: [0, 100], compression: [0, 100], chorus: [0, 100], delay: [0, 100], reverb: [0, 100],
 } as const;
 export type Effects = Partial<Record<keyof typeof effectRanges, number>>;
 export interface Track {
@@ -53,6 +67,7 @@ export const LIMITS = {
   bpm: [20, 400], gainDb: [-60, 12], pan: [-1, 1], numerator: [1, 32],
   denominators: [1, 2, 4, 8, 16, 32], maxTick: PPQ * 4 * 9999,
   tracks: 128, clipsPerTrack: 5000, notesPerClip: 50000, chordsPerClip: 2000, tempoChanges: 1000,
+  maxCapo: 12, maxFret: 24, maxPatternLength: 200, minStepTicks: 30,
 } as const;
 
 export function newProject(id: string, name = "Untitled"): Project {
@@ -95,7 +110,7 @@ export function migrateProject(input: unknown): unknown {
       tempoMap: [{ tick: 0, bpm }],
       timeSignatures: [{ tick: 0, numerator: 4, denominator: 4 }],
       tracks: Array.isArray(p.tracks)
-        ? p.tracks.map((t) => (isObj(t) ? { instrument: DEFAULT_INSTRUMENT[String(t.kind)] ?? "piano", ...t } : t))
+        ? p.tracks.map((t) => (isObj(t) ? { instrument: (Object.hasOwn(DEFAULT_INSTRUMENT, String(t.kind)) ? DEFAULT_INSTRUMENT[String(t.kind)] : "piano"), ...t } : t))
         : p.tracks,
     };
   }
@@ -151,9 +166,10 @@ export function validateProject(input: unknown): ValidationResult {
   const tempoMap: TempoChange[] = [];
   if (!Array.isArray(raw.tempoMap) || raw.tempoMap.length === 0) e.add("tempoMap", "expected at least one entry, e.g. [{ tick: 0, bpm: 90 }]");
   else if (raw.tempoMap.length > LIMITS.tempoChanges) e.add("tempoMap", `too many entries (max ${LIMITS.tempoChanges})`);
-  else raw.tempoMap.forEach((t, i) => {
+  else for (let i = 0; i < raw.tempoMap.length; i++) {
+    const t = raw.tempoMap[i];
     const p = `tempoMap[${i}]`;
-    if (!isObj(t)) return e.add(p, "expected an object");
+    if (!isObj(t)) { e.add(p, "expected an object"); continue; }
     const okT = e.int(`${p}.tick`, t.tick, 0, LIMITS.maxTick);
     const okB = e.num(`${p}.bpm`, t.bpm, LIMITS.bpm[0], LIMITS.bpm[1]);
     if (okT && okB) {
@@ -161,15 +177,16 @@ export function validateProject(input: unknown): ValidationResult {
       if (tempoMap.length && (t.tick as number) <= tempoMap[tempoMap.length - 1].tick) e.add(`${p}.tick`, "tempo changes must be in strictly increasing tick order");
       tempoMap.push({ tick: t.tick as number, bpm: t.bpm as number });
     }
-  });
+  }
 
   // time signatures
   const timeSignatures: TimeSignature[] = [];
   if (!Array.isArray(raw.timeSignatures) || raw.timeSignatures.length === 0) e.add("timeSignatures", "expected at least one entry, e.g. [{ tick: 0, numerator: 4, denominator: 4 }]");
   else if (raw.timeSignatures.length > LIMITS.tempoChanges) e.add("timeSignatures", `too many entries (max ${LIMITS.tempoChanges})`);
-  else raw.timeSignatures.forEach((t, i) => {
+  else for (let i = 0; i < raw.timeSignatures.length; i++) {
+    const t = raw.timeSignatures[i];
     const p = `timeSignatures[${i}]`;
-    if (!isObj(t)) return e.add(p, "expected an object");
+    if (!isObj(t)) { e.add(p, "expected an object"); continue; }
     const okT = e.int(`${p}.tick`, t.tick, 0, LIMITS.maxTick);
     const okN = e.int(`${p}.numerator`, t.numerator, LIMITS.numerator[0], LIMITS.numerator[1]);
     const okD = (LIMITS.denominators as readonly number[]).includes(t.denominator as number);
@@ -184,7 +201,7 @@ export function validateProject(input: unknown): ValidationResult {
       }
       timeSignatures.push(ts);
     }
-  });
+  }
 
   // tracks
   const tracks: Track[] = [];
@@ -214,7 +231,7 @@ export function validateProject(input: unknown): ValidationResult {
     if (t.fx !== undefined) {
       if (!isObj(t.fx)) e.add(p + ".fx", "expected an object");
       else for (const key of Object.keys(effectRanges) as (keyof Effects)[]) {
-        const value = t.fx[key];
+        const value = Object.hasOwn(t.fx, key) ? t.fx[key] : undefined;
         const [min, max] = effectRanges[key];
         if (value !== undefined && e.num(p + ".fx." + key, value, min, max)) fx[key] = value;
       }
@@ -240,16 +257,18 @@ export function validateProject(input: unknown): ValidationResult {
       if (c.kind === "midi") {
         if (!Array.isArray(c.notes)) return e.add(`${cp}.notes`, "expected an array");
         if (c.notes.length > LIMITS.notesPerClip) return e.add(`${cp}.notes`, `too many notes (max ${LIMITS.notesPerClip})`);
+        const notes: Note[] = [];
         c.notes.forEach((n, k) => {
           const np = `${cp}.notes[${k}]`;
           if (!isObj(n)) return e.add(np, "expected an object");
           const a = e.int(`${np}.tick`, n.tick, 0, LIMITS.maxTick);
           const b = e.int(`${np}.durationTicks`, n.durationTicks, 1, LIMITS.maxTick);
-          e.int(`${np}.pitch`, n.pitch, 0, 127);
-          e.int(`${np}.velocity`, n.velocity, 1, 127);
+          const pOk = e.int(`${np}.pitch`, n.pitch, 0, 127);
+          const vOk = e.int(`${np}.velocity`, n.velocity, 1, 127);
           if (a && b && (n.tick as number) + (n.durationTicks as number) > len) e.add(np, `ends at tick ${(n.tick as number) + (n.durationTicks as number)}, past the clip length of ${len} (note ticks are relative to the clip start)`);
+          if (a && b && pOk && vOk) notes.push({ tick: n.tick as number, durationTicks: n.durationTicks as number, pitch: n.pitch as number, velocity: n.velocity as number });
         });
-        clips.push({ kind: "midi", id: c.id as string, startTick: c.startTick as number, lengthTicks: len, notes: c.notes as Note[] });
+        clips.push({ kind: "midi", id: c.id as string, startTick: c.startTick as number, lengthTicks: len, notes });
       } else if (c.kind === "audio") {
         e.str(`${cp}.audioId`, c.audioId, 128);
         e.num(`${cp}.offsetSeconds`, c.offsetSeconds, 0, 86400);
@@ -258,15 +277,59 @@ export function validateProject(input: unknown): ValidationResult {
         if(c.section!==undefined)e.str(`${cp}.section`,c.section,80);
         if (!Array.isArray(c.chords)) return e.add(`${cp}.chords`, "expected an array");
         if (c.chords.length > LIMITS.chordsPerClip) return e.add(`${cp}.chords`, `too many chords (max ${LIMITS.chordsPerClip})`);
+        const chords: ChordEvent[] = [];
         c.chords.forEach((n, k) => {
           const np = `${cp}.chords[${k}]`;
           if (!isObj(n)) return e.add(np, "expected an object");
           const a = e.int(`${np}.tick`, n.tick, 0, LIMITS.maxTick);
           const b = e.int(`${np}.durationTicks`, n.durationTicks, 1, LIMITS.maxTick);
-          if (e.str(`${np}.symbol`, n.symbol, 24)) { try { parseChord(n.symbol); } catch { e.add(`${np}.symbol`, `unsupported chord symbol ${show(n.symbol)}`); } }
+          let symOk = false;
+          if (e.str(`${np}.symbol`, n.symbol, 24)) {
+            try { parseChord(n.symbol); symOk = true; }
+            catch { e.add(`${np}.symbol`, `unsupported chord symbol ${show(n.symbol)}`); }
+          }
           if (a && b && (n.tick as number) + (n.durationTicks as number) > len) e.add(np, `ends at tick ${(n.tick as number) + (n.durationTicks as number)}, past the clip length of ${len}`);
+          let frets: number[] | undefined;
+          if (n.frets !== undefined) {
+            if (!Array.isArray(n.frets) || n.frets.length !== 6) {
+              e.add(`${np}.frets`, `expected an array of 6 integers (-1–${LIMITS.maxFret}), got ${show(n.frets)}`);
+            } else {
+              let fretsOk = true;
+              for (let s = 0; s < 6; s++) {
+                if (!e.int(`${np}.frets[${s}]`, n.frets[s], -1, LIMITS.maxFret)) fretsOk = false;
+              }
+              if (fretsOk) frets = [...(n.frets as number[])];
+            }
+          }
+          let capo: number | undefined;
+          if (n.capo !== undefined && e.int(`${np}.capo`, n.capo, 0, LIMITS.maxCapo)) capo = n.capo;
+          if (frets !== undefined) {
+            const effectiveCapo = capo ?? 0;
+            for (let s = 0; s < 6; s++) {
+              if (frets[s] >= 0 && frets[s] + effectiveCapo > LIMITS.maxFret) {
+                e.add(`${np}.frets[${s}]`, `fret ${frets[s]} + capo ${effectiveCapo} exceeds max fret ${LIMITS.maxFret}`);
+              }
+            }
+          }
+          let pattern: string | undefined;
+          if (n.pattern !== undefined) {
+            if (e.str(`${np}.pattern`, n.pattern, LIMITS.maxPatternLength)) {
+              if (isValidPattern(n.pattern)) pattern = n.pattern;
+              else e.add(`${np}.pattern`, `invalid picking pattern ${show(n.pattern)}`);
+            }
+          }
+          let stepTicks: number | undefined;
+          if (n.stepTicks !== undefined && e.int(`${np}.stepTicks`, n.stepTicks, LIMITS.minStepTicks, LIMITS.maxTick)) stepTicks = n.stepTicks;
+          if (a && b && symOk) {
+            const clean: ChordEvent = { tick: n.tick as number, durationTicks: n.durationTicks as number, symbol: n.symbol as string };
+            if (frets !== undefined) clean.frets = frets;
+            if (capo !== undefined) clean.capo = capo;
+            if (pattern !== undefined) clean.pattern = pattern;
+            if (stepTicks !== undefined) clean.stepTicks = stepTicks;
+            chords.push(clean);
+          }
         });
-        clips.push({ kind: "chord", ...(c.section?{section:c.section as string}:{}), id: c.id as string, startTick: c.startTick as number, lengthTicks: len, chords: c.chords as ChordEvent[] });
+        clips.push({ kind: "chord", ...(c.section?{section:c.section as string}:{}), id: c.id as string, startTick: c.startTick as number, lengthTicks: len, chords });
       } else e.add(`${cp}.kind`, `expected "midi", "audio" or "chord", got ${show(c.kind)}`);
     });
     if (kindOk) tracks.push({

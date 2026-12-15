@@ -1,0 +1,1081 @@
+/* ==========================================================================
+   Songwriting Studio — Wave 5 Modules Stylesheet (app/mixer-seq.css)
+   Standalone stylesheet for:
+     1. FL-Style 16-Step Sequencer (.seq-panel, .seq-grid, .seq-pad)
+     2. Multi-Track Mixer Console (.mixer-console, .mixer-strip, .mixer-fader)
+     3. Arpeggiator & Bassline Generator (.arp-panel, .arp-grid, .arp-controls)
+   Harmonized with studio.css and daw.css tokens; zero horizontal page overflow.
+   ========================================================================== */
+
+:root {
+  /* Fallback tokens so mixer-seq.css works standalone or layered over studio.css + daw.css */
+  --ms-bg: var(--bg, #111216);
+  --ms-panel: var(--panel, #1b1d23);
+  --ms-panel2: var(--panel2, #23262e);
+  --ms-accent: var(--accent, #c0a9ff);
+  --ms-border: var(--border, #363841);
+  --ms-text: var(--text, #f1f2fa);
+  --ms-muted: var(--muted, #adb3c2);
+
+  --ms-inset: var(--daw-surface-inset, #12141a);
+  --ms-raised: var(--daw-surface-raised, #262a34);
+  --ms-hover: var(--daw-surface-hover, #303543);
+  --ms-border-subtle: var(--daw-border-subtle, #2e323d);
+  --ms-border-strong: var(--daw-border-strong, #4e5466);
+  --ms-focus: var(--daw-focus, #ffda83);
+
+  --ms-amber: var(--daw-amber, #fbbf24);
+  --ms-amber-bg: var(--daw-amber-bg, #3e2e12);
+  --ms-amber-border: var(--daw-amber-border, #c5911f);
+  --ms-amber-ink: var(--daw-amber-ink, #fff6db);
+
+  --ms-crimson: var(--daw-crimson, #ff5c6c);
+  --ms-crimson-bg: var(--daw-crimson-bg, #4b1823);
+  --ms-crimson-border: var(--daw-crimson-border, #c94455);
+  --ms-crimson-ink: var(--daw-crimson-ink, #fff2f4);
+
+  --ms-emerald: var(--daw-emerald, #34d399);
+  --ms-cyan: var(--daw-cyan, #38bdf8);
+
+  --ms-meter-low: var(--daw-meter-low, #34d399);
+  --ms-meter-mid: var(--daw-meter-mid, #fbbf24);
+  --ms-meter-clip: var(--daw-meter-clip, #ff4d5e);
+
+  --ms-bevel: var(--daw-bevel, inset 0 1px 0 rgba(255, 255, 255, 0.07));
+  --ms-shadow-sm: var(--daw-shadow-sm, 0 2px 6px rgba(0, 0, 0, 0.28));
+  --ms-shadow-md: var(--daw-shadow-md, 0 6px 18px rgba(0, 0, 0, 0.36));
+  --ms-radius-md: var(--daw-radius-md, 10px);
+  --ms-radius-lg: var(--daw-radius-lg, 14px);
+  --ms-radius-pill: var(--daw-radius-pill, 999px);
+  --ms-ease: var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+/* Shared focus ring across all Wave 5 interactive controls */
+.seq-panel :is(button, select, input):focus-visible,
+.mixer-console :is(button, select, input):focus-visible,
+.arp-panel :is(button, select, input):focus-visible {
+  outline: 3px solid var(--ms-focus);
+  outline-offset: 2px;
+  z-index: 3;
+}
+
+/* ==========================================================================
+   1. FL-Style Step Sequencer
+   ========================================================================== */
+
+.seq-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: linear-gradient(180deg, #1d2028 0%, var(--ms-panel) 100%);
+  border: 1px solid var(--ms-border-subtle);
+  border-radius: var(--ms-radius-lg);
+  box-shadow: var(--ms-bevel), var(--ms-shadow-sm);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.seq-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.seq-header h2,
+.seq-header h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 680;
+  letter-spacing: -0.015em;
+  color: var(--ms-text);
+}
+
+.seq-header .seq-controls,
+.seq-header .seq-actions,
+.seq-header .inline,
+.seq-header .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.seq-header button,
+.seq-header select {
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: var(--ms-radius-pill);
+  border: 1px solid var(--ms-border-subtle);
+  background: var(--ms-raised);
+  color: var(--ms-text);
+  font-size: 0.82rem;
+  font-weight: 560;
+  box-shadow: var(--ms-bevel);
+  transition:
+    transform var(--ms-ease),
+    background-color var(--ms-ease),
+    border-color var(--ms-ease),
+    color var(--ms-ease);
+}
+
+.seq-header select {
+  background: var(--ms-inset);
+}
+
+.seq-header button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: var(--ms-hover);
+  border-color: var(--ms-border-strong);
+}
+
+/* Horizontal scroll tray prevents page-level horizontal overflow on narrow viewports */
+.seq-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px;
+  border-radius: var(--ms-radius-md);
+  background: var(--ms-inset);
+  border: 1px solid var(--ms-border-subtle);
+  scrollbar-color: #505461 var(--ms-inset);
+  scrollbar-width: thin;
+}
+
+.seq-ruler,
+.seq-lane {
+  display: grid;
+  grid-template-columns: minmax(108px, 132px) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 640px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.018);
+  border: 1px solid transparent;
+  transition:
+    background-color var(--ms-ease),
+    border-color var(--ms-ease);
+}
+
+.seq-grid {
+  scroll-padding-inline: 148px 10px;
+}
+.seq-ruler {
+  text-align: center;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ms-muted);
+}
+.seq-ruler-spacer {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  padding-left: 12px;
+  background: var(--ms-inset);
+}
+.seq-step-num.is-downbeat {
+  font-weight: 700;
+  color: var(--ms-text);
+}
+.seq-hint, .arp-source {
+  color: var(--ms-muted);
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+.seq-lane:hover {
+  background: rgba(255, 255, 255, 0.036);
+  border-color: rgba(255, 255, 255, 0.05);
+}
+
+.seq-lane-label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #252933 0%, #1d2028 100%);
+  border: 1px solid var(--ms-border-subtle);
+  border-left: 3px solid var(--lane-color, var(--ms-accent));
+  color: var(--ms-text);
+  font-size: 0.82rem;
+  font-weight: 620;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 4px 0 10px rgba(12, 14, 20, 0.55);
+}
+
+.seq-lane-label small {
+  color: var(--ms-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.seq-ruler-steps,
+.seq-pads {
+  display: grid;
+  grid-template-columns: repeat(16, minmax(26px, 1fr));
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+/* Tactile FL-style step pad */
+.seq-pad {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 26px;
+  height: 36px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid #353946;
+  background: linear-gradient(180deg, #282c38 0%, #1f232d 100%);
+  color: transparent;
+  cursor: pointer;
+  user-select: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+  transition:
+    transform var(--ms-ease),
+    background var(--ms-ease),
+    border-color var(--ms-ease),
+    box-shadow var(--ms-ease),
+    filter var(--ms-ease);
+}
+
+/* 4-step beat grouping: alternating subtle shade across beats 0, 1, 2, 3 */
+.seq-pad[data-beat="0"],
+.seq-pad[data-beat="2"] {
+  background: linear-gradient(180deg, #272b37 0%, #1e222c 100%);
+  border-color: #353a48;
+}
+
+.seq-pad[data-beat="1"],
+.seq-pad[data-beat="3"] {
+  background: linear-gradient(180deg, #323645 0%, #272b38 100%);
+  border-color: #424758;
+}
+
+/* Subtle visual beat boundary separation before steps 5, 9, and 13 */
+.seq-pads > .seq-pad:nth-child(4n + 1):not(:first-child) {
+  box-shadow:
+    -2px 0 0 rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.seq-pad:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #6c738a;
+  filter: brightness(1.12);
+}
+
+.seq-pad:active:not(:disabled) {
+  transform: translateY(0) scale(0.96);
+}
+
+/* Velocity 1: lit tactile pad */
+.seq-panel .seq-pad[data-vel="1"] {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--lane-color, var(--ms-accent)) 84%, #ffffff 16%) 0%,
+    color-mix(in srgb, var(--lane-color, var(--ms-accent)) 88%, #000000 12%) 100%
+  );
+  border-color: color-mix(in srgb, var(--lane-color, var(--ms-accent)) 75%, #ffffff 25%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.25),
+    0 0 10px color-mix(in srgb, var(--lane-color, var(--ms-accent)) 36%, transparent);
+}
+
+/* Velocity 2: bright accent pad with centered glowing inner dot */
+.seq-panel .seq-pad[data-vel="2"] {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--lane-color, var(--ms-accent)) 62%, #ffffff 38%) 0%,
+    var(--lane-color, var(--ms-accent)) 100%
+  );
+  border-color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.2),
+    0 0 0 1px color-mix(in srgb, var(--lane-color, var(--ms-accent)) 55%, transparent),
+    0 0 14px color-mix(in srgb, var(--lane-color, var(--ms-accent)) 62%, transparent);
+}
+
+.seq-pad[data-vel="2"]::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow:
+    0 0 6px #ffffff,
+    0 0 10px color-mix(in srgb, var(--lane-color, var(--ms-accent)) 85%, #ffffff 15%);
+  pointer-events: none;
+}
+
+/* Active playhead step indicator */
+.seq-pad.is-current,
+.seq-pad[data-current="true"] {
+  border-color: var(--ms-focus);
+  box-shadow:
+    0 0 0 2px rgba(255, 218, 131, 0.55),
+    0 0 12px rgba(255, 218, 131, 0.35);
+}
+
+/* ==========================================================================
+   2. Multi-Track Mixer Console
+   ========================================================================== */
+
+.mixer-console {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px;
+  border-radius: var(--ms-radius-lg);
+  background: linear-gradient(180deg, #14161d 0%, #101218 100%);
+  border: 1px solid var(--ms-border-subtle);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45);
+  scrollbar-color: #505461 var(--ms-inset);
+  scrollbar-width: thin;
+}
+
+.mixer-strip {
+  flex: 0 0 118px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 9px 11px;
+  border-radius: var(--ms-radius-md);
+  border: 1px solid var(--ms-border-subtle);
+  border-top: 3px solid var(--track, var(--clip-color, var(--ms-accent)));
+  background: linear-gradient(180deg, #222530 0%, #191c24 100%);
+  color: var(--ms-text);
+  box-shadow: var(--ms-bevel), var(--ms-shadow-sm);
+  min-width: 0;
+  transition:
+    border-color var(--ms-ease),
+    box-shadow var(--ms-ease),
+    background-color var(--ms-ease);
+}
+
+.mixer-strip:hover {
+  border-color: var(--ms-border-strong);
+}
+
+/* Active selected-track border highlight */
+.mixer-strip.selected,
+.mixer-strip.is-selected,
+.mixer-strip[aria-selected="true"] {
+  border-color: var(--track, var(--clip-color, var(--ms-accent)));
+  background: linear-gradient(180deg, #282c3a 0%, #1d202b 100%);
+  box-shadow:
+    var(--ms-bevel),
+    0 0 0 1px color-mix(in srgb, var(--track, var(--ms-accent)) 65%, transparent),
+    0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+/* Master bus channel strip */
+.mixer-master {
+  flex: 0 0 132px;
+  margin-left: auto;
+  border-color: #414658;
+  border-top: 3px solid var(--ms-emerald);
+  background: linear-gradient(180deg, #262936 0%, #1a1d26 100%);
+  box-shadow:
+    var(--ms-bevel),
+    -4px 0 14px rgba(0, 0, 0, 0.35),
+    var(--ms-shadow-sm);
+}
+
+/* Strip title / readout typography */
+.mixer-strip header,
+.mixer-strip .mixer-strip-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mixer-strip strong,
+.mixer-strip .mixer-strip-name {
+  font-size: 0.82rem;
+  font-weight: 660;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ms-text);
+}
+
+.mixer-strip output,
+.mixer-strip .mixer-db-readout {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--ms-inset);
+  border: 1px solid var(--ms-border-subtle);
+  font:
+    600 0.72rem/1.3 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--ms-muted);
+  text-align: center;
+}
+
+/* FX insert pill */
+.mixer-fx-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--ms-radius-pill);
+  border: 1px solid var(--ms-border-subtle);
+  background: var(--ms-inset);
+  color: var(--ms-muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  transition:
+    background-color var(--ms-ease),
+    border-color var(--ms-ease),
+    color var(--ms-ease),
+    box-shadow var(--ms-ease);
+}
+
+.mixer-fx-pill:hover:not(:disabled) {
+  background: var(--ms-hover);
+  border-color: var(--ms-border-strong);
+  color: var(--ms-text);
+}
+
+.mixer-fx-pill[aria-pressed="true"],
+.mixer-fx-pill.is-active {
+  background: linear-gradient(180deg, #16445c 0%, #103244 100%);
+  border-color: var(--ms-cyan);
+  color: #e2f6ff;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.25);
+}
+
+/* Pan control row */
+.mixer-pan-row {
+  display: grid;
+  gap: 3px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  min-width: 0;
+}
+
+.mixer-pan-row label,
+.mixer-pan-row span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ms-muted);
+}
+
+.mixer-pan-row input[type="range"] {
+  width: 100%;
+  height: 18px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--ms-cyan);
+  cursor: ew-resize;
+}
+
+/* Vertical Fader + Vertical Meter Bay */
+.mixer-fader-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 160px;
+  padding: 10px 8px;
+  border-radius: 8px;
+  background: var(--ms-inset);
+  border: 1px solid var(--ms-border-subtle);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* Cross-browser vertical range fader */
+.mixer-fader {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 28px;
+  height: 136px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.mixer-fader::-webkit-slider-runnable-track {
+  width: 6px;
+  height: 100%;
+  border-radius: var(--ms-radius-pill);
+  background: linear-gradient(180deg, #0b0d12 0%, #1a1e28 100%);
+  border: 1px solid #2e3342;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.75);
+}
+
+.mixer-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 15px;
+  margin-left: -11px;
+  border-radius: 4px;
+  border: 1px solid #757c94;
+  background: linear-gradient(
+    180deg,
+    #52586c 0%,
+    #343948 44%,
+    #f1f2fa 46%,
+    #f1f2fa 54%,
+    #2a2e3b 56%,
+    #3e4354 100%
+  );
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.mixer-fader:hover::-webkit-slider-thumb {
+  border-color: var(--ms-accent);
+}
+
+.mixer-fader::-moz-range-track {
+  width: 6px;
+  height: 100%;
+  border-radius: var(--ms-radius-pill);
+  background: linear-gradient(180deg, #0b0d12 0%, #1a1e28 100%);
+  border: 1px solid #2e3342;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.75);
+}
+
+.mixer-fader::-moz-range-thumb {
+  width: 26px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1px solid #757c94;
+  background: linear-gradient(
+    180deg,
+    #52586c 0%,
+    #343948 44%,
+    #f1f2fa 46%,
+    #f1f2fa 54%,
+    #2a2e3b 56%,
+    #3e4354 100%
+  );
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+/* Crisp green/amber/red vertical level meter */
+.mixer-meter {
+  position: relative;
+  width: 12px;
+  height: 136px;
+  border-radius: 4px;
+  background: #0d0f15;
+  border: 1px solid #2b2f3d;
+  overflow: hidden;
+  flex: none;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+/* Meter fill (supports both child .mixer-meter-fill and direct --level variable) */
+.mixer-meter::before {
+  content: "";
+  position: absolute;
+  inset-inline: 1px;
+  bottom: 1px;
+  height: clamp(0%, var(--level, 0%), 100%);
+  border-radius: 2px;
+  background: linear-gradient(
+    0deg,
+    var(--ms-meter-low) 0%,
+    var(--ms-meter-low) 64%,
+    var(--ms-meter-mid) 84%,
+    var(--ms-meter-clip) 100%
+  );
+  transition: height 50ms linear;
+}
+
+/* Subtle horizontal LED segment ticks over meter */
+.mixer-meter::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent 0 4px,
+    rgba(13, 15, 21, 0.58) 4px 5px
+  );
+  pointer-events: none;
+}
+
+.mixer-meter > .mixer-meter-fill,
+.mixer-meter > span,
+.mixer-meter > div {
+  position: absolute;
+  inset-inline: 1px;
+  bottom: 1px;
+  height: clamp(0%, var(--level, 0%), 100%);
+  border-radius: 2px;
+  background: linear-gradient(
+    0deg,
+    var(--ms-meter-low) 0%,
+    var(--ms-meter-low) 64%,
+    var(--ms-meter-mid) 84%,
+    var(--ms-meter-clip) 100%
+  );
+  transition: height 50ms linear;
+}
+
+.mixer-meter.is-clipping {
+  border-color: var(--ms-meter-clip);
+  box-shadow: 0 0 8px rgba(255, 77, 94, 0.55);
+}
+
+/* Solo & Mute tactile console pads */
+.mixer-ms-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  min-width: 0;
+}
+
+.mixer-ms-row button {
+  min-height: 30px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--ms-border-subtle);
+  background: linear-gradient(180deg, #2a2e3a 0%, #21242f 100%);
+  color: var(--ms-muted);
+  font-size: 0.76rem;
+  font-weight: 720;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: var(--ms-bevel);
+  transition:
+    background var(--ms-ease),
+    border-color var(--ms-ease),
+    color var(--ms-ease),
+    box-shadow var(--ms-ease);
+}
+
+.mixer-ms-row button:hover:not(:disabled) {
+  background: var(--ms-hover);
+  border-color: var(--ms-border-strong);
+  color: var(--ms-text);
+}
+
+/* Illuminated Amber Solo */
+.mixer-strip button[data-act="solo"][aria-pressed="true"],
+.mixer-ms-row button[data-act="solo"][aria-pressed="true"] {
+  background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+  border-color: #fde68a;
+  color: #1f1403;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 0 10px rgba(251, 191, 36, 0.45);
+}
+
+/* Illuminated Red Mute */
+.mixer-strip button[data-act="mute"][aria-pressed="true"],
+.mixer-ms-row button[data-act="mute"][aria-pressed="true"] {
+  background: linear-gradient(180deg, #ff5c6c 0%, #dc263c 100%);
+  border-color: #ffb3bc;
+  color: var(--ms-crimson-ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 0 10px rgba(255, 92, 108, 0.48);
+}
+
+/* ==========================================================================
+   3. Arpeggiator & Bassline Generator
+   ========================================================================== */
+
+.arp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  background: linear-gradient(180deg, #1d2028 0%, var(--ms-panel) 100%);
+  border: 1px solid var(--ms-border-subtle);
+  border-radius: var(--ms-radius-lg);
+  box-shadow: var(--ms-bevel), var(--ms-shadow-sm);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.arp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.arp-grid > * {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border-radius: var(--ms-radius-md);
+  background: var(--ms-panel2);
+  border: 1px solid var(--ms-border-subtle);
+  box-shadow: var(--ms-bevel);
+}
+
+.arp-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.arp-controls .arp-field {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 130px;
+  min-width: 0;
+  color: var(--ms-muted);
+  font-size: 0.8rem;
+  font-weight: 560;
+}
+
+.arp-controls .arp-field:has(.arp-btn-group) {
+  flex: 0 1 auto;
+}
+.arp-btn-group, .arp-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.arp-panel-header {
+  justify-content: space-between;
+}
+.arp-controls select,
+.arp-controls input {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-inset);
+  color: var(--ms-text);
+  font-size: 0.86rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.arp-controls button {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: var(--ms-radius-pill);
+  border: 1px solid var(--ms-border-subtle);
+  background: var(--ms-raised);
+  color: var(--ms-text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  box-shadow: var(--ms-bevel);
+  transition:
+    transform var(--ms-ease),
+    background-color var(--ms-ease),
+    border-color var(--ms-ease),
+    box-shadow var(--ms-ease);
+}
+
+.arp-controls button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: var(--ms-hover);
+  border-color: var(--ms-border-strong);
+}
+
+.arp-controls button.primary {
+  background: var(--ms-accent);
+  border-color: transparent;
+  color: #211836;
+  font-weight: 680;
+}
+
+.arp-preview-badge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: var(--ms-radius-pill);
+  background: linear-gradient(180deg, #29243b 0%, #1f1b2e 100%);
+  border: 1px solid color-mix(in srgb, var(--ms-accent) 48%, var(--ms-border));
+  color: #ece4ff;
+  font:
+    600 0.78rem/1.35 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+  box-shadow: var(--ms-bevel);
+}
+
+/* ==========================================================================
+   4. Mobile & Narrow Viewport Ergonomics (<= 700px, 390x844 Safe)
+   ========================================================================== */
+
+@media (max-width: 700px) {
+  .seq-panel,
+  .arp-panel {
+    padding: 12px;
+  }
+
+  .seq-grid {
+    padding: 8px;
+  }
+
+  /* >= 40px touch targets on narrow mobile screens while keeping page overflow = 0 */
+  .seq-header button,
+  .seq-header select,
+  .seq-pad,
+  .mixer-ms-row button,
+  .mixer-fx-pill,
+  .arp-controls button,
+  .arp-controls select,
+  .arp-controls input:not([type="checkbox"]) {
+    min-height: 42px;
+  }
+
+  .seq-ruler,
+  .seq-lane {
+    grid-template-columns: 104px minmax(0, 1fr);
+    gap: 8px;
+    min-width: 832px;
+  }
+
+  .seq-ruler-steps,
+  .seq-pads {
+    grid-template-columns: repeat(16, minmax(40px, 1fr));
+    gap: 4px;
+  }
+
+  .seq-pad {
+    min-width: 40px;
+    height: 42px;
+  }
+
+  .mixer-console {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .mixer-strip {
+    flex: 0 0 124px;
+  }
+
+  .mixer-master {
+    flex: 0 0 136px;
+  }
+
+  .arp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .arp-controls {
+    gap: 8px;
+  }
+
+  .arp-controls button {
+    min-width: 42px;
+  }
+}
+
+@media (max-width: 420px) {
+  .seq-panel,
+  .arp-panel {
+    padding: 10px;
+    border-radius: var(--ms-radius-md);
+  }
+
+  .arp-controls .arp-field {
+    flex-basis: 100%;
+  }
+
+  .arp-preview-badge {
+    border-radius: 10px;
+    width: 100%;
+  }
+}
+
+/* ==========================================================================
+   5. Accessibility: Reduced Motion & Forced Colors (High Contrast)
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .seq-header button,
+  .seq-lane,
+  .seq-pad,
+  .mixer-strip,
+  .mixer-fx-pill,
+  .mixer-ms-row button,
+  .mixer-meter::before,
+  .mixer-meter > .mixer-meter-fill,
+  .mixer-meter > span,
+  .mixer-meter > div,
+  .arp-controls button {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .seq-panel,
+  .seq-grid,
+  .seq-lane-label,
+  .seq-pad,
+  .seq-header button,
+  .seq-header select,
+  .mixer-console,
+  .mixer-strip,
+  .mixer-master,
+  .mixer-fader-row,
+  .mixer-meter,
+  .mixer-ms-row button,
+  .mixer-fx-pill,
+  .arp-panel,
+  .arp-grid > *,
+  .arp-controls button,
+  .arp-controls select,
+  .arp-controls input,
+  .arp-preview-badge {
+    border: 1px solid ButtonBorder;
+    box-shadow: none;
+  }
+
+  .seq-panel .seq-pad[data-vel="1"],
+  .seq-panel .seq-pad[data-vel="2"],
+  .mixer-strip button[data-act="solo"][aria-pressed="true"],
+  .mixer-ms-row button[data-act="solo"][aria-pressed="true"],
+  .mixer-strip button[data-act="mute"][aria-pressed="true"],
+  .mixer-ms-row button[data-act="mute"][aria-pressed="true"],
+  .mixer-fx-pill[aria-pressed="true"],
+  .mixer-fx-pill.is-active,
+  .arp-controls button.primary {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .seq-pad[data-vel="2"]::after {
+    background: HighlightText;
+    box-shadow: none;
+  }
+
+  .seq-pad.is-current,
+  .seq-pad[data-current="true"],
+  .mixer-strip.selected,
+  .mixer-strip.is-selected,
+  .mixer-strip[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+
+  .mixer-meter,
+  .mixer-meter::before,
+  .mixer-meter > .mixer-meter-fill,
+  .mixer-meter > span,
+  .mixer-meter > div {
+    forced-color-adjust: none;
+  }
+
+  .mixer-meter::before,
+  .mixer-meter > .mixer-meter-fill,
+  .mixer-meter > span,
+  .mixer-meter > div {
+    background: Highlight;
+  }
+
+  .seq-panel :is(button, select, input):focus-visible,
+  .mixer-console :is(button, select, input):focus-visible,
+  .arp-panel :is(button, select, input):focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* Keep the console's track strips and master on a single scrollable row. */
+.mixer-strips { display: contents; }
+.mixer-console .mixer-strip { flex-basis: 148px; border-top-color: var(--strip-color, var(--accent)); }
+.mixer-console .mixer-strip-header { display: grid; gap: 2px; justify-content: stretch; text-align: center; }
+.mixer-track-name, .mixer-instrument-badge { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mixer-instrument-badge, .mixer-master-status { color: var(--muted); font-size: .8rem; }
+.mixer-fx-section, .mixer-master-summary { display: grid; gap: 5px; text-align: center; }
+.mixer-pan-head, .mixer-fader-bank { display:flex; align-items:center; justify-content: space-between; gap: 10px; }
+.mixer-pan-head { font-size: .8rem; color: var(--muted); }
+.mixer-pan-slider { width: 100%; margin: 0; padding: 0; }
+.mixer-fader-bank, .mixer-master-meter-bank { display:flex; justify-content:center; }
+.mixer-master-meter-bank { margin-top: auto; }
+.mixer-strip .mixer-meter { writing-mode: vertical-lr; direction: rtl; height: 136px; }
+.mixer-strip .mixer-meter::before, .mixer-strip .mixer-meter::after { content:none; }
+.mixer-strip .mixer-meter::-webkit-meter-bar { width: 100%; background: var(--bg); }
+.mixer-strip .mixer-meter::-webkit-meter-optimum-value { background:#67dda9; }
+.mixer-strip .mixer-fx-pill { cursor: default; }
+.mixer-strip .mixer-gain-readout { text-align: center; }

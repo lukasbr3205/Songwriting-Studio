@@ -10,6 +10,9 @@
     <link rel="stylesheet" href="./arrange.css" />
     <link rel="stylesheet" href="./guitar.css" />
     <link rel="stylesheet" href="./songbook.css" />
+    <link rel="stylesheet" href="./daw.css" />
+    <link rel="stylesheet" href="./mixer-seq.css" />
+    <link rel="stylesheet" href="./lessons-enrich.css" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to workspace</a>
@@ -77,34 +80,34 @@
           aria-label="Stop"
           data-icon="stop"
           title="Stop and rewind"
-        ></button
+        ><span class="btn-label">Stop</span></button
         ><button
           data-act="play"
           id="play"
           class="primary"
           title="Play or pause (Space)"
         >
-          Play</button
+          <span class="btn-label">Play</span></button
         ><button
           id="record"
-          aria-label="Record"
-          title="Record a take"
+          aria-label="Live Rig / Rec — Guitar and microphone"
+          title="Plug in Guitar / Mic &amp; Record (R)"
           data-icon="record"
-        ></button
+        ><span class="btn-label">Live Rig / Rec</span></button
         ><button
           data-act="loop"
           aria-pressed="false"
           title="Loop selection or range (L)"
           data-icon="loop"
           aria-label="Loop"
-        ></button
+        ><span class="btn-label">Loop</span></button
         ><button
           data-act="click"
           data-icon="click"
-          aria-label="Metronome"
+          aria-label="Click metronome"
           aria-pressed="false"
           title="Metronome"
-        ></button>
+        ><span class="btn-label">Click</span></button>
       </div>
       <div class="lcd">
         <div><b id="position">001 : 01</b><small>Bar · Beat</small></div>
@@ -117,6 +120,13 @@
             max="400"
             value="80"
           /><small>BPM</small></label
+        ><button
+          type="button"
+          class="daw-tap-btn"
+          id="tap-tempo"
+          data-act="tap-tempo"
+          title="Tap Tempo (T)"
+        >Tap</button
         ><label
           ><select aria-label="Time signature" id="meter"></select
           ><small>Meter</small></label
@@ -125,19 +135,23 @@
       <label class="count"
         ><input type="checkbox" id="count-in" checked /> Count in</label
       >
+      <div class="master-meter" title="Master output level">
+        <span class="master-meter-label">OUT</span>
+        <meter id="master-meter" min="0" max="1" low="0.6" high="0.85" optimum="0.4" value="0" aria-label="Master output level"></meter>
+      </div>
       <div class="history">
         <button
           data-act="undo"
           data-icon="undo"
           aria-label="Undo"
           title="Undo (⌘/Ctrl+Z)"
-        ></button
+        ><span class="btn-label">Undo</span></button
         ><button
           data-act="redo"
           data-icon="redo"
           aria-label="Redo"
           title="Redo (⌘/Ctrl+Shift+Z)"
-        ></button>
+        ><span class="btn-label">Redo</span></button>
       </div>
     </section>
     <main id="main" tabindex="-1"></main>
@@ -176,8 +190,8 @@
       </p>
       <h3>Shortcuts</h3>
       <p>
-        Space · Play or pause<br />L · Loop &nbsp; S · Split &nbsp; Delete ·
-        Remove clip<br />Ctrl or ⌘ with D · Duplicate, S · Save, Z · Undo, Shift
+        Space · Play or pause &nbsp; R · Live Guitar/Mic Rig &nbsp; T · Tap Tempo<br />L · Loop &nbsp; S · Split &nbsp; Delete ·
+        Remove clip &nbsp; ←/→ · Nudge playhead<br />Ctrl or ⌘ with D · Duplicate, S · Save, Z · Undo, Shift
         Z · Redo
       </p>
     </dialog>

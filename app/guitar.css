@@ -1,37 +1,402 @@
+.guitar-panel,
+.guitar-panel * {
+  box-sizing: border-box;
+}
 .guitar-panel {
   display: grid;
   gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.guitar-panel .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+#guitar-grips {
+  min-width: 0;
+  max-width: 100%;
 }
 .guitar-panel p {
-  margin: 0.5rem 0;
+  margin: 0.45rem 0;
 }
-.guitar-grip {
+.guitar-panel select:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.gtr-workbench {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+  min-width: 0;
+  max-width: 100%;
+}
+.gtr-top,
+.gtr-picking,
+.gtr-harmony {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.gtr-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1fr);
+  gap: 0.5rem;
+  min-width: 0;
+}
+.gtr-controls label,
+.gtr-pattern-row label,
+.gtr-pattern-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+  font-size: 0.82rem;
+}
+.gtr-controls select,
+.gtr-pattern-row select,
+#gtr-pattern-input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.5rem;
+}
+.gtr-capo-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.75rem;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  border: 1px solid var(--accent, #c0a9ff);
+  color: var(--accent, #c0a9ff);
+  background: color-mix(in srgb, var(--accent, #c0a9ff) 12%, transparent);
+  overflow-wrap: anywhere;
+}
+.gtr-window-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
-}
-.guitar-grip > div {
-  flex: 1 1 10rem;
+  gap: 0.4rem;
   min-width: 0;
 }
-.guitar-grip select {
+.gtr-win-btn {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+  font-size: 1rem;
+}
+.gtr-win-label {
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.gtr-quick-btn,
+.gtr-reset-btn {
+  min-height: 2.5rem;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.78rem;
+}
+.gtr-reset-btn {
+  margin-left: auto;
+}
+.gtr-board {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 30rem;
+  min-width: 0;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.34));
+  border-radius: 10px;
+  padding: 0.35rem 0.4rem 0.45rem;
+  background: rgba(255, 255, 255, 0.02);
+}
+.gtr-nut-row,
+.gtr-fret-row,
+.gtr-notes-row,
+.gtr-strings-row {
+  display: grid;
+  grid-template-columns: 1.75rem repeat(6, minmax(0, 1fr));
+  width: 100%;
+  min-width: 0;
+}
+.gtr-nut-row {
+  border-bottom: 3px solid currentColor;
+  padding-bottom: 0.15rem;
+}
+.gtr-fret-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.gtr-nut-btn,
+.gtr-cell {
+  position: relative;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 0.9rem;
+}
+.guitar-panel button.gtr-nut-btn[aria-pressed="true"],
+.guitar-panel button.gtr-cell[aria-pressed="true"] {
+  background: transparent;
+  color: inherit;
+}
+.guitar-panel button.gtr-nut-btn:hover:not(:disabled),
+.guitar-panel button.gtr-cell:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--border, rgba(255, 255, 255, 0.34));
+}
+.gtr-nut-btn.muted {
+  color: var(--muted, #9ea3b0);
+}
+.guitar-panel button.gtr-nut-btn.open,
+.guitar-panel button.gtr-nut-btn.open[aria-pressed="true"] {
+  color: var(--accent, #c0a9ff);
+  font-weight: 700;
+}
+.gtr-nut-btn.offwin {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent, #c0a9ff);
+}
+.gtr-cell {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.34);
+}
+.guitar-panel button.gtr-cell[aria-pressed="true"] {
+  border-color: rgba(255, 255, 255, 0.34);
+}
+.gtr-cell::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  border-left: var(--str-w, 1.5px) solid currentColor;
+  transform: translateX(-50%);
+  opacity: 0.48;
+  pointer-events: none;
+}
+.gtr-cell[aria-pressed="true"]::after {
+  content: attr(data-note);
+  position: relative;
+  z-index: 1;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background: var(--accent, #c0a9ff);
+  color: #211836;
+  font-size: 0.7rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.guitar-panel button.gtr-nut-btn:focus-visible,
+.guitar-panel button.gtr-cell:focus-visible {
+  outline: 3px solid #ffda83;
+  outline-offset: -3px;
+  border-radius: 4px;
+}
+.gtr-notes-row,
+.gtr-strings-row {
+  text-align: center;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  padding-top: 0.2rem;
+}
+.gtr-strings-row {
+  color: var(--muted);
+  padding-top: 0.05rem;
+}
+.gtr-recog {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.gtr-recog-label {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+.gtr-chip,
+.gtr-badge {
   max-width: 100%;
+  min-height: 2.5rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.guitar-neck {
-  width: 9rem;
+.guitar-panel button.gtr-chip[aria-pressed="true"],
+.guitar-panel button.gtr-chip[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent, #c0a9ff);
+  border-color: var(--accent, #c0a9ff);
+  color: #211836;
+  font-weight: 650;
+}
+.gtr-badge {
+  border: 1px dashed var(--border, rgba(255, 255, 255, 0.34));
+  opacity: 0.85;
+  display: inline-flex;
+  align-items: center;
+}
+.gtr-hint {
+  font-size: 0.78rem;
+  opacity: 0.78;
+  margin: 0;
+}
+.gtr-pattern-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 6.2rem);
+  gap: 0.5rem;
+  min-width: 0;
+}
+#gtr-pattern-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9rem;
+}
+#gtr-pattern-input[aria-invalid="true"] {
+  border-color: #ffa5aa;
+}
+.gtr-error {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #ffa5aa;
+  overflow-wrap: anywhere;
+}
+.gtr-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+  min-width: 0;
+}
+.gtr-actions button {
+  min-width: 0;
+  min-height: 2.5rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+  text-align: center;
+}
+.gtr-picking {
+  padding: 0.85rem;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  gap: 0.7rem;
+}
+.gtr-pads {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+.gtr-pads button {
+  padding: 0.3rem;
+  flex-direction: column;
+  gap: 0;
+  color: var(--accent);
+  background: var(--bg);
+  font-size: 1rem;
+  line-height: 1.2;
+}
+.gtr-pads small {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.gtr-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.gtr-tools button {
+  flex: auto;
+  padding: 0.35rem;
+  min-height: 2rem;
+  font-size: 0.8rem;
+}
+.gtr-harmony {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.gtr-harmony .inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 0;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.gtr-harmony .inline button {
   max-width: 100%;
-  flex: none;
+  min-height: 2.5rem;
 }
-.guitar-neck text {
-  font: 13px system-ui;
-  fill: currentColor;
-  text-anchor: middle;
+@media (max-width: 650px) {
+  .dock .guitar-panel {
+    padding: 10px;
+  }
+  .gtr-board {
+    padding: 0.25rem 0.25rem 0.35rem;
+  }
+  .gtr-nut-row,
+  .gtr-fret-row,
+  .gtr-notes-row,
+  .gtr-strings-row {
+    grid-template-columns: 1.45rem repeat(6, minmax(0, 1fr));
+  }
+  .gtr-reset-btn {
+    margin-left: 0;
+  }
+  .gtr-controls select,
+  .gtr-pattern-row select,
+  #gtr-pattern-input {
+    font-size: 1rem;
+  }
 }
-.guitar-neck circle {
-  fill: var(--accent, currentColor);
-}
-.guitar-neck g {
-  opacity: 0.55;
+@media (forced-colors: active) {
+  .gtr-cell[aria-pressed="true"]::after {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+    forced-color-adjust: none;
+  }
+  .guitar-panel button.gtr-chip[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+  .guitar-panel button.gtr-nut-btn:focus-visible,
+  .guitar-panel button.gtr-cell:focus-visible {
+    outline: 3px solid Highlight;
+  }
 }

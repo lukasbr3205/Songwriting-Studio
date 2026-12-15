@@ -1,5 +1,7 @@
 import { lessons } from "./lessons.ts";
 import { workbook } from "./curriculum/workbook.ts";
+import { getLessonEnrichment } from "./curriculum/enrich/index.ts";
+import { appendReaderEnrichment } from "./lessonEnrichUi.ts";
 const book = document.getElementById("book")!;
 const select = document.getElementById("lesson") as HTMLSelectElement;
 const slug = new URLSearchParams(location.search).get("lesson");
@@ -53,3 +55,5 @@ for (const [i, p] of workbook(lesson).entries()) {
   add(journal, "div", "", "rule");
   add(sheet, "small", "Pocket Rehearsal    /    " + lesson.level);
 }
+const enrichment = getLessonEnrichment(lesson.id);
+if (enrichment) appendReaderEnrichment(book, enrichment);
