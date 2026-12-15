@@ -90,7 +90,7 @@ export function parseChord(input: string) {
 export function transposeChord(symbol: string, semitones: number, flats?: boolean): string {
   const m = CHORD_RE.exec(normalize(symbol));
   if (!m || !Object.hasOwn(ALIASES, m[2])) throw new Error("Unsupported chord: " + symbol);
-  const f = flats ?? m[1].includes("b");
+  const f = flats ?? (m[1].includes("b") || Boolean(m[3]?.includes("b")));
   return transpose(m[1], semitones, f) + m[2] + (m[3] ? "/" + transpose(m[3], semitones, f) : "");
 }
 

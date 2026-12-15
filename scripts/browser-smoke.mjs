@@ -46,9 +46,35 @@ try {
   await action("stop");
   assert.equal(await page.textContent("#position"), "001 : 01");
 
+  // Inversions, keyboard removal, manual string order and clip-wide application.
+  await click('[data-name="Guitar"]');
+  const sounding = () => page.textContent('.gtr-chip[aria-pressed="true"]');
+  assert.equal(await sounding(), "Dmaj7");
+  await click('[data-fb-key="s0-f2"]');
+  assert.equal(await sounding(), "Dmaj7/F#");
+  await page.keyboard.press("Space");
+  assert.equal(await sounding(), "Dmaj7");
+  await click('[data-fb-key="s0-f2"]');
+  await page.selectOption("#gtr-pattern-preset", "custom");
+  await click('[data-gtr-act="clear"]');
+  for (const n of [6, 3, 2, 1]) await click('[data-token="' + n + '"]');
+  assert.equal(await page.inputValue("#gtr-pattern-input"), "6 3 2 1");
+  await action("gtr-apply-clip");
+  assert.match(await page.inputValue("#chord-draft"), /^Dmaj7\/F# /);
+  await page.selectOption("#guitar-symbol", "1");
+  assert.equal(await page.inputValue("#gtr-pattern-input"), "6 3 2 1");
+  await action("undo");
+  page.once("dialog", dialog => dialog.accept());
   // Build a project without relying on starter data.
   await action("new");
   assert.equal(await page.locator(".clip").count(), 0);
+  await click('[data-name="Guitar"]');
+  for (const key of ["s2-f0", "s3-f2", "s4-f2", "s5-f2"]) await click('[data-fb-key="' + key + '"]');
+  assert.equal(await sounding(), "Dmaj7");
+  await action("gtr-apply-chord");
+  assert.equal(await page.inputValue("#chord-draft"), "Dmaj7");
+  await action("undo");
+  await click('[data-name="Editor"]');
   await page.fill("#project-name", "Regression sketch");
   await page.keyboard.press("Tab");
   await page.fill("#chord-draft", "Dm7:2 G7:2 Cmaj7/E:4");
@@ -87,15 +113,34 @@ try {
   await action("undo");
   await action("redo");
 
+  // Exercise the interactive Guitar Workbench (fretboard edit, recognition, picking preset, persistence).
+  await page.locator('[data-act="select-track"]').nth(0).click();
+  await page.locator(".clip").first().click();
+  await click('[data-name="Guitar"]');
+  await page.locator("#gtr-board").waitFor();
+  await click('[data-fb-key="s5-f3"]');
+  await page.selectOption("#gtr-pattern-preset", "Travis picking");
+  await page.fill("#gtr-pattern-input", "B+7");
+  assert.equal(await page.isDisabled('[data-act="gtr-apply-chord"]'), true);
+  await page.selectOption("#gtr-pattern-preset", "Travis picking");
+  assert.equal(await page.isDisabled('[data-act="gtr-apply-chord"]'), false);
+  await action("gtr-audition");
+  await action("gtr-apply-chord");
+
   const data = JSON.parse(await download('[data-act="export"]'));
   const harmony = data.tracks[0].clips[0];
   assert.equal(harmony.section, "Verse");
   assert.deepEqual(harmony.chords.map(c => [c.symbol,c.durationTicks]), [["Dm7",960],["G7",960],["Cmaj7/E",1920]]);
   assert.deepEqual(data.tracks[1].clips[0].notes.map(n => [n.pitch,n.tick,n.durationTicks]), [[60,120,240]]);
+  assert.equal(data.tracks[0].instrument, "guitar");
+  assert.equal(harmony.chords[0].pattern, "B+2 3 A 1 B 2 A 3");
+  assert.equal(harmony.chords[0].frets.length, 6);
+  assert.equal(harmony.chords[0].frets[5], 3);
   assert.equal(data.tracks.at(-1).instrument, "bass");
   const midi = await download('[data-act="midi"]');
   assert.equal(midi.toString("ascii",0,4), "MThd");
   assert.equal(midi.readUInt16BE(10), 4);
+  assert.ok(midi.includes(Buffer.from([0xc0, 25])), "MIDI should include GM program 25 for steel-string guitar");
   const wav = await download("#wav-export");
   assert.equal(wav.toString("ascii",0,4), "RIFF");
   assert.equal(wav.readUInt32LE(24), 44100);
@@ -112,7 +157,8 @@ try {
   const workbook = await page.locator("a[href*='notes.html']").getAttribute("href");
   const reader = await context.newPage();
   await reader.goto(new URL(workbook, page.url()).href);
-  assert.equal(await reader.locator("article").count(), 10);
+  assert.equal(await reader.locator("article:not(.enrichment-sheet)").count(), 10);
+  assert.equal(await reader.locator("article.enrichment-sheet").count(), 1);
   await reader.close();
   await page.keyboard.press("Control+s");
   await page.waitForFunction(() => /Saved locally/.test(document.querySelector("#status").textContent));
@@ -123,6 +169,9 @@ try {
   await page.waitForFunction(() => document.querySelector("#project-name").value === "Regression sketch");
   assert.equal(await page.locator(".clip").count(), 3);
   assert.equal(await page.inputValue("#section"), "Verse");
+  await click('[data-name="Guitar"]');
+  assert.equal(await page.inputValue("#gtr-pattern-input"), "B+2 3 A 1 B 2 A 3");
+  assert.equal(await page.getAttribute('[data-fb-key="s5-f3"]', "aria-pressed"), "true");
   await view("lessons");
   await page.locator('[data-act="lesson-open"]').first().click();
   assert.ok(await page.isChecked('[data-lesson-step="0"]'));
@@ -134,6 +183,9 @@ try {
   await click('[data-book="restore"]');
   assert.equal(await page.inputValue("#sb-text"), "A first idea");
   await page.setViewportSize({width:390,height:844});
+  await view("studio");
+  await click('[data-name="Guitar"]');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "guitar tab overflows on mobile");
   for (const name of ["studio","journal","lessons"]) {
     await view(name);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + " overflows");

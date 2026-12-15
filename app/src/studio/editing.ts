@@ -1,4 +1,5 @@
 import {
+  LIMITS,
   PPQ,
   parseProject,
   newProject,
@@ -6,11 +7,13 @@ import {
   type Track,
   type TrackKind,
   type ChordClip,
+  type ChordEvent,
   type MidiClip,
   type Clip,
 } from "../storage/project.ts";
 import {
   parseChord,
+  transpose,
   transposeChord,
   progressionInKey,
   type Quality,
@@ -29,14 +32,18 @@ export function makeTrack(
   kind: Exclude<TrackKind, "audio">,
   index: number,
   id = makeId(),
+  opts?: { name?: string; instrument?: string },
 ): Track {
   const label =
-    kind === "chord" ? "Harmony" : kind === "drum" ? "Drums" : "Melody";
+    opts?.name?.trim() ||
+    (kind === "chord" ? "Harmony" : kind === "drum" ? "Drums" : "Melody");
+  const defaultInst =
+    kind === "chord" ? "pad" : kind === "drum" ? "drums" : "piano";
   return {
     id,
     name: label,
     kind,
-    instrument: kind === "chord" ? "pad" : kind === "drum" ? "drums" : "piano",
+    instrument: opts?.instrument?.trim() || defaultInst,
     gainDb: -6,
     pan: 0,
     mute: false,
@@ -170,15 +177,63 @@ export function diatonicSymbols(
   return progressionInKey(p.key, [1, 2, 3, 4, 5, 6, 7], {
     mode: p.mode,
     sevenths,
-  }).map((c) => c.root + suffix[c.quality]);
+  }).map((c) => {
+    const root =
+      c.root.length > 2 ? transpose(c.root, 0, c.root.includes("b")) : c.root;
+    return root + suffix[c.quality];
+  });
+}
+/** Carry the nth performance of each symbol through duration edits and reordering.
+ * Extra duplicates inherit the last matching voicing. Never share mutable fret arrays. */
+export function preserveGuitar(source: ChordClip, target: ChordClip) {
+  const groups = new Map<string, ChordEvent[]>();
+  for (const ch of source.chords) {
+    if (!groups.has(ch.symbol)) groups.set(ch.symbol, []);
+    groups.get(ch.symbol)!.push(ch);
+  }
+  const seen = new Map<string, number>();
+  for (const ch of target.chords) {
+    const group = groups.get(ch.symbol);
+    if (!group) continue;
+    const i = seen.get(ch.symbol) ?? 0;
+    seen.set(ch.symbol, i + 1);
+    const prev = group[Math.min(i, group.length - 1)];
+    if (prev.frets) ch.frets = [...prev.frets];
+    if (prev.capo !== undefined) ch.capo = prev.capo;
+    if (prev.pattern !== undefined) ch.pattern = prev.pattern;
+    if (prev.stepTicks !== undefined) ch.stepTicks = prev.stepTicks;
+  }
 }
 export function shiftChordClip(c: ChordClip, semitones: number): ChordClip {
+  if (semitones === 0) {
+    return {
+      ...c,
+      chords: c.chords.map((ch) => (ch.frets ? { ...ch, frets: [...ch.frets] } : { ...ch })),
+    };
+  }
   return {
     ...c,
-    chords: c.chords.map((ch) => ({
-      ...ch,
-      symbol: transposeChord(ch.symbol, semitones),
-    })),
+    chords: c.chords.map((ch) => {
+      const next: ChordEvent = {
+        ...ch,
+        symbol: transposeChord(ch.symbol, semitones),
+      };
+      if (ch.frets !== undefined) {
+        if (ch.frets.every((f) => f < 0)) {
+          next.frets = [...ch.frets];
+        } else {
+          const shifted = ch.frets.map((f) => (f < 0 ? -1 : f + semitones));
+          const capo = ch.capo ?? 0;
+          if (ch.frets.every((orig, i) => orig < 0 || (shifted[i] >= 0 && shifted[i] + capo <= LIMITS.maxFret))) {
+            next.frets = shifted;
+          } else {
+            // Re-voice from transposed symbol rather than clamping individual strings.
+            delete next.frets;
+          }
+        }
+      }
+      return next;
+    }),
   };
 }
 export function resizeClip(c: Clip, lengthTicks: number): Clip {

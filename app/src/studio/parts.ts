@@ -1,14 +1,85 @@
 import {
+  LIMITS,
   PPQ,
   type ChordClip,
   type MidiClip,
+  type Note,
   type Project,
   type Track,
 } from "../storage/project.ts";
 import { voiceChord } from "../theory/voicing.ts";
+import { presets } from "../theory/pattern.ts";
 import { chordClip, makeId, makeTrack, starterProject } from "./editing.ts";
-export const parts = ["Picked piano", "Bass", "Drums", "Guide tone"] as const;
+import { guitarShapes } from "./guitar.ts";
+import { pickNotes } from "./picking.ts";
+
+export const parts = ["Picked piano", "Bass", "Drums", "Guide tone", "Acoustic guitar"] as const;
+
+export function guitarTrackFromClip(
+  c: ChordClip,
+  fallback?: { capo?: number; pattern?: string; stepTicks?: number },
+): Track {
+  const t = makeTrack("midi", 4);
+  t.name = "Acoustic guitar";
+  t.instrument = "guitar";
+  t.gainDb = -8;
+  const clip: MidiClip = {
+    kind: "midi",
+    id: makeId(),
+    startTick: c.startTick,
+    lengthTicks: c.lengthTicks,
+    notes: [],
+  };
+  const raw: { tick: number; endTick: number; pitch: number; velocity: number }[] = [];
+  const chords = [...c.chords].sort((a, b) => a.tick - b.tick);
+  for (const ch of chords) {
+    const capo = ch.capo ?? fallback?.capo ?? 0;
+    const pattern = ch.pattern ?? fallback?.pattern ?? presets["Travis picking"];
+    const step = ch.stepTicks ?? fallback?.stepTicks ?? PPQ / 2;
+    const frets = ch.frets ?? guitarShapes(ch.symbol, capo)[0];
+    if (!frets || frets.every((f) => f < 0)) continue;
+    const dur = Math.min(ch.durationTicks, c.lengthTicks - ch.tick);
+    if (ch.tick < 0 || dur <= 0) continue;
+    for (const n of pickNotes(frets, capo, pattern, step, dur)) {
+      const tick = ch.tick + n.tick;
+      const endTick = Math.min(c.lengthTicks, tick + n.durationTicks);
+      if (tick >= 0 && endTick > tick) {
+        raw.push({ tick, endTick, pitch: n.pitch, velocity: n.velocity });
+      }
+    }
+  }
+  raw.sort((a, b) => a.tick - b.tick || a.pitch - b.pitch);
+  const previous = new Map<number, Note>();
+  for (const n of raw) {
+    const prev = previous.get(n.pitch);
+    if (prev) {
+      if (prev.tick === n.tick) {
+        prev.durationTicks = Math.max(prev.durationTicks, n.endTick - n.tick);
+        prev.velocity = Math.max(prev.velocity, n.velocity);
+        continue;
+      }
+      prev.durationTicks = Math.min(prev.durationTicks, n.tick - prev.tick);
+    }
+    if (clip.notes.length >= LIMITS.notesPerClip)
+      throw Error(
+        "Too many picked notes. Shorten the section or choose a slower subdivision.",
+      );
+    const note: Note = {
+      tick: n.tick,
+      pitch: n.pitch,
+      durationTicks: n.endTick - n.tick,
+      velocity: n.velocity,
+    };
+    previous.set(n.pitch, note);
+    clip.notes.push(note);
+  }
+  clip.notes = clip.notes.filter((n) => n.durationTicks > 0);
+  t.clips = [clip];
+  return t;
+}
+
 export function backing(c: ChordClip, style: number, guide = 69): Track {
+  if (style === 4) return guitarTrackFromClip(c);
   const t = makeTrack(style === 2 ? "drum" : "midi", style + 1);
   t.name = parts[style];
   t.instrument = style === 1 ? "bass" : style === 2 ? "drums" : "piano";

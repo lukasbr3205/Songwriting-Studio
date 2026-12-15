@@ -1,4 +1,5 @@
 import {
+  keyPrefersFlats,
   parseChord,
   pitchClass,
   progressionInKey,
@@ -6,11 +7,13 @@ import {
   transpose,
   transposeChord,
 } from "../theory/chords.ts";
+import { identify } from "../theory/identify.ts";
+import { parsePattern, presets, tuning } from "../theory/pattern.ts";
 import { parseChordToken, parseProgression } from "./editing.ts";
-import type { Mode } from "../storage/project.ts";
+import { LIMITS, PPQ, type ChordClip, type Mode } from "../storage/project.ts";
 
-// Low E through high E. Frets are relative to the capo, with -1 for a muted string.
-export const tuning = [40, 45, 50, 55, 59, 64] as const;
+export { tuning };
+
 const cache = new Map<string, number[][]>();
 // Prefer familiar open shapes from Pocket Rehearsal when they satisfy the requested harmony.
 const familiar: Record<string, string> = {
@@ -53,13 +56,41 @@ const familiar: Record<string, string> = {
   "A/C#": "x42220",
 };
 
+const ESC: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c]);
+
+const STRING_NAMES = ["E", "A", "D", "G", "B", "e"] as const;
+const STRING_ARIA = [
+  "String 6 (Low E)",
+  "String 5 (A)",
+  "String 4 (D)",
+  "String 3 (G)",
+  "String 2 (B)",
+  "String 1 (High e)",
+] as const;
+const STEP_OPTIONS: readonly [number, string][] = [
+  [PPQ, "1/4"],
+  [PPQ / 2, "1/8"],
+  [PPQ / 3, "1/8T"],
+  [PPQ / 4, "1/16"],
+];
+
 /** Return up to four compact grips in different positions, retaining slash bass and defining tones. */
 export function guitarShapes(symbol: string, capo = 0): number[][] {
-  if (!Number.isInteger(capo) || capo < 0 || capo > 9)
-    throw Error("Choose a capo fret from 0 to 9.");
+  if (!Number.isInteger(capo) || capo < 0 || capo > LIMITS.maxCapo)
+    throw Error("Choose a capo fret from 0 to 12.");
   const name = transposeChord(symbol, -capo);
-  const existing = cache.get(name);
-  if (existing) return existing;
+  const sharpName = transposeChord(symbol, -capo, false);
+  const maxRelFret = Math.min(12, LIMITS.maxFret - capo);
+  const cacheKey = name + "@" + maxRelFret;
+  const existing = cache.get(cacheKey);
+  if (existing) return existing.map((s) => [...s]);
   const c = parseChord(name);
   const bass = pitchClass(c.bass),
     fifth = (pitchClass(c.root) + 7) % 12;
@@ -68,7 +99,7 @@ export function guitarShapes(symbol: string, capo = 0): number[][] {
   const best = new Map<number, { score: number; frets: number[] }>();
   const frets: number[] = [];
   // Enumerate once per lowest fretted position. Open strings can ring over a closed grip.
-  for (let position = 1; position <= 10; position++) {
+  for (let position = 1; position <= Math.min(10, maxRelFret); position++) {
     const visit = (notes: number[], high: number) => {
       const i = frets.length;
       if (
@@ -102,7 +133,7 @@ export function guitarShapes(symbol: string, capo = 0): number[][] {
                 .filter((f) => f < 0).length;
         const code = frets.map((f) => (f < 0 ? "x" : String(f))).join("");
         const score =
-          code === familiar[name]
+          code === familiar[name] || code === familiar[sharpName]
             ? -10
             : position * 0.65 +
               Math.max(0, high - position) * 1.5 +
@@ -120,7 +151,7 @@ export function guitarShapes(symbol: string, capo = 0): number[][] {
       visit(notes, high);
       frets.pop();
       for (const f of [0, position, position + 1, position + 2, position + 3]) {
-        if (f > 12) continue;
+        if (f > maxRelFret) continue;
         const pitch = tuning[i] + f;
         if (
           notes.length
@@ -139,8 +170,12 @@ export function guitarShapes(symbol: string, capo = 0): number[][] {
     .sort((a, b) => a.score - b.score)
     .slice(0, 4)
     .map((v) => v.frets);
-  cache.set(name, shapes);
-  return shapes;
+  if (cache.size >= 500) cache.clear();
+  cache.set(
+    cacheKey,
+    shapes.map((s) => [...s]),
+  );
+  return shapes.map((s) => [...s]);
 }
 
 // The project parser accepts single accidentals. Use an enharmonic equivalent only when necessary.
@@ -164,205 +199,947 @@ export function harmonyColors(key: string, mode: Mode) {
   return { borrowed, pairs };
 }
 
-function diagram(frets: number[], name: string) {
-  const low =
-    Math.max(...frets) <= 4 ? 1 : Math.min(...frets.filter((f) => f > 0));
-  const labels = frets
-    .map((f) => (f < 0 ? "mute" : f === 0 ? "open" : String(f)))
-    .join(", ");
-  const grid = [0, 1, 2, 3, 4]
-    .map(
-      (i) =>
-        '<path d="M23 ' +
-        (24 + i * 19) +
-        'h95" stroke-width="' +
-        (i === 0 && low === 1 ? 3 : 1) +
-        '"/>',
-    )
-    .join("");
-  const strings = frets
-    .map((_, i) => '<path d="M' + (23 + 19 * i) + ' 24v76"/>')
-    .join("");
-  const dots = frets
-    .map((f, i) => {
-      const x = 23 + 19 * i;
-      return (
-        '<text x="' +
-        x +
-        '" y="15">' +
-        (f < 0 ? "×" : f === 0 ? "○" : f) +
-        "</text>" +
-        (f > 0
-          ? '<circle cx="' +
-            x +
-            '" cy="' +
-            (33.5 + (f - low) * 19) +
-            '" r="6.5"/>'
-          : "") +
-        '<text x="' +
-        x +
-        '" y="116">' +
-        ["E", "A", "D", "G", "B", "e"][i] +
-        "</text>"
-      );
-    })
-    .join("");
-  return (
-    '<svg class="guitar-neck" viewBox="0 0 134 120" role="img" aria-label="' +
-    name +
-    " shape, low to high, " +
-    labels +
-    '"><g stroke="currentColor">' +
-    grid +
-    strings +
-    '</g><text x="8" y="38">' +
-    low +
-    "</text>" +
-    dots +
-    "</svg>"
-  );
+export interface GuitarWorkbenchSnapshot {
+  selected: number;
+  capo: number;
+  frets: number[];
+  pattern: string;
+  stepTicks: number;
+  adoptedSymbol: string | null;
+  patternError: string | null;
+}
+
+export interface GuitarPanelContext {
+  clip?: ChordClip;
+  trackInstrument?: string;
 }
 
 let capo = 0,
   variation = 0,
   selected = 0,
+  baseFret = 1,
+  customFrets: number[] | null = null,
+  patternPreset = "strum",
+  patternText = presets["Travis picking"],
+  patternError: string | null = null,
+  stepTicks = PPQ / 2,
+  adoptedSymbol: string | null = null,
+  lastDraft = "",
+  lastKey = "D",
+  lastMode: Mode = "major",
+  lastClipId = "",
+  lastClipSig = "",
+  lastContext: GuitarPanelContext = {};
+
+const presetEntries = Object.entries(presets);
+
+function activePatternString(): string {
+  return patternPreset === "strum" ? "strum" : patternText.trim();
+}
+
+function validateCurrentPattern(): string | null {
+  if (patternPreset === "strum") return null;
+  try {
+    parsePattern(patternText);
+    return null;
+  } catch (err) {
+    return (err as Error).message;
+  }
+}
+
+function maxRelFret() {
+  return Math.max(5, LIMITS.maxFret - capo);
+}
+
+function maxBaseFret() {
+  return Math.max(1, maxRelFret() - 4);
+}
+
+function fitWindow(frets: readonly number[]) {
+  const pos = frets.filter((f) => f > 0);
+  if (!pos.length) {
+    baseFret = 1;
+    return;
+  }
+  const min = Math.min(...pos);
+  const max = Math.max(...pos);
+  const cap = maxBaseFret();
+  if (max <= 5) baseFret = 1;
+  else if (min < baseFret || max > baseFret + 4)
+    baseFret = Math.max(1, Math.min(cap, min));
+  else if (baseFret > cap) baseFret = cap;
+}
+
+function matchPreset(pat: string): string {
+  if (!pat || pat === "strum") return "strum";
+  const norm = pat.trim().toUpperCase().replace(/\s+/g, " ");
+  for (const [name, value] of presetEntries) {
+    if (value.trim().toUpperCase().replace(/\s+/g, " ") === norm) return name;
+  }
+  return "custom";
+}
+
+function clipSignature(clip?: ChordClip): string {
+  if (!clip) return "";
+  return (
+    clip.id +
+    "|" +
+    clip.chords
+      .map((ch) =>
+        [
+          ch.symbol,
+          ch.frets ? ch.frets.join(",") : "",
+          ch.capo ?? "",
+          ch.pattern ?? "",
+          ch.stepTicks ?? "",
+        ].join(":"),
+      )
+      .join(";")
+  );
+}
+
+function draftMatchesClip(draft: string, clip?: ChordClip): boolean {
+  if (!clip) return false;
+  try {
+    const syms = parseProgression(draft).map((t) => parseChordToken(t).symbol);
+    return (
+      syms.length === clip.chords.length &&
+      syms.every((s, i) => s === clip.chords[i].symbol)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function loadFromClipChord(clip: ChordClip | undefined, index: number) {
+  const ch = clip?.chords[index];
+  if (!ch) {
+    capo = 0;
+    customFrets = null;
+    patternPreset = "strum";
+    patternText = presets["Travis picking"];
+    stepTicks = PPQ / 2;
+    patternError = null;
+    adoptedSymbol = null;
+    baseFret = 1;
+    return;
+  }
+  capo = ch.capo ?? 0;
+  customFrets = ch.frets ? [...ch.frets] : null;
+  if (ch.pattern) {
+    patternPreset = matchPreset(ch.pattern);
+    if (patternPreset !== "strum") patternText = ch.pattern;
+  } else {
+    patternPreset = "strum";
+  }
+  stepTicks =
+    ch.stepTicks !== undefined && ch.stepTicks >= LIMITS.minStepTicks
+      ? ch.stepTicks
+      : PPQ / 2;
+  patternError = validateCurrentPattern();
+  adoptedSymbol = null;
+  fitWindow(customFrets ?? guitarShapes(ch.symbol, capo)[0] ?? []);
+}
+
+/** Reset all module-level workbench state when loading, creating, or importing a project. */
+export function resetGuitarWorkbench() {
+  capo = 0;
+  variation = 0;
+  selected = 0;
+  baseFret = 1;
+  customFrets = null;
+  patternPreset = "strum";
+  patternText = presets["Travis picking"];
+  patternError = null;
+  stepTicks = PPQ / 2;
+  adoptedSymbol = null;
   lastDraft = "";
-const options = (choices: string[], index: number) =>
-  choices
-    .map(
-      (text, i) =>
-        '<option value="' +
-        i +
-        '" ' +
-        (index === i ? "selected" : "") +
-        ">" +
-        text +
-        "</option>",
-    )
-    .join("");
-function grips(draft: string) {
-  lastDraft = draft;
+  lastClipId = "";
+  lastClipSig = "";
+  lastContext = {};
+}
+
+/** Sync workbench controls when the selected chord clip changes or mutates (Undo/Redo, Transpose, Apply). */
+export function syncGuitarFromClip(clip?: ChordClip) {
+  const sig = clipSignature(clip);
+  if (sig === lastClipSig) return;
+  const sameClip = Boolean(clip && clip.id === lastClipId);
+  lastClipId = clip?.id ?? "";
+  lastClipSig = sig;
+  variation = 0;
+  if (clip && clip.chords.length) {
+    selected = sameClip ? Math.min(selected, clip.chords.length - 1) : 0;
+    loadFromClipChord(clip, selected);
+  } else {
+    selected = 0;
+    loadFromClipChord(undefined, 0);
+  }
+}
+
+function currentFretsFor(draft: string): {
+  symbols: string[];
+  symbol: string;
+  shapes: number[][];
+  frets: number[];
+} | null {
+  if (!draft.trim()) {
+    selected = 0;
+    return {
+      symbols: [],
+      symbol: "",
+      shapes: [],
+      frets: customFrets ? [...customFrets] : [-1, -1, -1, -1, -1, -1],
+    };
+  }
   let symbols: string[];
   try {
     symbols = parseProgression(draft).map(
       (token) => parseChordToken(token).symbol,
     );
   } catch {
-    return "<p>Enter a chord sequence to see guitar shapes.</p>";
+    return null;
   }
   if (selected >= symbols.length) selected = 0;
   const symbol = symbols[selected];
-  const name = capo ? transposeChord(symbol, -capo) : symbol;
   const shapes = guitarShapes(symbol, capo);
   if (variation >= shapes.length) variation = 0;
-  const frets = shapes[variation];
-  const noteMap = new Map(
-    parseChord(symbol).notes.map((n) => [pitchClass(n), n]),
-  );
-  const bass = parseChord(symbol).bass;
-  noteMap.set(pitchClass(bass), bass);
-  const sounding = frets
-    ?.flatMap((f, i) =>
-      f < 0 ? [] : [noteMap.get((tuning[i] + f + capo) % 12)],
+  const frets = customFrets
+    ? [...customFrets]
+    : shapes[variation]
+      ? [...shapes[variation]]
+      : [-1, -1, -1, -1, -1, -1];
+  return { symbols, symbol, shapes, frets };
+}
+
+// A manual choice disambiguates the same pitches until the next fret edit.
+// The chip, capo readout and saved event must always agree.
+function chordMatches(frets: number[], symbol: string) {
+  return identify(
+    soundingPitches(frets, capo),
+    adoptedSymbol ?? symbol,
+    keyPrefersFlats(lastKey, lastMode),
+  ).slice(0, 5);
+}
+
+export function guitarWorkbenchState(
+  draft = lastDraft,
+): GuitarWorkbenchSnapshot {
+  const info = currentFretsFor(draft);
+  const frets = info
+    ? info.frets
+    : customFrets
+      ? [...customFrets]
+      : [-1, 0, 2, 2, 1, 0];
+  return {
+    selected,
+    capo,
+    frets,
+    pattern: activePatternString(),
+    stepTicks,
+    adoptedSymbol: info ? (chordMatches(frets, info.symbol)[0] ?? null) : null,
+    patternError: validateCurrentPattern(),
+  };
+}
+
+export function soundingPitches(
+  frets: readonly number[],
+  capoFret: number,
+): number[] {
+  const pitches: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    if (frets[i] >= 0) pitches.push(tuning[i] + capoFret + frets[i]);
+  }
+  return pitches;
+}
+
+const options = (choices: [string, string][], current: string) =>
+  choices
+    .map(
+      ([value, text]) =>
+        '<option value="' +
+        esc(value) +
+        '"' +
+        (current === value ? " selected" : "") +
+        ">" +
+        esc(text) +
+        "</option>",
     )
-    .join(" · ");
+    .join("");
+
+function noteName(midi: number, flats: boolean): string {
+  const pc = ((midi % 12) + 12) % 12;
+  const octave = Math.floor(midi / 12) - 1;
+  return transpose("C", pc, flats) + octave;
+}
+
+function renderFretboard(
+  frets: readonly number[],
+  name: string,
+  flats: boolean,
+): string {
+  const labels = frets
+    .map((f) => (f < 0 ? "mute" : f === 0 ? "open" : String(f)))
+    .join(", ");
+  const relMax = maxRelFret();
+  const startFret = Math.min(baseFret, maxBaseFret());
+  baseFret = startFret;
+  const visEnd = Math.min(relMax, startFret + 4);
+  const nutRow =
+    '<div class="gtr-nut-row"><span class="gtr-fret-num" aria-hidden="true">' +
+    (baseFret === 1 ? "Nut" : "Pos") +
+    "</span>" +
+    frets
+      .map((f, i) => {
+        const offWindow = f > 0 && (f < baseFret || f > visEnd);
+        const sym =
+          f < 0
+            ? "×"
+            : f === 0
+              ? "○"
+              : offWindow
+                ? (f < baseFret ? "▲" : "▼") + f
+                : "·";
+        const stateText = f < 0 ? "mute" : f === 0 ? "open" : "fretted at " + f;
+        const actionAttr = offWindow
+          ? 'data-gtr-act="jump" data-fret="' + f + '"'
+          : 'data-gtr-act="nut"';
+        const ariaHint = offWindow
+          ? " — jump to fret " + f
+          : " — toggle open or mute";
+        return (
+          '<button type="button" class="gtr-nut-btn' +
+          (f < 0 ? " muted" : f === 0 ? " open" : offWindow ? " offwin" : "") +
+          '" ' +
+          actionAttr +
+          ' data-str="' +
+          i +
+          '" data-fb-key="s' +
+          i +
+          '-f0"' +
+          (i === 0 ? "" : ' tabindex="-1"') +
+          (offWindow ? "" : ' aria-pressed="' + (f === 0) + '"') +
+          ' aria-label="' +
+          esc(STRING_ARIA[i] + ", " + stateText + ariaHint) +
+          '">' +
+          esc(sym) +
+          "</button>"
+        );
+      })
+      .join("") +
+    "</div>";
+
+  const rows: string[] = [];
+  for (let fret = baseFret; fret <= visEnd; fret++) {
+    rows.push(
+      '<div class="gtr-fret-row"><span class="gtr-fret-num" aria-hidden="true">' +
+        fret +
+        "</span>" +
+        frets
+          .map((f, i) => {
+            const pressed = f === fret;
+            const pitch = tuning[i] + capo + fret;
+            const pcName = transpose("C", ((pitch % 12) + 12) % 12, flats);
+            const strWidth = (2.4 - i * 0.28).toFixed(2) + "px";
+            return (
+              '<button type="button" tabindex="-1" class="gtr-cell" style="--str-w:' +
+              strWidth +
+              '" data-gtr-act="fret" data-str="' +
+              i +
+              '" data-fret="' +
+              fret +
+              '" data-fb-key="s' +
+              i +
+              "-f" +
+              fret +
+              '" data-note="' +
+              esc(pcName) +
+              '" aria-pressed="' +
+              pressed +
+              '" aria-label="' +
+              esc(STRING_ARIA[i] + ", fret " + fret + " (" + pcName + ")") +
+              '"></button>'
+            );
+          })
+          .join("") +
+        "</div>",
+    );
+  }
+
+  const notesRow =
+    '<div class="gtr-notes-row" aria-hidden="true"><span class="gtr-fret-num" aria-hidden="true"></span>' +
+    frets
+      .map(
+        (f, i) =>
+          "<span>" +
+          esc(f < 0 ? "×" : noteName(tuning[i] + capo + f, flats)) +
+          "</span>",
+      )
+      .join("") +
+    "</div>";
+
+  const stringHeader =
+    '<div class="gtr-strings-row" aria-hidden="true"><span></span>' +
+    STRING_NAMES.map((s, i) => "<span>" + (6 - i) + " · " + s + "</span>").join(
+      "",
+    ) +
+    "</div>";
+
   return (
-    '<div class="guitar-grip">' +
-    (frets ? diagram(frets, name) : "") +
-    '<div><div class="inline">' +
-    '<label>Chord <select id="guitar-symbol">' +
+    '<div class="gtr-board" id="gtr-board" role="group" aria-label="' +
+    esc(name + " shape, low to high, " + labels) +
+    '">' +
+    nutRow +
+    rows.join("") +
+    notesRow +
+    stringHeader +
+    "</div>"
+  );
+}
+
+function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
+  lastDraft = draft;
+  lastKey = key;
+  lastContext = ctx;
+  const info = currentFretsFor(draft);
+  if (!info) {
+    return "<p>Enter a chord sequence to see and edit guitar voicings.</p>";
+  }
+  const { symbols, symbol, shapes, frets } = info;
+  const flats = keyPrefersFlats(key, lastMode);
+  const recognized = chordMatches(frets, symbol);
+  const sounding = recognized[0];
+  const name = sounding ? transposeChord(sounding, -capo) : "Custom";
+  patternError = validateCurrentPattern();
+  const isCustomVoicing = customFrets !== null;
+  const maxBase = maxBaseFret();
+  baseFret = Math.min(baseFret, maxBase);
+  const visEnd = Math.min(maxRelFret(), baseFret + 4);
+  const hasClip = !!ctx.clip && !!symbol;
+  const isGuitarTrack = ctx.trackInstrument === "guitar";
+  const applyLabel = !symbol
+    ? "Add " + (sounding || "chord")
+    : sounding && sounding !== symbol
+      ? "Apply " + sounding
+      : "Apply to chord";
+
+  const chipsHtml = recognized.length
+    ? recognized
+        .map((sym) => {
+          const active = sounding === sym;
+          return (
+            '<button type="button" class="gtr-chip" data-gtr-act="adopt" data-symbol="' +
+            esc(sym) +
+            '" aria-pressed="' +
+            active +
+            '">' +
+            esc(sym) +
+            "</button>"
+          );
+        })
+        .join("")
+    : frets.every((f) => f < 0)
+      ? '<span class="gtr-badge">Select notes on the fretboard</span>'
+      : '<span class="gtr-badge">Custom voicing</span>';
+
+  const presetChoices: [string, string][] = [
+    ...presetEntries.map(([label]) => [label, label] as [string, string]),
+    ["custom", "Custom pattern"],
+  ];
+
+  const disableActions = !!patternError;
+
+  return (
+    '<div class="gtr-workbench" id="gtr-workbench">' +
+    '<div class="gtr-top">' +
+    '<div class="gtr-controls">' +
+    '<label>Chord <select id="guitar-symbol"' +
+    (symbol
+      ? ">"
+      : " disabled><option>" + esc(sounding ?? "New") + "</option>") +
     options(
-      symbols.map((s, i) => i + 1 + " · " + s),
-      selected,
+      symbols.map((s, i) => [String(i), i + 1 + " · " + s]),
+      String(selected),
     ) +
     "</select></label>" +
     '<label>Capo <select id="guitar-capo">' +
-    options(["Off", "1", "2", "3", "4", "5", "6", "7", "8", "9"], capo) +
+    options(
+      Array.from({ length: LIMITS.maxCapo + 1 }, (_, i) => [
+        String(i),
+        i === 0 ? "Off" : String(i),
+      ]),
+      String(capo),
+    ) +
     "</select></label>" +
-    (shapes.length > 1
+    (shapes.length > 0
       ? '<label>Voicing <select id="guitar-variation">' +
         options(
-          shapes.map((_, i) => String(i + 1)),
-          variation,
+          [
+            ...shapes.map(
+              (_, i) => [String(i), "Shape " + (i + 1)] as [string, string],
+            ),
+            ...(isCustomVoicing
+              ? [["custom", "Custom"] as [string, string]]
+              : []),
+          ],
+          isCustomVoicing ? "custom" : String(variation),
         ) +
         "</select></label>"
       : "") +
     "</div>" +
-    (frets
-      ? "<p><strong>" +
-        name +
-        " shape</strong> · Sounds " +
-        symbol +
-        "</p><small>" +
-        sounding +
-        "<br>Low E to high e · × mute · ○ open" +
-        (capo ? " · Count frets from the capo" : "") +
-        "</small>"
-      : "<p>No compact shape found. Try a different capo position.</p>") +
-    "</div></div>"
+    (capo > 0
+      ? '<div class="gtr-capo-badge">' +
+        esc(
+          name +
+            " shape · capo " +
+            capo +
+            (sounding ? " → sounds " + sounding : ""),
+        ) +
+        "</div>"
+      : "") +
+    '<div class="gtr-window-bar">' +
+    '<button type="button" class="gtr-win-btn" data-gtr-act="win" data-delta="-1" data-fb-key="win-prev" aria-label="Shift fret window down"' +
+    (baseFret <= 1 ? " disabled" : "") +
+    ">‹</button>" +
+    '<span class="gtr-win-label">Frets ' +
+    baseFret +
+    "–" +
+    visEnd +
+    "</span>" +
+    '<button type="button" class="gtr-win-btn" data-gtr-act="win" data-delta="1" data-fb-key="win-next" aria-label="Shift fret window up"' +
+    (baseFret >= maxBase ? " disabled" : "") +
+    ">›</button>" +
+    '<button type="button" class="gtr-quick-btn" data-gtr-act="mute-all" title="Mute all six strings">Mute all</button>' +
+    '<button type="button" class="gtr-quick-btn" data-gtr-act="open-all" title="Set all six strings open">Open all</button>' +
+    '<button type="button" class="gtr-reset-btn" data-gtr-act="reset"' +
+    (isCustomVoicing ? "" : " disabled") +
+    ">Reset shape</button>" +
+    "</div>" +
+    renderFretboard(frets, name, flats) +
+    '<div class="gtr-recog" id="gtr-recog" role="group" aria-label="Recognized chords">' +
+    '<span class="gtr-recog-label">Sounds:</span>' +
+    chipsHtml +
+    "</div>" +
+    '<small class="gtr-hint">Tap a fret again to mute. Use the nut for open strings (○) or mute (×). Arrow keys move, Space toggles a note.' +
+    (capo ? " · frets relative to capo " + capo : "") +
+    "</small>" +
+    "</div>" +
+    '<div class="gtr-picking">' +
+    '<div class="gtr-pattern-row">' +
+    '<label>Picking style <select id="gtr-pattern-preset">' +
+    options([["strum", "Strum"]], patternPreset) +
+    '<optgroup label="Fingerstyle">' +
+    options(presetChoices, patternPreset) +
+    "</optgroup></select></label>" +
+    '<label>Step <select id="gtr-step-ticks"' +
+    (patternPreset === "strum" ? " disabled" : "") +
+    ">" +
+    options(
+      STEP_OPTIONS.map(([ticks, label]) => [String(ticks), label]),
+      String(stepTicks),
+    ) +
+    "</select></label>" +
+    "</div>" +
+    (patternPreset !== "strum"
+      ? '<label class="gtr-pattern-field">Fingerstyle · string order <input id="gtr-pattern-input" type="text" spellcheck="false" autocomplete="off" maxlength="' +
+        LIMITS.maxPatternLength +
+        '" value="' +
+        esc(patternText) +
+        '" placeholder="B+2 3 A 1 B 2 A 3" aria-invalid="' +
+        Boolean(patternError) +
+        '" aria-describedby="gtr-pattern-help gtr-pattern-error" /></label>' +
+        '<div class="gtr-pads" role="group" aria-label="Append a picking step">' +
+        STRING_NAMES.map(
+          (s, i) =>
+            '<button type="button" data-gtr-act="step" data-token="' +
+            (6 - i) +
+            '" aria-label="Append ' +
+            (6 - i) + s + ", " + STRING_ARIA[i] +
+            '">' +
+            (6 - i) +
+            "<small>" +
+            s +
+            "</small></button>",
+        ).join("") +
+        '</div><div class="gtr-tools">' +
+        '<button type="button" data-gtr-act="step" data-token="B">Bass</button>' +
+        '<button type="button" data-gtr-act="step" data-token="A">Alt bass</button>' +
+        '<button type="button" data-gtr-act="step" data-token="-">Rest</button>' +
+        '<button type="button" data-gtr-act="back">Delete last</button>' +
+        '<button type="button" data-gtr-act="clear">Clear</button></div>' +
+        '<small class="gtr-hint" id="gtr-pattern-help">Tap strings or type steps separated by spaces. 6 is low E, 1 is high e. B picks the bass, A the alternate bass. Try 3+2 together or - for a rest. Muted strings stay silent.</small>' +
+        '<p class="gtr-error" id="gtr-pattern-error" role="alert"' +
+        (patternError ? "" : " hidden") +
+        ">" +
+        esc(patternError ?? "") +
+        "</p>"
+      : '<p class="gtr-hint">Strums all sounding strings low to high and rings to the chord boundary.</p>') +
+    '<div class="gtr-actions">' +
+    '<button type="button" data-act="gtr-audition"' +
+    (disableActions ? " disabled" : "") +
+    ">Audition</button>" +
+    '<button type="button" class="primary" data-act="gtr-apply-chord"' +
+    (disableActions || (!symbol && !sounding) ? " disabled" : "") +
+    ">" +
+    esc(applyLabel) +
+    "</button>" +
+    '<button type="button" data-act="gtr-apply-clip"' +
+    (disableActions || !hasClip ? " disabled" : "") +
+    ">Apply pattern to clip</button>" +
+    '<button type="button" data-act="gtr-add-track"' +
+    (disableActions || !hasClip ? " disabled" : "") +
+    ">Add guitar track</button>" +
+    "</div>" +
+    (!isGuitarTrack && hasClip
+      ? '<small class="gtr-hint">Applying saves the voicing and pattern and switches this track to steel-string guitar.</small>'
+      : "") +
+    "</div>" +
+    "</div>"
   );
 }
 
 function colors(key: string, mode: Mode) {
   const insert = (token: string, label: string) =>
-    '<button data-act="append-chord" data-symbol="' +
-    token +
+    '<button type="button" data-act="append-chord" data-symbol="' +
+    esc(token) +
     '" title="Append ' +
-    token +
+    esc(token) +
     ' to the draft">' +
-    label +
+    esc(label) +
     "</button>";
   try {
     const { borrowed, pairs } = harmonyColors(key, mode);
     return (
-      "<div><h3>Modal interchange</h3><p>Borrow from the parallel " +
+      '<div class="gtr-harmony"><div><h2>Modal interchange</h2><p>Borrow from the parallel ' +
       (mode === "major" ? "minor" : "major") +
       '. Keep your sung note still as the chord changes.</p><div class="inline">' +
       borrowed.map((s) => insert(s, s)).join("") +
-      '</div></div><div><h3>Secondary dominants</h3><p>Add a pair. Sing the third of the seventh chord, then rise a half step to the next root.</p><div class="inline">' +
+      '</div></div><div><h2>Secondary dominants</h2><p>Add a pair. Sing the third of the seventh chord, then rise a half step to the next root.</p><div class="inline">' +
       pairs.map(([d, t]) => insert(d + " " + t, d + " · " + t)).join("") +
-      "</div></div>"
+      "</div></div></div>"
     );
   } catch {
     return "<p>Choose a simpler key spelling to see borrowed chords.</p>";
   }
 }
-export function guitarPanel(draft: string, key: string, mode: Mode): string {
+
+export function guitarPanel(
+  draft: string,
+  key: string,
+  mode: Mode,
+  ctx: GuitarPanelContext = {},
+): string {
+  lastMode = mode;
   return (
-    '<section class="guitar-panel"><div id="guitar-grips">' +
-    grips(draft) +
+    '<section class="guitar-panel" aria-label="Guitar workbench"><div id="gtr-live" class="sr-only" aria-live="polite" aria-atomic="true"></div><div id="guitar-grips">' +
+    grips(draft, key, ctx) +
     "</div>" +
     colors(key, mode) +
     "</section>"
   );
 }
+
+function announceGtr(msg: string) {
+  const live = document.getElementById("gtr-live");
+  if (live) live.textContent = msg;
+}
+
+function rerenderGrips(
+  focusSelectors?: string | string[],
+  announcement?: string,
+) {
+  const draftEl = document.querySelector<HTMLTextAreaElement>("#chord-draft");
+  const panel = document.getElementById("guitar-grips");
+  if (!panel) return;
+  panel.innerHTML = grips(draftEl?.value ?? lastDraft, lastKey, lastContext);
+  const recognized = panel.querySelector('#gtr-recog [aria-pressed="true"]');
+  announceGtr(announcement ?? recognized?.textContent ?? "Custom voicing");
+  const list = Array.isArray(focusSelectors)
+    ? focusSelectors
+    : focusSelectors
+      ? [focusSelectors]
+      : [];
+  for (const sel of list) {
+    if (!sel) continue;
+    const el = panel.querySelector<HTMLElement>(sel);
+    if (el && !el.hasAttribute("disabled")) {
+      el.focus({ preventScroll: true });
+      break;
+    }
+  }
+}
+
+function patchPatternValidation() {
+  patternError = validateCurrentPattern();
+  const input = document.getElementById("gtr-pattern-input");
+  const errEl = document.getElementById("gtr-pattern-error");
+  const presetEl = document.getElementById(
+    "gtr-pattern-preset",
+  ) as HTMLSelectElement | null;
+  if (input) input.setAttribute("aria-invalid", String(Boolean(patternError)));
+  if (errEl) {
+    errEl.textContent = patternError ?? "";
+    errEl.toggleAttribute("hidden", !patternError);
+  }
+  if (presetEl) {
+    const matched = matchPreset(patternText);
+    patternPreset = matched === "strum" ? "custom" : matched;
+    presetEl.value = patternPreset;
+  }
+  const hasClip = !!lastContext.clip && !!lastDraft.trim();
+  const needsSymbol =
+    !lastDraft.trim() && !guitarWorkbenchState().adoptedSymbol;
+  document
+    .querySelectorAll<HTMLButtonElement>('#guitar-grips [data-act^="gtr-"]')
+    .forEach((btn) => {
+      const needsClip =
+        btn.dataset.act === "gtr-apply-clip" ||
+        btn.dataset.act === "gtr-add-track";
+      btn.disabled =
+        Boolean(patternError) ||
+        (needsClip && !hasClip) ||
+        (btn.dataset.act === "gtr-apply-chord" && needsSymbol);
+    });
+}
+
 if (typeof document !== "undefined") {
+  // One tab stop for the whole neck. Arrow keys move between positions.
+  document.addEventListener("focusin", (e) => {
+    const target = e.target;
+    if (!(target instanceof HTMLButtonElement) || !target.closest("#gtr-board"))
+      return;
+    const previous = document.querySelector<HTMLButtonElement>(
+      "#gtr-board button:not([tabindex='-1'])",
+    );
+    if (previous) previous.tabIndex = -1;
+    target.tabIndex = 0;
+  });
   document.addEventListener("input", (e) => {
     if (
-      !(e.target instanceof HTMLTextAreaElement) ||
-      e.target.id !== "chord-draft"
-    )
+      e.target instanceof HTMLTextAreaElement &&
+      e.target.id === "chord-draft"
+    ) {
+      customFrets = null;
+      adoptedSymbol = null;
+      const panel = document.getElementById("guitar-grips");
+      if (panel) panel.innerHTML = grips(e.target.value, lastKey, lastContext);
       return;
-    const panel = document.getElementById("guitar-grips");
-    if (panel) panel.innerHTML = grips(e.target.value);
+    }
+    if (
+      e.target instanceof HTMLInputElement &&
+      e.target.id === "gtr-pattern-input"
+    ) {
+      patternText = e.target.value;
+      patchPatternValidation();
+    }
   });
+
   document.addEventListener("change", (e) => {
     const x = e.target;
     if (!(x instanceof HTMLSelectElement) || !x.closest("#guitar-grips"))
       return;
+    const currentDraft =
+      document.querySelector<HTMLTextAreaElement>("#chord-draft")?.value ??
+      lastDraft;
     if (x.id === "guitar-capo") {
-      capo = Number(x.value);
+      const nextCapo = Number(x.value);
+      if (
+        !Number.isInteger(nextCapo) ||
+        nextCapo < 0 ||
+        nextCapo > LIMITS.maxCapo
+      )
+        return;
+      capo = nextCapo;
       variation = 0;
-    }
-    if (x.id === "guitar-symbol") {
+      customFrets = currentDraft.trim()
+        ? null
+        : (customFrets?.map((f) => (f + capo > LIMITS.maxFret ? -1 : f)) ??
+          null);
+      adoptedSymbol = null;
+      const info = currentFretsFor(currentDraft);
+      if (info) fitWindow(info.frets);
+    } else if (x.id === "guitar-symbol") {
       selected = Number(x.value);
       variation = 0;
+      customFrets = null;
+      adoptedSymbol = null;
+      if (draftMatchesClip(currentDraft, lastContext.clip)) {
+        loadFromClipChord(lastContext.clip, selected);
+      } else {
+        const info = currentFretsFor(currentDraft);
+        if (info) fitWindow(info.frets);
+      }
+    } else if (x.id === "guitar-variation") {
+      if (x.value !== "custom") {
+        variation = Number(x.value);
+        customFrets = null;
+        adoptedSymbol = null;
+        const info = currentFretsFor(currentDraft);
+        if (info) fitWindow(info.frets);
+      }
+    } else if (x.id === "gtr-pattern-preset") {
+      patternPreset = x.value;
+      if (
+        patternPreset !== "strum" &&
+        patternPreset !== "custom" &&
+        Object.hasOwn(presets, patternPreset)
+      ) {
+        patternText = presets[patternPreset];
+      }
+      patternError = validateCurrentPattern();
+    } else if (x.id === "gtr-step-ticks") {
+      stepTicks = Number(x.value);
     }
-    if (x.id === "guitar-variation") variation = Number(x.value);
-    const draft = document.querySelector<HTMLTextAreaElement>("#chord-draft");
-    const panel = document.getElementById("guitar-grips");
-    if (!panel) return;
-    panel.innerHTML = grips(draft?.value ?? lastDraft);
-    document.getElementById(x.id)?.focus({ preventScroll: true });
+    rerenderGrips("#" + x.id);
+  });
+
+  document.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+      "[data-gtr-act]",
+    );
+    if (!btn || !btn.closest("#guitar-grips")) return;
+    const act = btn.dataset.gtrAct;
+    const draftEl = document.querySelector<HTMLTextAreaElement>("#chord-draft");
+    const info = currentFretsFor(draftEl?.value ?? lastDraft);
+    const fbKey = btn.dataset.fbKey;
+
+    if (act === "fret" && info) {
+      const str = Number(btn.dataset.str);
+      const fret = Number(btn.dataset.fret);
+      if (
+        !Number.isInteger(str) ||
+        str < 0 ||
+        str > 5 ||
+        !Number.isInteger(fret) ||
+        fret < 1 ||
+        fret > maxRelFret()
+      )
+        return;
+      const next = [...info.frets];
+      next[str] = next[str] === fret ? -1 : fret;
+      customFrets = next;
+      adoptedSymbol = null;
+      rerenderGrips(fbKey ? '[data-fb-key="' + fbKey + '"]' : undefined);
+    } else if (act === "nut" && info) {
+      const str = Number(btn.dataset.str);
+      if (!Number.isInteger(str) || str < 0 || str > 5) return;
+      const next = [...info.frets];
+      next[str] = next[str] === 0 ? -1 : 0;
+      customFrets = next;
+      adoptedSymbol = null;
+      rerenderGrips(fbKey ? '[data-fb-key="' + fbKey + '"]' : undefined);
+    } else if (act === "step" || act === "back" || act === "clear") {
+      const input =
+        document.querySelector<HTMLInputElement>("#gtr-pattern-input");
+      if (!input) return;
+      const steps = patternText.trim().split(/\s+/).filter(Boolean);
+      if (act === "back") steps.pop();
+      else if (act === "clear") steps.length = 0;
+      else if (btn.dataset.token) steps.push(btn.dataset.token);
+      const next = steps.join(" ");
+      if (next.length > LIMITS.maxPatternLength || steps.length > 64) {
+        announceGtr("Pattern full. Delete a step before adding more.");
+        return;
+      }
+      patternText = input.value = next;
+      input.scrollLeft = input.scrollWidth;
+      patchPatternValidation();
+      announceGtr(steps.length ? "String order " + next : "Pattern cleared");
+    } else if (act === "jump") {
+      const fret = Number(btn.dataset.fret);
+      const str = Number(btn.dataset.str);
+      if (
+        Number.isInteger(fret) &&
+        fret >= 1 &&
+        fret <= maxRelFret() &&
+        Number.isInteger(str) &&
+        str >= 0 &&
+        str <= 5
+      ) {
+        baseFret = Math.max(1, Math.min(maxBaseFret(), fret));
+        const visEnd = Math.min(maxRelFret(), baseFret + 4);
+        rerenderGrips(
+          [
+            '[data-fb-key="s' + str + "-f" + fret + '"]',
+            '[data-fb-key="s' + str + '-f0"]',
+          ],
+          "Frets " + baseFret + " to " + visEnd,
+        );
+      }
+    } else if (act === "win") {
+      const delta = Number(btn.dataset.delta);
+      if (!Number.isInteger(delta)) return;
+      baseFret = Math.max(1, Math.min(maxBaseFret(), baseFret + delta));
+      const visEnd = Math.min(maxRelFret(), baseFret + 4);
+      rerenderGrips(
+        [
+          fbKey ? '[data-fb-key="' + fbKey + '"]' : "",
+          delta < 0 ? '[data-fb-key="win-next"]' : '[data-fb-key="win-prev"]',
+          '#gtr-board [data-fb-key="s0-f0"]',
+        ],
+        "Frets " + baseFret + " to " + visEnd,
+      );
+    } else if (act === "mute-all") {
+      customFrets = [-1, -1, -1, -1, -1, -1];
+      adoptedSymbol = null;
+      rerenderGrips('[data-gtr-act="mute-all"]', "All strings muted");
+    } else if (act === "open-all") {
+      customFrets = [0, 0, 0, 0, 0, 0];
+      adoptedSymbol = null;
+      baseFret = 1;
+      rerenderGrips('[data-gtr-act="open-all"]', "All strings open");
+    } else if (act === "reset") {
+      customFrets = null;
+      adoptedSymbol = null;
+      if (info && info.shapes[variation]) fitWindow(info.shapes[variation]);
+      rerenderGrips(
+        ["#guitar-variation", "#guitar-symbol", "#guitar-capo"],
+        "Reset to suggested shape",
+      );
+    } else if (act === "adopt") {
+      const sym = btn.dataset.symbol ?? null;
+      adoptedSymbol = adoptedSymbol === sym ? null : sym;
+      rerenderGrips([
+        '[data-gtr-act="adopt"][data-symbol="' + CSS.escape(sym ?? "") + '"]',
+        '#gtr-recog [data-gtr-act="adopt"]',
+        '[data-act="gtr-apply-chord"]',
+      ]);
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const target = e.target as HTMLElement | null;
+    if (!target || !target.closest("#gtr-board")) return;
+    const str = Number(target.dataset.str);
+    if (Number.isNaN(str)) return;
+    const isNut =
+      target.dataset.gtrAct === "nut" || target.dataset.gtrAct === "jump";
+    const fret = isNut ? 0 : Number(target.dataset.fret);
+    let nextStr = str;
+    let nextFret = fret;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      document
+        .querySelector<HTMLElement>(
+          '#gtr-recog [data-gtr-act="adopt"], [data-act="gtr-audition"]',
+        )
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    if (e.key === "ArrowLeft") nextStr = Math.max(0, str - 1);
+    else if (e.key === "ArrowRight") nextStr = Math.min(5, str + 1);
+    else if (e.key === "Home") nextStr = 0;
+    else if (e.key === "End") nextStr = 5;
+    else if (e.key === "ArrowUp")
+      nextFret = isNut ? 0 : fret === baseFret ? 0 : fret - 1;
+    else if (e.key === "ArrowDown")
+      nextFret = isNut
+        ? baseFret
+        : Math.min(Math.min(maxRelFret(), baseFret + 4), fret + 1);
+    else return;
+    e.preventDefault();
+    const sel = '[data-fb-key="s' + nextStr + "-f" + nextFret + '"]';
+    document
+      .querySelector<HTMLElement>("#gtr-board " + sel)
+      ?.focus({ preventScroll: true });
   });
 }

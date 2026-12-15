@@ -1,0 +1,749 @@
+/* ==========================================================================
+   Pocket Rehearsal — Lesson Enrichment & Reader Companion Styles
+   Harmonizes with studio.css / daw.css dark studio tokens, supports optional
+   light theme overrides, and styles printable companion sheets in notes.html.
+   ========================================================================== */
+
+:root {
+  --enrich-surface: var(--panel, #1b1d23);
+  --enrich-surface-raised: var(--daw-surface-raised, var(--panel2, #23262e));
+  --enrich-surface-hover: var(--daw-surface-hover, #2d313d);
+  --enrich-surface-inset: var(--daw-surface-inset, #14161c);
+  --enrich-border: var(--daw-border-subtle, var(--border, #30323a));
+  --enrich-border-strong: var(--daw-border-strong, #4e5466);
+  --enrich-ink: var(--text, #f1f2fa);
+  --enrich-body: #cfd4e2;
+  --enrich-muted: var(--muted, #adb3c2);
+  --enrich-accent: var(--accent, #c0a9ff);
+  --enrich-focus: var(--daw-focus, #ffda83);
+  --enrich-ease: var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1));
+  --enrich-radius: 10px;
+
+  /* Semantic accent palettes */
+  --enrich-violet-bg: var(--daw-violet-bg, #312a46);
+  --enrich-violet-border: var(--daw-violet-border, #7d6bb8);
+  --enrich-violet-ink: var(--daw-violet-ink, #ece4ff);
+
+  --enrich-emerald: var(--daw-emerald, #34d399);
+  --enrich-emerald-bg: var(--daw-emerald-bg, #13382c);
+  --enrich-emerald-border: var(--daw-emerald-border, #2da677);
+  --enrich-emerald-ink: #b9f6de;
+
+  --enrich-amber: var(--daw-amber, #fbbf24);
+  --enrich-amber-bg: var(--daw-amber-bg, #3e2e12);
+  --enrich-amber-border: var(--daw-amber-border, #c5911f);
+  --enrich-amber-ink: var(--daw-amber-ink, #fff6db);
+
+  --enrich-cyan: var(--daw-cyan, #38bdf8);
+  --enrich-cyan-bg: var(--daw-cyan-bg, #123244);
+  --enrich-cyan-border: var(--daw-cyan-border, #2b8fb8);
+  --enrich-cyan-ink: var(--daw-cyan-ink, #e2f6ff);
+
+  --enrich-crimson: var(--daw-crimson, #ff5c6c);
+  --enrich-crimson-bg: var(--daw-crimson-bg, #4b1823);
+  --enrich-crimson-border: var(--daw-crimson-border, #c94455);
+  --enrich-crimson-ink: var(--daw-crimson-ink, #fff2f4);
+}
+
+[data-theme="light"],
+.theme-light {
+  --enrich-surface: #ffffff;
+  --enrich-surface-raised: #f6f5fa;
+  --enrich-surface-hover: #eeebf7;
+  --enrich-surface-inset: #f2f1f7;
+  --enrich-border: #dad8e6;
+  --enrich-border-strong: #b6b1cc;
+  --enrich-ink: #1e1f2d;
+  --enrich-body: #34374b;
+  --enrich-muted: #5d6278;
+  --enrich-accent: #5d3fa3;
+
+  --enrich-violet-bg: #efeaf9;
+  --enrich-violet-border: #b6a2e6;
+  --enrich-violet-ink: #432a80;
+
+  --enrich-emerald: #137a57;
+  --enrich-emerald-bg: #e6f6ef;
+  --enrich-emerald-border: #78c7a7;
+  --enrich-emerald-ink: #0e593f;
+
+  --enrich-amber: #a36a08;
+  --enrich-amber-bg: #fdf4df;
+  --enrich-amber-border: #e0b965;
+  --enrich-amber-ink: #6e4604;
+
+  --enrich-cyan: #0b6b94;
+  --enrich-cyan-bg: #e6f4fb;
+  --enrich-cyan-border: #7ec2df;
+  --enrich-cyan-ink: #084d6b;
+
+  --enrich-crimson: #b4283b;
+  --enrich-crimson-bg: #fcebef;
+  --enrich-crimson-border: #e39aa5;
+  --enrich-crimson-ink: #841a29;
+}
+
+/* Shared overflow & container hygiene */
+.lesson-quote,
+.lesson-craft,
+.lesson-videos,
+.lesson-reading,
+.lesson-craft__card,
+.lesson-video-card,
+.lesson-article-card {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.lesson-enrich-head {
+  margin-bottom: 14px;
+  gap: 8px 12px;
+}
+
+.lesson-ext-arrow {
+  display: inline-block;
+  transition: transform var(--enrich-ease);
+}
+
+/* ==========================================================================
+   1. Songwriter Quote — Editorial Blockquote Card
+   ========================================================================== */
+
+.lesson-quote {
+  position: relative;
+  margin: 0 0 18px;
+  padding: 20px 22px 18px 26px;
+  border-left: 3px solid var(--enrich-accent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--enrich-violet-bg) 52%, var(--enrich-surface)) 0%,
+    var(--enrich-surface) 78%
+  );
+  overflow-wrap: anywhere;
+}
+
+.lesson-quote__text {
+  position: relative;
+  margin: 0;
+  padding: 0;
+}
+
+.lesson-quote__text p {
+  margin: 0;
+  color: var(--enrich-ink);
+  font:
+    italic 1.08rem/1.6 Georgia,
+    "Iowan Old Style",
+    "Times New Roman",
+    serif;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+}
+
+.lesson-quote__text p::before {
+  content: "“";
+  margin-right: 2px;
+  color: var(--enrich-accent);
+  font-style: normal;
+  font-weight: 700;
+}
+
+.lesson-quote__text p::after {
+  content: "”";
+  margin-left: 2px;
+  color: var(--enrich-accent);
+  font-style: normal;
+  font-weight: 700;
+}
+
+.lesson-quote__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 12px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.lesson-quote__author {
+  color: var(--enrich-accent);
+  font-style: normal;
+  font-weight: 650;
+}
+
+.lesson-quote__context {
+  color: var(--enrich-muted);
+}
+
+/* ==========================================================================
+   2. Craft Insights — Why It Works / Try It in the Studio / Watch Out For
+   ========================================================================== */
+
+.lesson-craft {
+  margin: 0 0 18px;
+}
+
+.lesson-craft__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.lesson-craft__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 15px 16px;
+  border-radius: var(--enrich-radius);
+  border: 1px solid var(--enrich-border);
+  border-top: 3px solid var(--enrich-accent);
+  background: var(--enrich-surface-raised);
+  transition:
+    border-color var(--enrich-ease),
+    background-color var(--enrich-ease),
+    transform var(--enrich-ease);
+}
+
+.lesson-craft__card:hover {
+  border-color: var(--enrich-border-strong);
+  background: var(--enrich-surface-hover);
+}
+
+.lesson-craft__card.is-why {
+  border-top-color: var(--enrich-accent);
+}
+
+.lesson-craft__card.is-studio {
+  border-top-color: var(--enrich-emerald);
+}
+
+.lesson-craft__card.is-pitfall {
+  border-top-color: var(--enrich-amber);
+}
+
+.lesson-craft__kicker {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--enrich-muted);
+}
+
+.lesson-craft__card.is-why .lesson-craft__kicker {
+  color: var(--enrich-accent);
+}
+
+.lesson-craft__card.is-studio .lesson-craft__kicker {
+  color: var(--enrich-emerald);
+}
+
+.lesson-craft__card.is-pitfall .lesson-craft__kicker {
+  color: var(--enrich-amber);
+}
+
+.lesson-craft__title {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.3;
+  color: var(--enrich-ink);
+  letter-spacing: -0.01em;
+}
+
+.lesson-craft__body {
+  margin: 0;
+  font-size: 0.89rem;
+  line-height: 1.6;
+  color: var(--enrich-body);
+  overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+   3. Video Companions Panel
+   ========================================================================== */
+
+.lesson-video-list {
+  display: grid;
+  gap: 12px;
+}
+
+.lesson-video-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px;
+  border-radius: var(--enrich-radius);
+  border: 1px solid var(--enrich-border);
+  background: var(--enrich-surface-raised);
+  transition:
+    border-color var(--enrich-ease),
+    background-color var(--enrich-ease),
+    transform var(--enrich-ease);
+}
+
+.lesson-video-card:hover {
+  border-color: var(--enrich-border-strong);
+  background: var(--enrich-surface-hover);
+}
+
+.lesson-video-card.is-primary {
+  border-color: var(--enrich-violet-border);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--enrich-violet-bg) 48%, var(--enrich-surface-raised))
+      0%,
+    var(--enrich-surface-raised) 100%
+  );
+}
+
+.lesson-video-card__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.lesson-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--enrich-border-strong);
+  background: var(--enrich-surface-inset);
+  color: var(--enrich-ink);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.lesson-badge.is-primary {
+  background: var(--enrich-violet-bg);
+  border-color: var(--enrich-violet-border);
+  color: var(--enrich-violet-ink);
+}
+
+.lesson-badge[data-role="deep-dive"] {
+  background: var(--enrich-cyan-bg);
+  border-color: var(--enrich-cyan-border);
+  color: var(--enrich-cyan-ink);
+}
+
+.lesson-badge[data-role="song-breakdown"] {
+  background: var(--enrich-violet-bg);
+  border-color: var(--enrich-violet-border);
+  color: var(--enrich-violet-ink);
+}
+
+.lesson-badge[data-role="practice-drill"] {
+  background: var(--enrich-emerald-bg);
+  border-color: var(--enrich-emerald-border);
+  color: var(--enrich-emerald-ink);
+}
+
+.lesson-badge[data-role="alternate-angle"] {
+  background: var(--enrich-amber-bg);
+  border-color: var(--enrich-amber-border);
+  color: var(--enrich-amber-ink);
+}
+
+.lesson-badge[data-role="masterclass"] {
+  background: var(--enrich-crimson-bg);
+  border-color: var(--enrich-crimson-border);
+  color: var(--enrich-crimson-ink);
+}
+
+.lesson-video-card__teacher {
+  font-size: 0.81rem;
+  color: var(--enrich-muted);
+  overflow-wrap: anywhere;
+}
+
+.lesson-video-card__title {
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.35;
+  color: var(--enrich-ink);
+  overflow-wrap: anywhere;
+}
+
+.lesson-video-card__watch {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: var(--enrich-body);
+  overflow-wrap: anywhere;
+}
+
+.lesson-video-card__foot {
+  margin-top: 2px;
+}
+
+.lesson-video-card__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--enrich-accent);
+  text-decoration: none;
+  border-radius: 4px;
+  transition: color var(--enrich-ease);
+}
+
+.lesson-video-card__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lesson-video-card__link:hover .lesson-ext-arrow {
+  transform: translate(2px, -1px);
+}
+
+.lesson-video-card__link:focus-visible,
+.lesson-article-card__title:focus-visible {
+  outline: 3px solid var(--enrich-focus);
+  outline-offset: 2px;
+}
+
+.lesson-video-card__link.is-disabled,
+.lesson-article-card__title.is-disabled {
+  color: var(--enrich-muted);
+  cursor: default;
+}
+
+.lesson-videos .meter-note {
+  margin: 12px 0 0;
+}
+
+/* ==========================================================================
+   4. Recommended Reading Panel
+   ========================================================================== */
+
+.lesson-article-list {
+  display: grid;
+  gap: 10px;
+}
+
+.lesson-article-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 14px;
+  border-radius: var(--enrich-radius);
+  border: 1px solid var(--enrich-border);
+  background: var(--enrich-surface-raised);
+  transition:
+    border-color var(--enrich-ease),
+    background-color var(--enrich-ease);
+}
+
+.lesson-article-card:hover {
+  border-color: var(--enrich-border-strong);
+  background: var(--enrich-surface-hover);
+}
+
+.lesson-article-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lesson-source-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--enrich-border-strong);
+  background: var(--enrich-surface-inset);
+  color: var(--enrich-muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.lesson-article-card__heading {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.38;
+}
+
+.lesson-article-card__title {
+  color: var(--enrich-ink);
+  font-weight: 620;
+  text-decoration: none;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+  transition: color var(--enrich-ease);
+}
+
+.lesson-article-card__title:hover {
+  color: var(--enrich-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lesson-article-card__title:hover .lesson-ext-arrow {
+  transform: translate(2px, -1px);
+}
+
+.lesson-article-card__takeaway {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--enrich-body);
+  overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+   5. Responsive Breakpoints (Zero Horizontal Overflow at 390x844)
+   ========================================================================== */
+
+@media (max-width: 960px) {
+  .lesson-craft__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lesson-craft__card.is-pitfall {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .lesson-craft__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .lesson-craft__card.is-pitfall {
+    grid-column: auto;
+  }
+
+  .lesson-quote {
+    padding: 16px 16px 15px 18px;
+  }
+
+  .lesson-quote__text p {
+    font-size: 1rem;
+  }
+
+  .lesson-craft__card,
+  .lesson-video-card,
+  .lesson-article-card {
+    padding: 12px;
+  }
+}
+
+/* ==========================================================================
+   6. Reader Companion Sheet (notes.html — Editorial Paper Canvas)
+   ========================================================================== */
+
+.enrichment-sheet {
+  color: #202131;
+}
+
+.enrichment-sheet .reader-quote {
+  margin: 4px 0 18px;
+  padding: 14px 16px;
+  border-left: 3px solid #6442a7;
+  background: #f5f2fc;
+  border-radius: 0 6px 6px 0;
+}
+
+.enrichment-sheet .reader-quote blockquote {
+  margin: 0;
+}
+
+.enrichment-sheet .reader-quote blockquote p {
+  margin: 0;
+  font:
+    italic 1.06em/1.55 Georgia,
+    serif;
+  color: #202131;
+  overflow-wrap: anywhere;
+}
+
+.enrichment-sheet .reader-quote figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 8px;
+  font-size: 0.86em;
+}
+
+.enrichment-sheet .reader-quote cite {
+  font-style: normal;
+  font-weight: 700;
+  color: #513698;
+}
+
+.enrichment-sheet .reader-quote__context {
+  color: #585d6a;
+}
+
+.enrichment-sheet .reader-craft {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.enrichment-sheet .reader-craft__item {
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid #e2e0ee;
+  border-left: 3px solid #6442a7;
+  background: #faf9fd;
+}
+
+.enrichment-sheet .reader-craft__item.is-studio {
+  border-left-color: #2f7d6e;
+  background: #f4faf8;
+}
+
+.enrichment-sheet .reader-craft__item.is-pitfall {
+  border-left-color: #b57a16;
+  background: #fdf9f0;
+}
+
+.enrichment-sheet .reader-craft__item h3 {
+  margin: 0 0 4px;
+}
+
+.enrichment-sheet .reader-craft__item p {
+  margin: 0;
+  font-size: 0.94em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.enrichment-sheet .reader-resource-list {
+  list-style: none;
+  margin: 6px 0 16px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.enrichment-sheet .reader-resource-item {
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e1e2ec;
+  min-width: 0;
+}
+
+.enrichment-sheet .reader-resource-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.enrichment-sheet .reader-resource-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 3px;
+}
+
+.enrichment-sheet .reader-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #efecfa;
+  color: #493079;
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.enrichment-sheet .reader-badge.is-source {
+  background: #edf2f7;
+  color: #364152;
+}
+
+.enrichment-sheet .reader-resource-item__sub {
+  font-size: 0.82em;
+  color: #585d6a;
+  overflow-wrap: anywhere;
+}
+
+.enrichment-sheet .reader-resource-item__title {
+  font-weight: 650;
+  font-size: 0.94em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.enrichment-sheet .reader-resource-item__desc {
+  margin: 3px 0 0;
+  font-size: 0.88em;
+  line-height: 1.45;
+  color: #3a3d4e;
+  overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+   7. Print Styles (notes.html & Studio Print Compatibility)
+   ========================================================================== */
+
+@media print {
+  .lesson-quote,
+  .lesson-craft,
+  .lesson-videos,
+  .lesson-reading,
+  .lesson-craft__card,
+  .lesson-video-card,
+  .lesson-article-card {
+    background: #ffffff !important;
+    color: #1a1b26 !important;
+    border-color: #c8cbd8 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  .enrichment-sheet {
+    height: auto;
+    min-height: 0;
+    break-before: page;
+    break-after: auto;
+  }
+
+  .enrichment-sheet .reader-quote,
+  .enrichment-sheet .reader-craft__item,
+  .enrichment-sheet .reader-resource-item {
+    break-inside: avoid;
+  }
+
+  .enrichment-sheet .reader-quote {
+    margin: 4px 0 10px;
+    padding: 8px 10px;
+  }
+
+  .enrichment-sheet .reader-craft {
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .enrichment-sheet .reader-craft__item {
+    padding: 6px 8px;
+  }
+
+  .enrichment-sheet .reader-resource-list {
+    gap: 5px;
+    margin: 4px 0 8px;
+  }
+
+  .enrichment-sheet .reader-resource-item {
+    padding-bottom: 5px;
+  }
+
+  .enrichment-sheet a {
+    color: #362266;
+    text-decoration: underline;
+  }
+}

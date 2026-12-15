@@ -1,6 +1,8 @@
 // Browser sound output for the transport: small built-in synths and drum sounds, no samples or paid services.
 import type { Sink, TransportEvent } from "./transport.ts";
 
+import { pluckSource } from "./pluck.ts";
+import { renderEpianoVoice, renderAnalogSynthVoice, renderClapHit } from "./synthVoices.ts";
 import { Channel } from "./mix.ts";
 export const samples = new Map<string, AudioBuffer>();
 type AudioEv = Extract<TransportEvent, { kind: "audio" }>;
@@ -14,6 +16,8 @@ export class WebAudioSink implements Sink {
   readonly ctx: AudioContext | OfflineAudioContext;
   private channels = new Map<string,Channel>();
   private master: GainNode;
+  private masterAnalyser?: AnalyserNode;
+  private masterSamples?: Float32Array<ArrayBuffer>;
   private voices = new Set<Voice>();
   private noise?: AudioBuffer;
 
@@ -22,7 +26,21 @@ export class WebAudioSink implements Sink {
     this.master = ctx.createGain();
     this.master.gain.value = masterGain;
     const comp = ctx.createDynamicsCompressor();
-    this.master.connect(comp).connect(ctx.destination);
+    if (comp.threshold) comp.threshold.value = -3;
+    if (comp.knee) comp.knee.value = 6;
+    if (comp.ratio) comp.ratio.value = 8;
+    if (comp.attack) comp.attack.value = 0.002;
+    if (comp.release) comp.release.value = 0.15;
+    const isOffline = typeof OfflineAudioContext !== "undefined" && ctx instanceof OfflineAudioContext;
+    if (!isOffline && typeof ctx.createAnalyser === "function") {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      this.masterAnalyser = analyser;
+      this.masterSamples = new Float32Array(new ArrayBuffer(1024 * 4));
+      this.master.connect(comp).connect(analyser).connect(ctx.destination);
+    } else {
+      this.master.connect(comp).connect(ctx.destination);
+    }
   }
 
   now(): number { return this.ctx.currentTime; }
@@ -47,6 +65,16 @@ export class WebAudioSink implements Sink {
 
   resetTracks() { this.silence(); }
   level(id: string) { return this.channels.get(id)?.peak() ?? 0; }
+  masterPeak(): number {
+    if (!this.masterAnalyser || !this.masterSamples) return 0;
+    this.masterAnalyser.getFloatTimeDomainData(this.masterSamples);
+    let peak = 0;
+    for (let i = 0; i < this.masterSamples.length; i++) {
+      const a = Math.abs(this.masterSamples[i]);
+      if (a > peak) peak = a;
+    }
+    return peak;
+  }
 
   private bus(ev: NoteEv | AudioEv): GainNode {
     let channel = this.channels.get(ev.trackId);
@@ -72,11 +100,13 @@ export class WebAudioSink implements Sink {
     input.gain.setValueAtTime(gain, at + length - fade);
     input.gain.linearRampToValueAtTime(0, at + length);
     src.start(at, offset, length);
-    return this.make([src], nodes, input, at + length);
+    return this.make([src], nodes, input, at, at + length);
   }
 
   private out(pan: number, gain: number, at: number, bus = this.master): { input: GainNode; nodes: AudioNode[] } {
     const g = this.ctx.createGain();
+    g.gain.value = 0;
+    g.gain.setValueAtTime(0, 0);
     g.gain.setValueAtTime(gain, at);
     const nodes: AudioNode[] = [g];
     if (typeof this.ctx.createStereoPanner === "function") {
@@ -88,16 +118,27 @@ export class WebAudioSink implements Sink {
     return { input: g, nodes };
   }
 
-  private make(sources: AudioScheduledSourceNode[], nodes: AudioNode[], gain: GainNode, end: number): Voice {
+  private make(sources: AudioScheduledSourceNode[], nodes: AudioNode[], gain: GainNode, startAt: number, end: number): Voice {
     const ctx = this.ctx;
     const voice: Voice = {
       end,
       stop: (at?: number) => {
         const t = at ?? ctx.currentTime;
         try {
-          gain.gain.cancelScheduledValues(t);
-          gain.gain.setTargetAtTime(0, t, 0.01);
-          for (const s of sources) s.stop(t + 0.08);
+          if (t < startAt) {
+            gain.gain.cancelScheduledValues(t);
+            gain.gain.setValueAtTime(0, t);
+            for (const s of sources) s.stop(startAt);
+          } else {
+            if (typeof gain.gain.cancelAndHoldAtTime === "function") {
+              gain.gain.cancelAndHoldAtTime(t);
+            } else {
+              gain.gain.cancelScheduledValues(t);
+              gain.gain.setValueAtTime(gain.gain.value, t);
+            }
+            gain.gain.setTargetAtTime(0, t, 0.01);
+            for (const s of sources) s.stop(t + 0.08);
+          }
         } catch { /* already stopped */ }
       },
     };
@@ -108,6 +149,51 @@ export class WebAudioSink implements Sink {
   private tone(ev: NoteEv, at: number, dur: number): Voice {
     const ctx = this.ctx;
     const vel = (ev.velocity / 127) * dbToGain(ev.gainDb);
+    if (ev.instrument === "guitar") {
+      const src = pluckSource(ctx, ev.pitch);
+      const rawDur = Number.isFinite(dur) ? Math.max(0.025, dur) : 0.025;
+      const release = Math.min(0.045, rawDur);
+      const rate = src.playbackRate?.value || 1;
+      const bufDur = src.buffer ? src.buffer.duration / rate : 4;
+      const safeDur = Math.min(rawDur, Math.max(0.025, bufDur - release - 0.015));
+      const gain = Math.max(0.0001, vel * 0.34);
+      const spread = ((Math.min(76, Math.max(40, ev.pitch)) - 58) / 18) * 0.18;
+      const pan = Math.max(-1, Math.min(1, ev.pan + spread));
+      const { input, nodes } = this.out(pan, gain, at, this.bus(ev));
+      const color = ctx.createBiquadFilter();
+      color.type = "lowpass";
+      const bright = Math.min(
+        ctx.sampleRate * 0.45,
+        Math.max(midiToHz(ev.pitch) * 1.5, 1050 + 6800 * (ev.velocity / 127) ** 2),
+      );
+      const warm = Math.min(
+        bright,
+        Math.max(midiToHz(ev.pitch) * 2.2, 1100 + 1800 * (ev.velocity / 127)),
+      );
+      color.frequency.setValueAtTime(bright, at);
+      color.frequency.exponentialRampToValueAtTime(warm, at + Math.min(safeDur, 0.35));
+      src.connect(color).connect(input);
+      nodes.push(color);
+      const end = at + safeDur + release;
+      input.gain.setValueAtTime(gain, at + safeDur);
+      input.gain.exponentialRampToValueAtTime(0.0001, end);
+      input.gain.setValueAtTime(0, end + 0.002);
+      src.start(at, 0, safeDur + release + 0.015);
+      return this.make([src], nodes, input, at, end + 0.015);
+    }
+    if (ev.instrument === "epiano" || ev.instrument === "synth") {
+      const { input, nodes } = this.out(ev.pan, 1, at, this.bus(ev));
+      const voice = ev.instrument === "epiano"
+        ? renderEpianoVoice(ctx, input, midiToHz(ev.pitch), at, dur, vel)
+        : renderAnalogSynthVoice(ctx, input, midiToHz(ev.pitch), at, dur, vel);
+      return {
+        end: voice.end,
+        stop(when?: number) {
+          voice.stop(when);
+          for (const n of nodes) { try { n.disconnect(); } catch {} }
+        },
+      };
+    }
     const pad = ev.instrument === "pad";
     const bass = ev.instrument === "bass";
     const peak = vel * (pad ? 0.16 : bass ? 0.5 : 0.3);
@@ -142,7 +228,7 @@ export class WebAudioSink implements Sink {
       o.stop(end + release + 0.05);
       return o;
     });
-    return this.make(sources, nodes, input, end + release);
+    return this.make(sources, nodes, input, at, end + release);
   }
 
   private noiseBuffer(): AudioBuffer {
@@ -172,6 +258,15 @@ export class WebAudioSink implements Sink {
       input.gain.exponentialRampToValueAtTime(0.0001, at + 0.28);
       o.connect(input); o.start(at); o.stop(at + 0.3);
       sources.push(o); end = at + 0.3;
+    } else if (p === 39) {
+      const voice = renderClapHit(ctx, input, this.noiseBuffer(), at, vel);
+      return {
+        end: voice.end,
+        stop(when?: number) {
+          voice.stop(when);
+          for (const n of nodes) { try { n.disconnect(); } catch {} }
+        },
+      };
     } else if (p >= 41 && p <= 50 && p !== 42 && p !== 44 && p !== 46 && p !== 49) {
       const o = ctx.createOscillator();
       o.frequency.setValueAtTime(midiToHz(p + 12), at);
@@ -193,7 +288,7 @@ export class WebAudioSink implements Sink {
       n.connect(f).connect(input); n.start(at); n.stop(at + len + 0.02);
       nodes.push(f); sources.push(n); end = at + len + 0.02;
     }
-    return this.make(sources, nodes, input, end);
+    return this.make(sources, nodes, input, at, end);
   }
 
   private click(accent: boolean, at: number): Voice {
@@ -205,6 +300,6 @@ export class WebAudioSink implements Sink {
     o.type = "square";
     o.frequency.value = accent ? 1500 : 1000;
     o.connect(input); o.start(at); o.stop(at + 0.06);
-    return this.make([o], nodes, input, at + 0.06);
+    return this.make([o], nodes, input, at, at + 0.06);
   }
 }
