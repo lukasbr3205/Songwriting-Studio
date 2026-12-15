@@ -2,6 +2,10 @@
 
 Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repository](https://github.com/lukasbr3205/Songwriting-Studio). While [PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is open, `feat/pocket-studio` is the integration branch. PR #6 proposes those changes to `feat/studio-workspace`. If it has merged, start from the branch containing the merged changes and update the PR target accordingly.
 
+### Working on Wave 7
+
+For Wave 7 specifically, use `origin/feat/gemini-wave-7` for both the base and the PR target for follow-up work. It builds on [PR #7](https://github.com/lukasbr3205/Songwriting-Studio/pull/7) and includes the earlier PR #6 work. Start a new topic branch and record the full base SHA. See [Wave 7](WAVE-7.md) for the browser tests. The example below covers changes to the earlier integration branch.
+
 ## Start a focused change
 
 1. Check the live PR and open issues. Claim one task, list the files you expect to change and name the test that will demonstrate success. Each parallel contributor should use a separate checkout and branch.

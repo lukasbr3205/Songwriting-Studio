@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#131419" />
+    <title>Studio Gear &amp; FX Guide · Pocket Rehearsal</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./guide.css" />
+  </head>
+  <body>
+    <a class="skip" href="#guide-main">Skip to guide</a>
+
+    <header class="guide-header">
+      <div class="header-top">
+        <a class="back-link" href="./index.html">← Back to Studio</a>
+        <div class="brand">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 32 32"
+            width="24"
+            height="24"
+            stroke="currentColor"
+            fill="none"
+            stroke-width="3.2"
+            stroke-linecap="round"
+          >
+            <path d="M4 13v6m6-11v16m6-20v24m6-18v12m6-9v6" />
+          </svg>
+          <span>Studio Gear &amp; FX Guide</span>
+        </div>
+        <button type="button" id="guide-print" class="print-btn">
+          Print / Save PDF
+        </button>
+      </div>
+
+      <div class="header-controls">
+        <div class="search-wrap">
+          <label class="sr-only" for="guide-search">Search studio gear and effects</label>
+          <input
+            id="guide-search"
+            type="search"
+            autocomplete="off"
+            placeholder="Search compressor, EQ, amp, guitar, reverb..."
+          />
+        </div>
+        <nav
+          id="guide-filters"
+          class="filter-pills"
+          aria-label="Filter by category"
+        ></nav>
+      </div>
+    </header>
+
+    <main id="guide-main" class="guide-main">
+      <section class="guide-hero" aria-labelledby="guide-title">
+        <p class="eyebrow">Pocket Rehearsal · Plain-English Reference</p>
+        <h1 id="guide-title">What Everything in the Studio Does</h1>
+        <p class="hero-lead">
+          Choose a track in Studio and open FX Rack below the timeline.
+          Loop a short phrase, adjust one control and compare at the same volume.
+        </p>
+        <div class="hero-jumps">
+          <a class="jump-link" href="#guitar-workbench">Edit guitar voicings</a>
+          <a class="jump-link" href="#take-comping">Combine vocal takes</a>
+          <a class="jump-link" href="#compressor">Even out volume</a>
+          <a class="jump-link" href="#eq">Shape tone with EQ</a>
+          <a class="jump-link" href="#signal-chain">Signal chain</a>
+          <a class="jump-link" href="#frequency-map">20 Hz–20 kHz Frequency Map</a>
+          <a class="jump-link" href="#guide-entries">All 23 Gear &amp; Tool Cards</a>
+        </div>
+      </section>
+
+      <section
+        id="signal-chain"
+        class="cheat-sheet"
+        aria-labelledby="signal-chain-heading"
+      >
+        <div class="section-head">
+          <p class="eyebrow">Cheat Sheet 01</p>
+          <h2 id="signal-chain-heading">One example signal chain</h2>
+          <p class="section-sub">
+            Use this example to plan your sound. The studio has fixed routing
+            with parallel effects sends. The gate is an optional external tool.
+            Select any stage to learn how it works.
+          </p>
+        </div>
+        <div id="signal-chain-diagram" class="signal-chain"></div>
+      </section>
+
+      <section
+        id="frequency-map"
+        class="cheat-sheet"
+        aria-labelledby="freq-map-heading"
+      >
+        <div class="section-head">
+          <p class="eyebrow">Cheat Sheet 02</p>
+          <h2 id="freq-map-heading">Frequency Map (20 Hz – 20 kHz)</h2>
+          <p class="section-sub">
+            Use this map when reaching for EQ. Every instrument has a natural
+            home—carving space where two instruments overlap is the fastest way
+            to make a mix sound clear.
+          </p>
+        </div>
+        <div id="frequency-map-grid" class="freq-map"></div>
+      </section>
+
+      <section id="guide-entries" class="entries-section">
+        <div class="entries-bar">
+          <h2 class="entries-heading">Gear, FX &amp; Studio Tools</h2>
+          <p id="guide-count" class="entries-count" aria-live="polite"></p>
+        </div>
+        <div id="guide-grid" class="guide-grid"></div>
+        <div id="guide-empty" class="guide-empty" hidden>
+          <p>No studio gear or tools match that search.</p>
+          <button type="button" id="guide-reset" class="reset-btn">
+            Show all entries
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="guide-footer">
+      <p>
+        Pocket Rehearsal · Songwriting Studio — Tip: bookmark any card using its
+        <strong>#link</strong> button to jump straight back to it while mixing.
+      </p>
+      <a class="back-link-inline" href="./index.html">← Return to Studio</a>
+    </footer>
+
+    <script type="module" src="./assets/studio/guide.js"></script>
+  </body>
+</html>

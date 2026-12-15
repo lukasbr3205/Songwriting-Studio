@@ -4,14 +4,18 @@ A local-first songwriting studio for guitarists and singers. Play the eight-bar 
 
 [Studio preview](https://pocket-rehearsal-studio-preview.bracedbison32.chatgpt.site) · [User guide](docs/STUDIO-PREVIEW.md) · [How the code works](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOY.md)
 
+## Wave 7
+
+Open **Studio Guide** in the top bar for the searchable gear reference. See [Wave 7 controls and test instructions](docs/WAVE-7.md) for sound previews, vocal comping, the FX Rack and Ear Lab.
+
 ## Shared development
 
-[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. The current integration branch is **feat/pocket-studio**.
+[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. For Wave 7 work use **feat/gemini-wave-7**, stacked on **feat/guitar-workbench** in [PR #7](https://github.com/lukasbr3205/Songwriting-Studio/pull/7).
 
 Use Node 24 with npm. Run the following from a fresh checkout.
 
 ```sh
-git clone --branch feat/pocket-studio https://github.com/lukasbr3205/Songwriting-Studio.git
+git clone --branch feat/gemini-wave-7 https://github.com/lukasbr3205/Songwriting-Studio.git
 cd Songwriting-Studio
 npm ci
 npm run check

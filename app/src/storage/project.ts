@@ -32,8 +32,19 @@ export type TrackKind = "midi" | "drum" | "audio" | "chord";
 export const effectRanges = {
   hpf: [0, 400], low: [-12, 12], mid: [-12, 12], high: [-12, 12],
   drive: [0, 100], compression: [0, 100], chorus: [0, 100], delay: [0, 100], reverb: [0, 100],
+  presence: [-12, 12], presenceHz: [1000, 8000],
+  ampGain: [0, 100], compThreshold: [-48, 0], compRatio: [1, 20],
+  compAttack: [0.001, 0.1], compRelease: [0.05, 0.8], compMakeup: [0, 12],
+  lpf: [1200, 20000], tape: [0, 100], delayTime: [0.05, 0.8], delayFeedback: [0, 0.75],
+  delayMix: [0, 100], phaser: [0, 100],
 } as const;
-export type Effects = Partial<Record<keyof typeof effectRanges, number>>;
+export const AMP_MODEL_IDS = ["off", "clean-twin", "tweed-crunch", "brit-stack", "acoustic-preamp", "bass-svt"] as const;
+export const COMP_MODEL_IDS = ["vca", "opto", "fet"] as const;
+export type Effects = Partial<Record<keyof typeof effectRanges, number>> & {
+  amp?: (typeof AMP_MODEL_IDS)[number];
+  compModel?: (typeof COMP_MODEL_IDS)[number];
+  limiter?: boolean;
+};
 export interface Track {
   fx?: Effects;
   id: string;
@@ -230,10 +241,26 @@ export function validateProject(input: unknown): ValidationResult {
     const fx: Effects = {};
     if (t.fx !== undefined) {
       if (!isObj(t.fx)) e.add(p + ".fx", "expected an object");
-      else for (const key of Object.keys(effectRanges) as (keyof Effects)[]) {
-        const value = Object.hasOwn(t.fx, key) ? t.fx[key] : undefined;
-        const [min, max] = effectRanges[key];
-        if (value !== undefined && e.num(p + ".fx." + key, value, min, max)) fx[key] = value;
+      else {
+        for (const key of Object.keys(effectRanges) as (keyof typeof effectRanges)[]) {
+          const value = Object.hasOwn(t.fx, key) ? t.fx[key] : undefined;
+          const [min, max] = effectRanges[key];
+          if (value !== undefined && e.num(p + ".fx." + key, value, min, max)) fx[key] = value;
+        }
+        if (Object.hasOwn(t.fx, "amp") && t.fx.amp !== undefined) {
+          if (typeof t.fx.amp === "string" && (AMP_MODEL_IDS as readonly string[]).includes(t.fx.amp)) {
+            fx.amp = t.fx.amp as Effects["amp"];
+          } else e.add(p + ".fx.amp", `invalid amp model ${show(t.fx.amp)}`);
+        }
+        if (Object.hasOwn(t.fx, "compModel") && t.fx.compModel !== undefined) {
+          if (typeof t.fx.compModel === "string" && (COMP_MODEL_IDS as readonly string[]).includes(t.fx.compModel)) {
+            fx.compModel = t.fx.compModel as Effects["compModel"];
+          } else e.add(p + ".fx.compModel", `invalid compressor model ${show(t.fx.compModel)}`);
+        }
+        if (Object.hasOwn(t.fx, "limiter") && t.fx.limiter !== undefined) {
+          if (typeof t.fx.limiter === "boolean") fx.limiter = t.fx.limiter;
+          else e.add(p + ".fx.limiter", `expected a boolean, got ${show(t.fx.limiter)}`);
+        }
       }
     }
 

@@ -1,0 +1,722 @@
+/* ==========================================================================
+   Pocket Rehearsal — Interactive Ear Training & Songwriting Lab
+   Harmonizes with daw.css + lessons-enrich.css tokens, supports optional
+   light theme overrides, and adapts cleanly to 390x844 mobile viewports.
+   ========================================================================== */
+
+:root {
+  --ear-surface: var(--panel, #1b1d23);
+  --ear-surface-raised: var(--daw-surface-raised, var(--panel2, #262a34));
+  --ear-surface-hover: var(--daw-surface-hover, #303543);
+  --ear-surface-inset: var(--daw-surface-inset, #12141a);
+  --ear-border: var(--daw-border-subtle, var(--border, #2e323d));
+  --ear-border-strong: var(--daw-border-strong, #4e5466);
+  --ear-ink: var(--text, #f1f2fa);
+  --ear-body: var(--enrich-body, #cfd4e2);
+  --ear-muted: var(--muted, #adb3c2);
+  --ear-accent: var(--daw-violet, var(--accent, #c0a9ff));
+  --ear-focus: var(--daw-focus, #ffda83);
+  --ear-ease: var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1));
+  --ear-radius-md: var(--daw-radius-md, 10px);
+  --ear-radius-lg: var(--daw-radius-lg, 14px);
+  --ear-radius-pill: var(--daw-radius-pill, 999px);
+  --ear-bevel: var(--daw-bevel, inset 0 1px 0 rgba(255, 255, 255, 0.07));
+  --ear-shadow-sm: var(--daw-shadow-sm, 0 2px 6px rgba(0, 0, 0, 0.28));
+
+  /* Semantic palettes */
+  --ear-violet-bg: var(--daw-violet-bg, #312a46);
+  --ear-violet-border: var(--daw-violet-border, #7d6bb8);
+  --ear-violet-ink: var(--daw-violet-ink, #ece4ff);
+
+  --ear-emerald: var(--daw-emerald, #34d399);
+  --ear-emerald-bg: var(--daw-emerald-bg, #13382c);
+  --ear-emerald-border: var(--daw-emerald-border, #2da677);
+  --ear-emerald-ink: var(--enrich-emerald-ink, #b9f6de);
+
+  --ear-amber: var(--daw-amber, #fbbf24);
+  --ear-amber-bg: var(--daw-amber-bg, #3e2e12);
+  --ear-amber-border: var(--daw-amber-border, #c5911f);
+  --ear-amber-ink: var(--daw-amber-ink, #fff6db);
+
+  --ear-cyan: var(--daw-cyan, #38bdf8);
+  --ear-cyan-bg: var(--daw-cyan-bg, #123244);
+  --ear-cyan-border: var(--daw-cyan-border, #2b8fb8);
+  --ear-cyan-ink: var(--daw-cyan-ink, #e2f6ff);
+
+  --ear-crimson: var(--daw-crimson, #ff5c6c);
+  --ear-crimson-bg: var(--daw-crimson-bg, #4b1823);
+  --ear-crimson-border: var(--daw-crimson-border, #c94455);
+  --ear-crimson-ink: var(--daw-crimson-ink, #fff2f4);
+}
+
+[data-theme="light"],
+.theme-light {
+  --ear-surface: #ffffff;
+  --ear-surface-raised: #f6f5fa;
+  --ear-surface-hover: #eeebf7;
+  --ear-surface-inset: #f2f1f7;
+  --ear-border: #dad8e6;
+  --ear-border-strong: #b6b1cc;
+  --ear-ink: #1e1f2d;
+  --ear-body: #34374b;
+  --ear-muted: #5d6278;
+  --ear-accent: #5d3fa3;
+
+  --ear-violet-bg: #efeaf9;
+  --ear-violet-border: #b6a2e6;
+  --ear-violet-ink: #432a80;
+
+  --ear-emerald: #137a57;
+  --ear-emerald-bg: #e6f6ef;
+  --ear-emerald-border: #78c7a7;
+  --ear-emerald-ink: #0e593f;
+
+  --ear-amber: #a36a08;
+  --ear-amber-bg: #fdf4df;
+  --ear-amber-border: #e0b965;
+  --ear-amber-ink: #6e4604;
+
+  --ear-cyan: #0b6b94;
+  --ear-cyan-bg: #e6f4fb;
+  --ear-cyan-border: #7ec2df;
+  --ear-cyan-ink: #084d6b;
+
+  --ear-crimson: #b4283b;
+  --ear-crimson-bg: #fcebef;
+  --ear-crimson-border: #e39aa5;
+  --ear-crimson-ink: #841a29;
+}
+
+/* ==========================================================================
+   Container & Header
+   ========================================================================== */
+
+.ear-lab,
+.ear-lab * {
+  box-sizing: border-box;
+}
+
+.ear-lab {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 20px;
+  border-radius: var(--ear-radius-lg);
+  border: 1px solid var(--ear-border);
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--ear-violet-bg) 36%, var(--ear-surface)) 0%,
+    var(--ear-surface) 55%
+  );
+  color: var(--ear-ink);
+  box-shadow: var(--ear-shadow-sm);
+}
+
+.ear-lab__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.ear-lab__title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ear-lab__kicker {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ear-accent);
+}
+
+.ear-lab__title {
+  margin: 0;
+  font-size: 1.2rem;
+  line-height: 1.25;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  color: var(--ear-ink);
+}
+
+/* Stats strip */
+.ear-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.ear-stat {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 74px;
+  padding: 6px 12px;
+  border-radius: var(--ear-radius-md);
+  border: 1px solid var(--ear-border);
+  background: var(--ear-surface-inset);
+}
+
+.ear-stat.is-hot {
+  border-color: var(--ear-amber-border);
+  background: color-mix(in srgb, var(--ear-amber-bg) 75%, var(--ear-surface-inset));
+}
+
+.ear-stat__label {
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ear-muted);
+}
+
+.ear-stat__value {
+  font-size: 0.96rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ear-ink);
+}
+
+.ear-stat.is-hot .ear-stat__value {
+  color: var(--ear-amber);
+}
+
+/* ==========================================================================
+   Mode Switcher Tabs
+   ========================================================================== */
+
+.ear-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ear-mode-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--ear-radius-md);
+  border: 1px solid var(--ear-border);
+  background: var(--ear-surface-raised);
+  color: var(--ear-ink);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--ear-bevel);
+  transition:
+    transform var(--ear-ease),
+    background-color var(--ear-ease),
+    border-color var(--ear-ease),
+    box-shadow var(--ear-ease);
+}
+
+.ear-mode-tab:hover {
+  transform: translateY(-1px);
+  background: var(--ear-surface-hover);
+  border-color: var(--ear-border-strong);
+}
+
+.ear-mode-tab.is-active {
+  border-color: var(--ear-violet-border);
+  background: var(--ear-violet-bg);
+  color: var(--ear-violet-ink);
+  box-shadow:
+    var(--ear-bevel),
+    0 0 0 1px color-mix(in srgb, var(--ear-violet-border) 45%, transparent);
+}
+
+.ear-mode-tab:focus-visible,
+.ear-pill-btn:focus-visible,
+.ear-btn:focus-visible,
+.ear-choice:focus-visible {
+  outline: 2px solid var(--ear-focus);
+  outline-offset: 2px;
+}
+
+.ear-mode-tab__label {
+  font-size: 0.9rem;
+  font-weight: 660;
+  line-height: 1.2;
+}
+
+.ear-mode-tab__sub {
+  font-size: 0.74rem;
+  color: var(--ear-muted);
+}
+
+.ear-mode-tab.is-active .ear-mode-tab__sub {
+  color: color-mix(in srgb, var(--ear-violet-ink) 80%, transparent);
+}
+
+/* ==========================================================================
+   Quiz Card (Intervals, Chords, Progressions)
+   ========================================================================== */
+
+.ear-lab__body {
+  min-width: 0;
+}
+
+.ear-quiz-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: var(--ear-radius-md);
+  border: 1px solid var(--ear-border);
+  background: var(--ear-surface-raised);
+}
+
+.ear-direction-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.ear-direction-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ear-muted);
+}
+
+.ear-direction-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ear-pill-btn {
+  padding: 5px 12px;
+  min-height: 32px;
+  border-radius: var(--ear-radius-pill);
+  border: 1px solid var(--ear-border);
+  background: var(--ear-surface-inset);
+  color: var(--ear-body);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--ear-ease),
+    border-color var(--ear-ease),
+    color var(--ear-ease);
+}
+
+.ear-pill-btn:hover {
+  border-color: var(--ear-border-strong);
+  background: var(--ear-surface-hover);
+  color: var(--ear-ink);
+}
+
+.ear-pill-btn.is-active {
+  border-color: var(--ear-cyan-border);
+  background: var(--ear-cyan-bg);
+  color: var(--ear-cyan-ink);
+}
+
+.ear-prompt {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.48;
+  font-weight: 560;
+  color: var(--ear-ink);
+  overflow-wrap: anywhere;
+}
+
+.ear-audio-bar,
+.ear-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 15px;
+  border-radius: var(--ear-radius-pill);
+  border: 1px solid var(--ear-border-strong);
+  background: var(--ear-surface-inset);
+  color: var(--ear-ink);
+  font-size: 0.88rem;
+  font-weight: 640;
+  cursor: pointer;
+  box-shadow: var(--ear-bevel), 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition:
+    transform var(--ear-ease),
+    background-color var(--ear-ease),
+    border-color var(--ear-ease),
+    box-shadow var(--ear-ease);
+}
+
+.ear-btn:hover {
+  transform: translateY(-1px);
+  background: var(--ear-surface-hover);
+  box-shadow: var(--ear-bevel), var(--ear-shadow-sm);
+}
+
+.ear-btn:active {
+  transform: translateY(0);
+}
+
+.ear-btn--play {
+  border-color: var(--ear-emerald-border);
+  background: var(--ear-emerald-bg);
+  color: var(--ear-emerald-ink);
+}
+
+.ear-btn--play:hover {
+  background: color-mix(in srgb, var(--ear-emerald-bg) 82%, var(--ear-emerald));
+  border-color: var(--ear-emerald);
+}
+
+.ear-btn--studio {
+  border-color: var(--ear-violet-border);
+  background: var(--ear-violet-bg);
+  color: var(--ear-violet-ink);
+}
+
+.ear-btn--studio:hover {
+  background: color-mix(in srgb, var(--ear-violet-bg) 80%, var(--ear-accent));
+  border-color: var(--ear-accent);
+}
+
+.ear-btn--next {
+  border-color: var(--ear-border-strong);
+  background: var(--ear-surface-raised);
+  color: var(--ear-ink);
+}
+
+/* Answer Choices Grid */
+.ear-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ear-choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 11px 14px;
+  border-radius: var(--ear-radius-md);
+  border: 1px solid var(--ear-border);
+  background: var(--ear-surface-inset);
+  color: var(--ear-ink);
+  font-size: 0.95rem;
+  font-weight: 620;
+  text-align: center;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition:
+    transform var(--ear-ease),
+    background-color var(--ear-ease),
+    border-color var(--ear-ease),
+    opacity var(--ear-ease);
+}
+
+.ear-choice:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--ear-violet-border);
+  background: color-mix(in srgb, var(--ear-violet-bg) 45%, var(--ear-surface-inset));
+}
+
+.ear-choice:disabled {
+  cursor: default;
+}
+
+.ear-choice.is-correct {
+  border-color: var(--ear-emerald);
+  background: var(--ear-emerald-bg);
+  color: var(--ear-emerald-ink);
+}
+
+.ear-choice.is-wrong {
+  border-color: var(--ear-crimson);
+  background: var(--ear-crimson-bg);
+  color: var(--ear-crimson-ink);
+}
+
+.ear-choice.is-dim {
+  opacity: 0.55;
+}
+
+.ear-listen-tip {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--ear-muted);
+}
+
+/* Feedback Banner */
+.ear-feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 15px;
+  border-radius: var(--ear-radius-md);
+  border: 1px solid var(--ear-border);
+  border-left: 3px solid var(--ear-accent);
+  background: var(--ear-surface-inset);
+}
+
+.ear-feedback.is-correct {
+  border-color: var(--ear-emerald-border);
+  border-left-color: var(--ear-emerald);
+  background: color-mix(in srgb, var(--ear-emerald-bg) 65%, var(--ear-surface-inset));
+}
+
+.ear-feedback.is-wrong {
+  border-color: var(--ear-crimson-border);
+  border-left-color: var(--ear-crimson);
+  background: color-mix(in srgb, var(--ear-crimson-bg) 62%, var(--ear-surface-inset));
+}
+
+.ear-feedback__head {
+  font-size: 0.94rem;
+  color: var(--ear-ink);
+}
+
+.ear-feedback__hint {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.48;
+  color: var(--ear-body);
+  overflow-wrap: anywhere;
+}
+
+.ear-feedback__progression {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+/* ==========================================================================
+   Songwriting Spark Lab Card
+   ========================================================================== */
+
+.ear-spark-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: var(--ear-radius-md);
+  border: 1px solid var(--ear-border);
+  border-top: 3px solid var(--ear-accent);
+  background: var(--ear-surface-raised);
+}
+
+.ear-spark-card.is-harmonic {
+  border-top-color: var(--ear-accent);
+}
+
+.ear-spark-card.is-rhythmic {
+  border-top-color: var(--ear-cyan);
+}
+
+.ear-spark-card.is-lyric {
+  border-top-color: var(--ear-amber);
+}
+
+.ear-spark-card.is-melody {
+  border-top-color: var(--ear-emerald);
+}
+
+.ear-spark-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.ear-spark-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--ear-radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border: 1px solid var(--ear-violet-border);
+  background: var(--ear-violet-bg);
+  color: var(--ear-violet-ink);
+}
+
+.ear-spark-badge.is-rhythmic {
+  border-color: var(--ear-cyan-border);
+  background: var(--ear-cyan-bg);
+  color: var(--ear-cyan-ink);
+}
+
+.ear-spark-badge.is-lyric {
+  border-color: var(--ear-amber-border);
+  background: var(--ear-amber-bg);
+  color: var(--ear-amber-ink);
+}
+
+.ear-spark-badge.is-melody {
+  border-color: var(--ear-emerald-border);
+  background: var(--ear-emerald-bg);
+  color: var(--ear-emerald-ink);
+}
+
+.ear-spark-counter {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ear-muted);
+}
+
+.ear-spark-card__title {
+  margin: 0;
+  font-size: 1.12rem;
+  line-height: 1.3;
+  font-weight: 680;
+  color: var(--ear-ink);
+}
+
+.ear-spark-card__prompt {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.55;
+  color: var(--ear-body);
+  overflow-wrap: anywhere;
+}
+
+.ear-spark-card__tip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 14px;
+  border-radius: var(--ear-radius-md);
+  border: 1px solid var(--ear-border);
+  background: var(--ear-surface-inset);
+}
+
+.ear-spark-card__tip-label,
+.ear-spark-card__prog-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ear-muted);
+}
+
+.ear-spark-card__tip p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.48;
+  color: var(--ear-body);
+}
+
+.ear-spark-card__progression {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ear-progression-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.ear-chord-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--ear-border-strong);
+  background: var(--ear-surface-inset);
+  color: var(--ear-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+/* ==========================================================================
+   Responsive Breakpoints (Mobile 390x844 & Tablet)
+   ========================================================================== */
+
+@media (max-width: 720px) {
+  .ear-mode-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .ear-lab {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .ear-lab__header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ear-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .ear-stat {
+    min-width: 0;
+    padding: 6px 8px;
+  }
+
+  .ear-mode-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .ear-mode-tab {
+    padding: 8px 10px;
+  }
+
+  .ear-quiz-card,
+  .ear-spark-card {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .ear-choices {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .ear-audio-bar,
+  .ear-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ear-btn {
+    width: 100%;
+  }
+
+  .ear-feedback__progression {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

@@ -3,6 +3,7 @@ import { LIMITS, PPQ, type ChordEvent, type Project, type Track } from "../stora
 import { TempoMap } from "./tempo.ts";
 import { voiceChord } from "../theory/voicing.ts";
 import { guitarShapes } from "../studio/guitar.ts";
+import { isGuitarVoice } from "./guitarVoices.ts";
 import { pickNotes } from "../studio/picking.ts";
 import type { EventProvider, TransportEvent } from "./transport.ts";
 
@@ -51,10 +52,14 @@ export function projectNoteEvents(project: Project): NoteEvent[] {
           const baseTick = c.startTick + ch.tick;
           const remaining = clipEnd - baseTick;
           if (remaining <= 0) continue;
-          const useGuitar = t.instrument === "guitar" || (t.instrument === "pad" && (ch.frets !== undefined || ch.pattern !== undefined));
+          const useGuitar = isGuitarVoice(t.instrument) || (t.instrument === "pad" && (ch.frets !== undefined || ch.pattern !== undefined));
           const picked = useGuitar ? expandGuitarChord(ch, remaining) : null;
           if (picked !== null) {
-            const guitarBase = base.instrument === "guitar" ? base : { ...base, instrument: "guitar" };
+            const guitarBase = {
+              ...base,
+              instrument: isGuitarVoice(t.instrument) ? t.instrument : "guitar",
+              fingerstyle: !!ch.pattern && ch.pattern !== "strum",
+            };
             for (const n of picked) {
               if (out.length >= MAX_PROJECT_NOTES) break;
               const tick = baseTick + n.tick;
@@ -103,7 +108,7 @@ export function projectEventProvider(project: Project): EventProvider {
     if (chase) for (let i = 0; i < first; i++) {
       const ev = events[i];
       const remaining = ev.tick + ev.durationTicks - from;
-      if (remaining <= 0 || (ev.kind === "note" && (ev.drum || ev.instrument === "guitar"))) continue;
+      if (remaining <= 0 || (ev.kind === "note" && (ev.drum || isGuitarVoice(ev.instrument)))) continue;
       const timing = {tick: from, durationTicks: remaining};
       if (ev.kind === "audio") result.push({...ev, ...timing,
         offsetSeconds: ev.offsetSeconds + tempo.secondsBetween(ev.tick, from)});

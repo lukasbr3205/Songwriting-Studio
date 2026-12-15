@@ -1,0 +1,548 @@
+/* ==========================================================================
+   Vocal & Guitar Take Comping Stylesheet (app/take-comping.css)
+   Harmonized with daw.css tokens; zero horizontal overflow at 390x844 mobile.
+   ========================================================================== */
+
+.take-comp-panel,
+.take-comp-panel * {
+  box-sizing: border-box;
+}
+
+.take-comp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 14px;
+  border-radius: var(--daw-radius-lg, 14px);
+  border: 1px solid var(--daw-border-subtle, #2e323d);
+  background: linear-gradient(
+    180deg,
+    var(--daw-surface, #1d2028) 0%,
+    var(--daw-surface-inset, #12141a) 100%
+  );
+  color: var(--ink, var(--text, #f1f2fa));
+  box-shadow:
+    var(--daw-bevel, inset 0 1px 0 rgba(255, 255, 255, 0.07)),
+    var(--daw-shadow-sm, 0 2px 6px rgba(0, 0, 0, 0.28));
+  overflow-x: clip;
+}
+
+.take-comp-panel :is(button):focus-visible {
+  outline: 3px solid var(--daw-focus, #ffda83);
+  outline-offset: 2px;
+  z-index: 2;
+}
+
+/* Header & summary badges */
+.take-comp-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.take-comp-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.take-comp-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  color: var(--ink, var(--text, #f1f2fa));
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.take-comp-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.take-comp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--daw-radius-pill, 999px);
+  border: 1px solid var(--daw-border-subtle, #2e323d);
+  background: var(--daw-surface-raised, #262a34);
+  color: var(--muted, #9aa0b4);
+  font-size: 0.74rem;
+  font-weight: 620;
+  white-space: nowrap;
+}
+
+.take-comp-badge--starred {
+  background: var(--daw-amber-bg, #3e2e12);
+  border-color: var(--daw-amber-border, #c5911f);
+  color: var(--daw-amber-ink, #fff6db);
+}
+
+.take-comp-subtitle {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--muted, #9aa0b4);
+  overflow-wrap: anywhere;
+}
+
+/* Empty state */
+.take-comp-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 14px;
+  border-radius: var(--daw-radius-md, 10px);
+  border: 1px dashed var(--daw-border-strong, #4e5466);
+  background: rgba(255, 255, 255, 0.02);
+  min-width: 0;
+}
+
+.take-comp-empty-lead {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink, var(--text, #f1f2fa));
+  overflow-wrap: anywhere;
+}
+
+.take-comp-empty-hint {
+  margin: 0;
+  font-size: 0.81rem;
+  line-height: 1.45;
+  color: var(--muted, #9aa0b4);
+  overflow-wrap: anywhere;
+}
+
+.take-comp-empty strong {
+  color: var(--daw-violet-ink, #ece4ff);
+}
+
+/* Take lanes list */
+.take-lanes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.take-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 11px 12px;
+  border-radius: var(--daw-radius-md, 10px);
+  border: 1px solid var(--daw-border-subtle, #2e323d);
+  border-left: 3px solid var(--daw-border-strong, #4e5466);
+  background: linear-gradient(
+    180deg,
+    var(--daw-surface-raised, #262a34) 0%,
+    var(--daw-surface, #1d2028) 100%
+  );
+  box-shadow: var(--daw-bevel, inset 0 1px 0 rgba(255, 255, 255, 0.07));
+  transition:
+    border-color var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1)),
+    background-color var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1)),
+    box-shadow var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1)),
+    opacity var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+.take-lane.is-active {
+  border-color: var(--daw-emerald-border, #2da677);
+  border-left-color: var(--daw-emerald, #34d399);
+  background: linear-gradient(180deg, #1b2f2a 0%, #172322 100%);
+  box-shadow:
+    var(--daw-bevel, inset 0 1px 0 rgba(255, 255, 255, 0.07)),
+    0 0 0 1px rgba(52, 211, 153, 0.18);
+}
+
+.take-lane.is-starred:not(.is-active) {
+  border-left-color: var(--daw-amber, #fbbf24);
+}
+
+.take-lane.is-muted:not(.is-active) {
+  opacity: 0.72;
+}
+
+.take-lane-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.take-lane-identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.take-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--daw-border-subtle, #2e323d);
+  background: var(--daw-surface-inset, #12141a);
+  color: var(--daw-violet, #c0a9ff);
+  font:
+    700 0.74rem/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.take-lane.is-active .take-number {
+  background: var(--daw-emerald-bg, #13382c);
+  border-color: var(--daw-emerald-border, #2da677);
+  color: var(--daw-emerald, #34d399);
+}
+
+.take-lane-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.take-lane-label {
+  font-size: 0.87rem;
+  font-weight: 650;
+  color: var(--ink, var(--text, #f1f2fa));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.take-lane-range {
+  font:
+    550 0.74rem/1.25 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted, #9aa0b4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Status pill */
+.take-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: var(--daw-radius-pill, 999px);
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex: none;
+}
+
+.take-status--active {
+  background: var(--daw-emerald-bg, #13382c);
+  border: 1px solid var(--daw-emerald-border, #2da677);
+  color: var(--daw-emerald, #34d399);
+}
+
+.take-status--ready {
+  background: var(--daw-cyan-bg, #123244);
+  border: 1px solid var(--daw-cyan-border, #2b8fb8);
+  color: var(--daw-cyan-ink, #e2f6ff);
+}
+
+.take-status--muted {
+  background: var(--daw-surface-inset, #12141a);
+  border: 1px solid var(--daw-border-subtle, #2e323d);
+  color: var(--muted, #9aa0b4);
+}
+
+/* Proportional take span preview bar */
+.take-lane-timeline {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  border-radius: var(--daw-radius-pill, 999px);
+  background: var(--daw-surface-inset, #12141a);
+  border: 1px solid var(--daw-border-subtle, #2e323d);
+  overflow: hidden;
+}
+
+.take-lane-bar {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  min-width: 8px;
+  border-radius: var(--daw-radius-pill, 999px);
+  background: linear-gradient(
+    90deg,
+    var(--daw-violet-border, #7d6bb8),
+    var(--daw-violet, #c0a9ff)
+  );
+}
+
+.take-lane.is-active .take-lane-bar {
+  background: linear-gradient(
+    90deg,
+    var(--daw-emerald-strong, #22c55e),
+    var(--daw-emerald, #34d399)
+  );
+}
+
+.take-lane.is-muted:not(.is-active) .take-lane-bar {
+  background: var(--daw-border-strong, #4e5466);
+}
+
+/* Action buttons */
+.take-lane-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.take-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: var(--daw-radius-pill, 999px);
+  border: 1px solid var(--daw-border-subtle, #2e323d);
+  background: var(--daw-surface-raised, #262a34);
+  color: var(--ink, var(--text, #f1f2fa));
+  font-size: 0.79rem;
+  font-weight: 580;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+  box-shadow: var(--daw-bevel, inset 0 1px 0 rgba(255, 255, 255, 0.07));
+  transition:
+    transform var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1)),
+    background-color var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1)),
+    border-color var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1)),
+    color var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+.take-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: var(--daw-surface-hover, #303543);
+  border-color: var(--daw-border-strong, #4e5466);
+}
+
+.take-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.take-btn-icon {
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.take-btn--star.is-starred,
+.take-btn--star[aria-pressed="true"] {
+  background: var(--daw-amber-bg, #3e2e12);
+  border-color: var(--daw-amber, #fbbf24);
+  color: var(--daw-amber-ink, #fff6db);
+}
+
+.take-btn--select.is-selected,
+.take-btn--select[aria-pressed="true"] {
+  background: var(--daw-cyan-bg, #123244);
+  border-color: var(--daw-cyan, #38bdf8);
+  color: var(--daw-cyan-ink, #e2f6ff);
+}
+
+.take-btn--promote {
+  background: var(--daw-violet-bg, #312a46);
+  border-color: var(--daw-violet-border, #7d6bb8);
+  color: var(--daw-violet-ink, #ece4ff);
+}
+
+.take-btn--promote:hover:not(:disabled) {
+  border-color: var(--daw-violet, #c0a9ff);
+}
+
+.take-btn--promote[aria-current="true"] {
+  background: var(--daw-emerald-bg, #13382c);
+  border-color: var(--daw-emerald, #34d399);
+  color: var(--daw-emerald, #34d399);
+  font-weight: 650;
+}
+
+.take-btn--remove {
+  margin-left: auto;
+  background: rgba(75, 24, 35, 0.55);
+  border-color: rgba(201, 68, 85, 0.5);
+  color: #ffb0b8;
+}
+
+.take-btn--remove:hover:not(:disabled) {
+  background: var(--daw-crimson-bg, #4b1823);
+  border-color: var(--daw-crimson, #ff5c6c);
+  color: var(--daw-crimson-ink, #fff2f4);
+}
+
+/* ==========================================================================
+   Mobile & Narrow Viewport Safety (<= 700px and 390x844)
+   ========================================================================== */
+
+@media (max-width: 700px) {
+  .take-comp-panel {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .take-btn {
+    min-height: 42px;
+    min-width: 42px;
+    padding: 6px 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .take-comp-panel {
+    padding: 10px;
+  }
+
+  .take-lane {
+    padding: 10px;
+  }
+
+  .take-lane-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .take-btn {
+    width: 100%;
+    min-width: 0;
+    padding: 6px 8px;
+    font-size: 0.78rem;
+  }
+
+  .take-btn--remove {
+    margin-left: 0;
+  }
+}
+
+/* ==========================================================================
+   Accessibility: Reduced Motion & High Contrast / Forced Colors
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .take-lane,
+  .take-btn {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .take-comp-panel,
+  .take-comp-badge,
+  .take-comp-empty,
+  .take-lane,
+  .take-number,
+  .take-status,
+  .take-lane-timeline,
+  .take-btn {
+    border: 1px solid ButtonBorder;
+    box-shadow: none;
+  }
+
+  .take-lane.is-active,
+  .take-btn--star[aria-pressed="true"],
+  .take-btn--select[aria-pressed="true"],
+  .take-btn--promote[aria-current="true"] {
+    border-color: Highlight;
+  }
+
+  .take-lane-bar {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+.take-draft {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.take-actions,
+.take-range,
+.take-actions label,
+.take-range label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.take-range label {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.take-range input[type="number"] {
+  width: 7rem;
+  min-width: 0;
+}
+.take-actions button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.take-lane .take-number {
+  width: auto;
+  min-width: 32px;
+  padding: 0 6px;
+}
+@media (max-width: 600px) {
+  .take-range {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .take-range input[type="number"] {
+    width: 100%;
+  }
+  .take-lane-actions button.take-btn {
+    white-space: normal;
+  }
+}

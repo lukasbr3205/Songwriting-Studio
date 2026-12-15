@@ -1,3 +1,4 @@
+import { applyExtendedStudioChain, hasExtendedCompressor, type ExtendedStudioFx } from "./ampRack.ts";
 // Pure Web Audio API channel-strip plugins, presets, and shared DSP chain builder.
 // Zero DOM dependencies — usable by both Track Channels (mix.ts) and Live Input Monitoring (liveInput.ts).
 
@@ -188,7 +189,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function readParam(fx: Record<string, number | undefined>, key: PluginKey): number {
+function readParam(fx: Record<string, number | string | boolean | undefined>, key: PluginKey): number {
   const raw = fx[key];
   if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
   const [min, max] = PLUGIN_RANGES[key];
@@ -247,7 +248,7 @@ export function buildPluginChain(
   ctx: BaseAudioContext,
   input: AudioNode,
   output: AudioNode,
-  fx: Record<string, number | undefined>,
+  fx: Record<string, number | string | boolean | undefined>,
   makeImpulse: (ctx: BaseAudioContext) => AudioBuffer,
 ): PluginChainHandle {
   const nodes: AudioNode[] = [];
@@ -306,6 +307,17 @@ export function buildPluginChain(
     last = connect(last, filter);
   }
 
+  // A sweepable bell, bypassed by default for existing projects.
+  if (typeof fx.presence === "number" && Number.isFinite(fx.presence) && fx.presence !== 0) {
+    const presence = track(ctx.createBiquadFilter());
+    const hz = typeof fx.presenceHz === "number" && Number.isFinite(fx.presenceHz) ? fx.presenceHz : 3600;
+    presence.type = "peaking";
+    presence.frequency.value = clamp(hz, 1000, Math.min(8000, ctx.sampleRate * 0.45));
+    presence.gain.value = clamp(fx.presence, -12, 12);
+    presence.Q.value = 1.2;
+    last = connect(last, presence);
+  }
+
   // 3. Amp / Tube Drive (asymmetric soft-clipper + 4.5 kHz cabinet LPF + auto makeup attenuation)
   const drive = readParam(fx, "drive");
   if (drive > 0) {
@@ -329,7 +341,8 @@ export function buildPluginChain(
 
   // 4. Studio Compressor
   const compression = readParam(fx, "compression");
-  if (compression > 0) {
+  const proComp = hasExtendedCompressor(fx as ExtendedStudioFx);
+  if (compression > 0 && !proComp) {
     const comp = track(ctx.createDynamicsCompressor());
     comp.threshold.value = -8 - 0.3 * compression;
     comp.ratio.value = 1 + compression / 12;
@@ -375,6 +388,9 @@ export function buildPluginChain(
     last = sum;
   }
 
+  // Route all sends through the same final limiter as the dry channel.
+  const sum = fx.limiter === true ? track(ctx.createGain()) : output;
+
   // 6. Parallel Delay Send
   const delayAmt = readParam(fx, "delay");
   if (delayAmt > 0) {
@@ -389,7 +405,7 @@ export function buildPluginChain(
 
     connect(last, send);
     send.connect(delayNode);
-    delayNode.connect(output);
+    delayNode.connect(sum);
     delayNode.connect(feedback);
     feedback.connect(delayNode);
   }
@@ -405,17 +421,34 @@ export function buildPluginChain(
 
     connect(last, send);
     send.connect(room);
-    room.connect(output);
+    room.connect(sum);
   }
 
-  // Main dry/processed channel path to output
-  connect(last, output);
+  // Optional Wave 7 extended studio chain (amp sims, VCA/Opto/FET comp, LPF, tape, phaser, delay, limiter)
+  const hasExtended = Boolean(
+    (typeof fx.amp === "string" && fx.amp !== "off") ||
+    (proComp && fx.compression !== 0) ||
+    (typeof fx.tape === "number" && fx.tape > 0) ||
+    (typeof fx.phaser === "number" && fx.phaser > 0) ||
+    (typeof fx.delayMix === "number" && fx.delayMix > 0) ||
+    (typeof fx.lpf === "number" && fx.lpf < 20000),
+  );
+  let extChain: { disconnect: () => void } | undefined;
+  if (hasExtended) {
+    extChain = applyExtendedStudioChain(ctx, last, sum, { ...fx, limiter: false } as ExtendedStudioFx);
+  } else {
+    // Main dry/processed channel path to output
+    connect(last, sum);
+  }
+  const ceiling = sum === output ? undefined : applyExtendedStudioChain(ctx, sum, output, { limiter: true });
 
   let disconnected = false;
   return {
     disconnect() {
       if (disconnected) return;
       disconnected = true;
+      extChain?.disconnect();
+      ceiling?.disconnect();
 
       for (const osc of oscillators) {
         try {

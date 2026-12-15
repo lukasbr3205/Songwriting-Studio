@@ -1,3 +1,4 @@
+import { FAMOUS_SONGWRITER_QUOTES } from "./curriculum/songcraftLibrary.ts";
 import type {
   ExtraVideo,
   LessonEnrichment,
@@ -76,7 +77,23 @@ function renderExternalLink(
   );
 }
 
-export function renderSongwriterQuote(enrichment: LessonEnrichment): string {
+// Only the curated library has citations. Never publish a legacy attribution
+// as a sourced quote when a new lesson is still awaiting a source.
+export function quoteForLesson(id: string) {
+  return FAMOUS_SONGWRITER_QUOTES.find(entry => entry.lessons.includes(id));
+}
+export function renderSongwriterQuote(enrichment: LessonEnrichment, id?: string): string {
+  if (id) {
+    const quote = quoteForLesson(id);
+    if (!quote) return "";
+    return (
+      `<figure class="panel lesson-quote" aria-label="Songwriter quote">` +
+      `<blockquote class="lesson-quote__text"><p>${escapeHtml(quote.text)}</p></blockquote>` +
+      `<figcaption class="lesson-quote__meta"><cite class="lesson-quote__author">${escapeHtml(quote.author)}</cite>` +
+      renderExternalLink(quote.source, quote.publication, "quote-source") +
+      `<span class="lesson-quote__context">${escapeHtml(quote.context)}</span></figcaption></figure>`
+    );
+  }
   const text = enrichment.quote?.text?.trim();
   const author = enrichment.quote?.author?.trim();
   const context = enrichment.quote?.context?.trim();
@@ -281,6 +298,7 @@ function appendSafeLink(
 export function appendReaderEnrichment(
   bookEl: HTMLElement,
   enrichment: LessonEnrichment,
+  lessonId: string,
 ): void {
   const sheet = createEl(bookEl, "article", undefined, "enrichment-sheet");
 
@@ -290,22 +308,14 @@ export function appendReaderEnrichment(
 
   createEl(sheet, "h2", "Craft Deep Dive & Further Study");
 
-  if (enrichment.quote?.text?.trim()) {
+  const quote = quoteForLesson(lessonId);
+  if (quote) {
     const quoteBox = createEl(sheet, "figure", undefined, "reader-quote");
-    const blockquote = createEl(quoteBox, "blockquote");
-    createEl(blockquote, "p", enrichment.quote.text.trim());
-
-    const author = enrichment.quote.author?.trim();
-    const context = enrichment.quote.context?.trim();
-    if (author || context) {
-      const caption = createEl(quoteBox, "figcaption");
-      if (author) {
-        createEl(caption, "cite", `Attributed to ${author} · Source unverified`);
-      }
-      if (context) {
-        createEl(caption, "span", context, "reader-quote__context");
-      }
-    }
+    createEl(createEl(quoteBox, "blockquote"), "p", quote.text);
+    const caption = createEl(quoteBox, "figcaption");
+    createEl(caption, "cite", quote.author);
+    appendSafeLink(caption, quote.source, quote.publication);
+    createEl(caption, "span", quote.context, "reader-quote__context");
   }
 
   const craftSections: Array<{ label: string; text: string; key: string }> = [

@@ -1,0 +1,1070 @@
+import {
+  AMP_MODELS as amps,
+  COMP_MODELS as compressors,
+  hasExtendedCompressor,
+  STUDIO_FX_PRESETS,
+} from "../audio/ampRack.ts";
+import type { Effects } from "../storage/project.ts";
+// Pure, XSS-safe UI renderer for the Pro Amp & Studio FX Strip.
+// Zero DOM dependencies — designed to sit cleanly inside the track inspector or Mixer/FX drawer.
+
+export type AmpModelId =
+  | "off"
+  | "clean-twin"
+  | "tweed-crunch"
+  | "brit-stack"
+  | "acoustic-preamp"
+  | "bass-svt";
+
+export type CompModelId = "vca" | "opto" | "fet";
+
+export type ProFxSliderKey =
+  | "presence"
+  | "presenceHz"
+  | "compAttack"
+  | "compRelease"
+  | "compMakeup"
+  | "delayFeedback"
+  | "ampGain"
+  | "compression"
+  | "compThreshold"
+  | "compRatio"
+  | "hpf"
+  | "low"
+  | "mid"
+  | "high"
+  | "lpf"
+  | "tape"
+  | "chorus"
+  | "phaser"
+  | "delayMix"
+  | "delayTime"
+  | "reverb";
+
+export type ProFxKey = ProFxSliderKey | "amp" | "compModel" | "limiter";
+
+export interface SelectOption<T extends string = string> {
+  readonly value: T;
+  readonly label: string;
+  readonly hint?: string;
+}
+
+export interface SliderParamMeta {
+  readonly key: ProFxSliderKey;
+  readonly label: string;
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly defaultValue: number;
+  readonly unit: "pct" | "db" | "signed-db" | "ratio" | "hz" | "khz" | "ms";
+}
+
+export interface ProFxPreset {
+  readonly id: string;
+  readonly label: string;
+  readonly category:
+    "Guitar & Bass" | "Vocals & Keys" | "Drums & Space" | "Studio collection";
+  readonly values: Readonly<Effects>;
+}
+
+export const AMP_MODELS: readonly SelectOption<AmpModelId>[] = [
+  { value: "off", label: "Off", hint: "Direct / Bypass" },
+  {
+    value: "clean-twin",
+    label: "Clean Twin",
+    hint: "Glassy 2x12 American clean",
+  },
+  {
+    value: "tweed-crunch",
+    label: "Tweed Crunch",
+    hint: "Warm edge-of-breakup combo",
+  },
+  { value: "brit-stack", label: "Brit Stack", hint: "Mid-forward 4x12 crunch" },
+  {
+    value: "acoustic-preamp",
+    label: "Acoustic Preamp",
+    hint: "Airy piezo/mic body",
+  },
+  { value: "bass-svt", label: "Bass SVT", hint: "Punchy tube bass head" },
+] as const;
+
+export const COMP_MODELS: readonly SelectOption<CompModelId>[] = [
+  { value: "vca", label: "VCA", hint: "Tight, transparent bus glue" },
+  { value: "opto", label: "Opto", hint: "Smooth, musical leveling" },
+  { value: "fet", label: "FET", hint: "Fast, punchy transient grab" },
+] as const;
+
+export const PRO_FX_SLIDERS: Readonly<Record<ProFxSliderKey, SliderParamMeta>> =
+  {
+    presence: {
+      key: "presence",
+      label: "Presence",
+      min: -12,
+      max: 12,
+      step: 0.5,
+      defaultValue: 0,
+      unit: "signed-db",
+    },
+    presenceHz: {
+      key: "presenceHz",
+      label: "Presence frequency",
+      min: 1000,
+      max: 8000,
+      step: 50,
+      defaultValue: 3600,
+      unit: "khz",
+    },
+    compAttack: {
+      key: "compAttack",
+      label: "Attack",
+      min: 0.001,
+      max: 0.1,
+      step: 0.001,
+      defaultValue: 0.015,
+      unit: "ms",
+    },
+    compRelease: {
+      key: "compRelease",
+      label: "Release",
+      min: 0.05,
+      max: 0.8,
+      step: 0.001,
+      defaultValue: 0.16,
+      unit: "ms",
+    },
+    compMakeup: {
+      key: "compMakeup",
+      label: "Makeup gain",
+      min: 0,
+      max: 12,
+      step: 0.5,
+      defaultValue: 1.5,
+      unit: "signed-db",
+    },
+    delayFeedback: {
+      key: "delayFeedback",
+      label: "Feedback",
+      min: 0,
+      max: 0.75,
+      step: 0.01,
+      defaultValue: 0.3,
+      unit: "pct",
+    },
+    ampGain: {
+      key: "ampGain",
+      label: "Drive",
+      min: 0,
+      max: 100,
+      step: 1,
+      defaultValue: 0,
+      unit: "pct",
+    },
+    compression: {
+      key: "compression",
+      label: "Amount",
+      min: 0,
+      max: 100,
+      step: 1,
+      defaultValue: 0,
+      unit: "pct",
+    },
+    compThreshold: {
+      key: "compThreshold",
+      label: "Threshold",
+      min: -48,
+      max: 0,
+      step: 1,
+      defaultValue: -18,
+      unit: "db",
+    },
+    compRatio: {
+      key: "compRatio",
+      label: "Ratio",
+      min: 1,
+      max: 20,
+      step: 0.1,
+      defaultValue: 3.5,
+      unit: "ratio",
+    },
+    hpf: {
+      key: "hpf",
+      label: "High-Pass (Low Cut)",
+      min: 0,
+      max: 400,
+      step: 5,
+      defaultValue: 0,
+      unit: "hz",
+    },
+    low: {
+      key: "low",
+      label: "Low",
+      min: -12,
+      max: 12,
+      step: 0.5,
+      defaultValue: 0,
+      unit: "signed-db",
+    },
+    mid: {
+      key: "mid",
+      label: "Mid",
+      min: -12,
+      max: 12,
+      step: 0.5,
+      defaultValue: 0,
+      unit: "signed-db",
+    },
+    high: {
+      key: "high",
+      label: "High",
+      min: -12,
+      max: 12,
+      step: 0.5,
+      defaultValue: 0,
+      unit: "signed-db",
+    },
+    lpf: {
+      key: "lpf",
+      label: "Low-Pass (Hi Cut)",
+      min: 1200,
+      max: 20000,
+      step: 100,
+      defaultValue: 20000,
+      unit: "khz",
+    },
+    tape: {
+      key: "tape",
+      label: "Tape Saturation",
+      min: 0,
+      max: 100,
+      step: 1,
+      defaultValue: 0,
+      unit: "pct",
+    },
+    chorus: {
+      key: "chorus",
+      label: "Chorus",
+      min: 0,
+      max: 100,
+      step: 1,
+      defaultValue: 0,
+      unit: "pct",
+    },
+    phaser: {
+      key: "phaser",
+      label: "Phaser",
+      min: 0,
+      max: 100,
+      step: 1,
+      defaultValue: 0,
+      unit: "pct",
+    },
+    delayMix: {
+      key: "delayMix",
+      label: "Delay Mix",
+      min: 0,
+      max: 100,
+      step: 1,
+      defaultValue: 0,
+      unit: "pct",
+    },
+    delayTime: {
+      key: "delayTime",
+      label: "Delay Time",
+      min: 0.05,
+      max: 0.8,
+      step: 0.001,
+      defaultValue: 0.32,
+      unit: "ms",
+    },
+    reverb: {
+      key: "reverb",
+      label: "Reverb",
+      min: 0,
+      max: 100,
+      step: 1,
+      defaultValue: 0,
+      unit: "pct",
+    },
+  } as const;
+
+export const PRO_FX_PRESETS: readonly ProFxPreset[] = [
+  {
+    id: "clean-twin-studio",
+    label: "Clean Twin Studio",
+    category: "Guitar & Bass",
+    values: {
+      amp: "clean-twin",
+      ampGain: 18,
+      compModel: "opto",
+      compression: 25,
+      compThreshold: -20,
+      compRatio: 3,
+      hpf: 80,
+      low: 1,
+      mid: -1,
+      high: 2,
+      lpf: 16000,
+      tape: 10,
+      chorus: 15,
+      phaser: 0,
+      delayMix: 12,
+      delayTime: 0.32,
+      reverb: 24,
+      limiter: false,
+    },
+  },
+  {
+    id: "tweed-blues-crunch",
+    label: "Tweed Blues Crunch",
+    category: "Guitar & Bass",
+    values: {
+      amp: "tweed-crunch",
+      ampGain: 48,
+      compModel: "fet",
+      compression: 30,
+      compThreshold: -18,
+      compRatio: 4,
+      hpf: 90,
+      low: 2,
+      mid: 2.5,
+      high: 0.5,
+      lpf: 12000,
+      tape: 22,
+      chorus: 0,
+      phaser: 0,
+      delayMix: 16,
+      delayTime: 0.28,
+      reverb: 20,
+      limiter: true,
+    },
+  },
+  {
+    id: "brit-rock-stack",
+    label: "Brit Rock Stack",
+    category: "Guitar & Bass",
+    values: {
+      amp: "brit-stack",
+      ampGain: 72,
+      compModel: "fet",
+      compression: 35,
+      compThreshold: -16,
+      compRatio: 4,
+      hpf: 100,
+      low: 1.5,
+      mid: 3,
+      high: 1.5,
+      lpf: 9500,
+      tape: 18,
+      chorus: 0,
+      phaser: 0,
+      delayMix: 14,
+      delayTime: 0.36,
+      reverb: 18,
+      limiter: true,
+    },
+  },
+  {
+    id: "acoustic-fingerpick",
+    label: "Acoustic Fingerpick",
+    category: "Guitar & Bass",
+    values: {
+      amp: "acoustic-preamp",
+      ampGain: 12,
+      compModel: "opto",
+      compression: 32,
+      compThreshold: -22,
+      compRatio: 2.5,
+      hpf: 95,
+      low: -1,
+      mid: 0.5,
+      high: 3,
+      lpf: 18000,
+      tape: 8,
+      chorus: 10,
+      phaser: 0,
+      delayMix: 8,
+      delayTime: 0.3,
+      reverb: 28,
+      limiter: false,
+    },
+  },
+  {
+    id: "punchy-bass-svt",
+    label: "Punchy Bass SVT",
+    category: "Guitar & Bass",
+    values: {
+      amp: "bass-svt",
+      ampGain: 34,
+      compModel: "vca",
+      compression: 55,
+      compThreshold: -22,
+      compRatio: 5,
+      hpf: 35,
+      low: 3.5,
+      mid: 1,
+      high: -1.5,
+      lpf: 6500,
+      tape: 25,
+      chorus: 0,
+      phaser: 0,
+      delayMix: 0,
+      delayTime: 0.32,
+      reverb: 0,
+      limiter: true,
+    },
+  },
+  {
+    id: "vocal-studio-strip",
+    label: "Vocal Studio Strip",
+    category: "Vocals & Keys",
+    values: {
+      amp: "off",
+      ampGain: 0,
+      compModel: "opto",
+      compression: 48,
+      compThreshold: -24,
+      compRatio: 3.5,
+      hpf: 110,
+      low: -2,
+      mid: 2,
+      high: 3,
+      lpf: 18000,
+      tape: 14,
+      chorus: 0,
+      phaser: 0,
+      delayMix: 14,
+      delayTime: 0.34,
+      reverb: 26,
+      limiter: true,
+    },
+  },
+  {
+    id: "warm-keys-phaser",
+    label: "Warm Keys & Phaser",
+    category: "Vocals & Keys",
+    values: {
+      amp: "clean-twin",
+      ampGain: 22,
+      compModel: "vca",
+      compression: 25,
+      compThreshold: -18,
+      compRatio: 3,
+      hpf: 60,
+      low: 1.5,
+      mid: 1,
+      high: -1,
+      lpf: 14000,
+      tape: 28,
+      chorus: 20,
+      phaser: 42,
+      delayMix: 18,
+      delayTime: 0.38,
+      reverb: 28,
+      limiter: false,
+    },
+  },
+  {
+    id: "punchy-drum-bus",
+    label: "Punchy Drum Bus",
+    category: "Drums & Space",
+    values: {
+      amp: "off",
+      ampGain: 0,
+      compModel: "vca",
+      compression: 60,
+      compThreshold: -20,
+      compRatio: 6,
+      hpf: 40,
+      low: 3,
+      mid: -1.5,
+      high: 2.5,
+      lpf: 18000,
+      tape: 24,
+      chorus: 0,
+      phaser: 0,
+      delayMix: 0,
+      delayTime: 0.32,
+      reverb: 12,
+      limiter: true,
+    },
+  },
+  {
+    id: "ambient-shimmer",
+    label: "Ambient Shimmer",
+    category: "Drums & Space",
+    values: {
+      amp: "clean-twin",
+      ampGain: 10,
+      compModel: "opto",
+      compression: 20,
+      compThreshold: -20,
+      compRatio: 2.5,
+      hpf: 120,
+      low: -2,
+      mid: 0,
+      high: 2.5,
+      lpf: 15000,
+      tape: 15,
+      chorus: 45,
+      phaser: 18,
+      delayMix: 48,
+      delayTime: 0.46,
+      reverb: 72,
+      limiter: false,
+    },
+  },
+  {
+    id: "lofi-tape-cassette",
+    label: "Lo-Fi Tape Cassette",
+    category: "Drums & Space",
+    values: {
+      amp: "tweed-crunch",
+      ampGain: 28,
+      compModel: "opto",
+      compression: 42,
+      compThreshold: -22,
+      compRatio: 4,
+      hpf: 160,
+      low: 2,
+      mid: 3,
+      high: -6,
+      lpf: 6800,
+      tape: 65,
+      chorus: 32,
+      phaser: 12,
+      delayMix: 22,
+      delayTime: 0.3,
+      reverb: 30,
+      limiter: true,
+    },
+  },
+  ...STUDIO_FX_PRESETS.filter((p) => p.id !== "clean-bypass").map(
+    ({ id, name, fx }) => {
+      const values: Effects = { ...fx };
+      if (fx.compModel) values.compression = 100;
+      return {
+        id: "studio-" + id,
+        label: name,
+        category: "Studio collection" as const,
+        values,
+      };
+    },
+  ),
+] as const;
+
+const PRESET_CATEGORIES: readonly ProFxPreset["category"][] = [
+  "Guitar & Bass",
+  "Vocals & Keys",
+  "Drums & Space",
+  "Studio collection",
+] as const;
+
+/** Escape untrusted text for safe insertion into HTML text nodes and attributes. */
+export function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function sanitizeDomId(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return cleaned || "track";
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function readSliderValue(
+  fx: Record<string, unknown>,
+  key: ProFxSliderKey,
+): number {
+  const meta = PRO_FX_SLIDERS[key];
+  const raw = fx[key];
+  if (typeof raw === "number" && Number.isFinite(raw))
+    return clamp(raw, meta.min, meta.max);
+  const model = compressors.find((c) => c.id === readCompModel(fx))!;
+  switch (key) {
+    case "ampGain":
+      return Math.round(
+        100 * (amps.find((a) => a.id === fx.amp)?.defaultGain ?? 0),
+      );
+    case "compression":
+      return hasExtendedCompressor(fx) ? 100 : 0;
+    case "compThreshold":
+      return model.defaultThreshold;
+    case "compRatio":
+      return model.defaultRatio;
+    case "compAttack":
+      return model.defaultAttack;
+    case "compRelease":
+      return model.defaultRelease;
+    case "compMakeup":
+      return model.defaultMakeup;
+    default:
+      return meta.defaultValue;
+  }
+}
+
+function readAmpModel(fx: Record<string, unknown>): AmpModelId {
+  const raw = fx.amp;
+  if (typeof raw === "string") {
+    const match = AMP_MODELS.find((m) => m.value === raw);
+    if (match) return match.value;
+  }
+  return "off";
+}
+
+function readCompModel(fx: Record<string, unknown>): CompModelId {
+  const raw = fx.compModel;
+  if (typeof raw === "string") {
+    const match = COMP_MODELS.find((m) => m.value === raw);
+    if (match) return match.value;
+  }
+  return "vca";
+}
+
+function readLimiter(fx: Record<string, unknown>): boolean {
+  const raw = fx.limiter;
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "number") return raw > 0;
+  if (typeof raw === "string")
+    return raw === "true" || raw === "1" || raw === "on";
+  return false;
+}
+
+/** Format a numeric slider value into a crisp mono readout string. */
+export function formatFxReadout(key: ProFxSliderKey, value: number): string {
+  const meta = PRO_FX_SLIDERS[key];
+  switch (meta.unit) {
+    case "pct":
+      return `${Math.round(key === "delayFeedback" ? value * 100 : value)}%`;
+    case "db":
+      return `${Math.round(value)} dB`;
+    case "signed-db": {
+      const rounded = Math.round(value * 10) / 10;
+      const formatted = Number.isInteger(rounded)
+        ? `${rounded}`
+        : rounded.toFixed(1);
+      return rounded > 0 ? `+${formatted} dB` : `${formatted} dB`;
+    }
+    case "ratio": {
+      const rounded = Math.round(value * 10) / 10;
+      const formatted = Number.isInteger(rounded)
+        ? `${rounded}`
+        : rounded.toFixed(1);
+      return `${formatted}:1`;
+    }
+    case "hz":
+      return value <= 0 ? "Off" : `${Math.round(value)} Hz`;
+    case "khz": {
+      if (value >= 1000) {
+        const khz = value / 1000;
+        return `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`;
+      }
+      return `${Math.round(value)} Hz`;
+    }
+    case "ms":
+      return `${Math.round(value * 1000)} ms`;
+  }
+}
+
+/** Count how many Pro FX modules are currently engaged (non-default). */
+export function countActiveProFx(fx: Record<string, unknown>): number {
+  let count = 0;
+
+  // 1. Amp & Cab
+  if (readAmpModel(fx) !== "off") count++;
+
+  // 2. Compressor
+  if (readSliderValue(fx, "compression") > 0) count++;
+
+  // 3. 4-Band EQ & Filters
+  if (
+    readSliderValue(fx, "hpf") > 0 ||
+    readSliderValue(fx, "low") !== 0 ||
+    readSliderValue(fx, "mid") !== 0 ||
+    readSliderValue(fx, "presence") !== 0 ||
+    readSliderValue(fx, "high") !== 0 ||
+    readSliderValue(fx, "lpf") < PRO_FX_SLIDERS.lpf.defaultValue
+  ) {
+    count++;
+  }
+
+  // 4. Modulation, Space & Color
+  if (
+    readSliderValue(fx, "tape") > 0 ||
+    readSliderValue(fx, "chorus") > 0 ||
+    readSliderValue(fx, "phaser") > 0 ||
+    readSliderValue(fx, "delayMix") > 0 ||
+    readSliderValue(fx, "reverb") > 0 ||
+    readLimiter(fx)
+  ) {
+    count++;
+  }
+
+  return count;
+}
+
+/** Detect if the current FX state matches one of the categorized presets, or "flat". */
+export function detectProFxPreset(fx: Record<string, unknown>): string {
+  for (const preset of PRO_FX_PRESETS) {
+    let matches = !Object.keys(fx).some(
+      (k) => !Object.hasOwn(preset.values, k) && fx[k] !== 0 && fx[k] !== false,
+    );
+    for (const [k, expected] of Object.entries(preset.values)) {
+      const key = k as ProFxKey;
+      if (key === "amp") {
+        if (readAmpModel(fx) !== expected) {
+          matches = false;
+          break;
+        }
+      } else if (key === "compModel") {
+        if (readCompModel(fx) !== expected) {
+          matches = false;
+          break;
+        }
+      } else if (key === "limiter") {
+        if (readLimiter(fx) !== expected) {
+          matches = false;
+          break;
+        }
+      } else {
+        if (readSliderValue(fx, key) !== expected) {
+          matches = false;
+          break;
+        }
+      }
+    }
+    if (matches) return preset.id;
+  }
+  return "flat";
+}
+
+function renderHelpLink(href: string, label: string): string {
+  const safeHref = escapeHtml(href);
+  const safeLabel = escapeHtml(label);
+  return (
+    `<a class="amp-help-link" href="${safeHref}" target="_blank" rel="noopener noreferrer" ` +
+    `aria-label="${safeLabel}" title="${safeLabel}">?</a>`
+  );
+}
+
+function renderSliderControl(
+  trackId: string,
+  trackName: string,
+  domPrefix: string,
+  fx: Record<string, unknown>,
+  key: ProFxSliderKey,
+): string {
+  const meta = PRO_FX_SLIDERS[key];
+  const value = readSliderValue(fx, key);
+  const readout = formatFxReadout(key, value);
+  const isEngaged =
+    key === "compThreshold" || key === "compRatio" || key === "delayTime"
+      ? false
+      : value !== meta.defaultValue;
+
+  const safeTrackId = escapeHtml(trackId);
+  const safeTrackName = escapeHtml(trackName);
+  const safeLabel = escapeHtml(meta.label);
+  const safeReadout = escapeHtml(readout);
+  const inputId = `${domPrefix}-${key}`;
+
+  return (
+    `<div class="amp-control${isEngaged ? " is-engaged" : ""}">` +
+    `<div class="amp-control-head">` +
+    `<label class="amp-control-label" for="${inputId}">${safeLabel}</label>` +
+    `<output class="amp-readout" for="${inputId}" data-fx-output="${key}" data-track="${safeTrackId}">${safeReadout}</output>` +
+    `</div>` +
+    `<input id="${inputId}" class="amp-slider" type="range" ${key === "ampGain" && readAmpModel(fx) === "off" ? "disabled" : ""} ` +
+    `min="${meta.min}" max="${meta.max}" step="${meta.step}" value="${value}" ` +
+    `data-fx-key="${key}" data-track="${safeTrackId}" ` +
+    `aria-label="${safeTrackName} ${safeLabel}">` +
+    `</div>`
+  );
+}
+
+function renderSelectControl<T extends string>(
+  trackId: string,
+  trackName: string,
+  domPrefix: string,
+  key: "amp" | "compModel",
+  label: string,
+  currentValue: T,
+  options: readonly SelectOption<T>[],
+): string {
+  const safeTrackId = escapeHtml(trackId);
+  const safeTrackName = escapeHtml(trackName);
+  const safeLabel = escapeHtml(label);
+  const selectId = `${domPrefix}-${key}`;
+  const currentOption =
+    options.find((opt) => opt.value === currentValue) ?? options[0];
+  const isEngaged = key === "amp" ? currentValue !== "off" : true;
+
+  const optionsHtml = options
+    .map((opt) => {
+      const selected = opt.value === currentValue ? " selected" : "";
+      const text = opt.label;
+      return `<option title="${escapeHtml(opt.hint ?? opt.label)}" value="${escapeHtml(opt.value)}"${selected}>${escapeHtml(text)}</option>`;
+    })
+    .join("");
+
+  return (
+    `<div class="amp-control amp-control--select${isEngaged ? " is-engaged" : ""}">` +
+    `<div class="amp-control-head">` +
+    `<label class="amp-control-label" for="${selectId}">${safeLabel}</label>` +
+    `<output class="amp-readout amp-readout--tag" for="${selectId}" data-fx-output="${key}" data-track="${safeTrackId}">${escapeHtml(currentOption.label)}</output>` +
+    `</div>` +
+    `<select id="${selectId}" class="amp-select" data-fx-key="${key}" data-track="${safeTrackId}" ` +
+    `aria-label="${safeTrackName} ${safeLabel}">` +
+    optionsHtml +
+    `</select>` +
+    `</div>`
+  );
+}
+
+function renderToggleControl(
+  trackId: string,
+  trackName: string,
+  domPrefix: string,
+  key: "limiter",
+  label: string,
+  checked: boolean,
+): string {
+  const safeTrackId = escapeHtml(trackId);
+  const safeTrackName = escapeHtml(trackName);
+  const safeLabel = escapeHtml(label);
+  const inputId = `${domPrefix}-${key}`;
+  const statusText = checked ? "On" : "Off";
+
+  return (
+    `<div class="amp-control amp-control--toggle${checked ? " is-engaged" : ""}">` +
+    `<label class="amp-toggle-label" for="${inputId}">` +
+    `<input id="${inputId}" class="amp-toggle-input" type="checkbox" ` +
+    `data-fx-key="${key}" data-track="${safeTrackId}" ` +
+    `aria-label="${safeTrackName} ${safeLabel}"${checked ? " checked" : ""}>` +
+    `<span class="amp-toggle-switch" aria-hidden="true"></span>` +
+    `<span class="amp-control-label">${safeLabel}</span>` +
+    `</label>` +
+    `<output class="amp-readout" for="${inputId}" data-fx-output="${key}" data-track="${safeTrackId}">${statusText}</output>` +
+    `</div>`
+  );
+}
+
+/**
+ * Render the upgraded Pro Amp & Studio FX Strip for a single track.
+ * Pure, deterministic, and XSS-safe — every dynamic value is HTML-escaped.
+ */
+export function renderProFxRack(
+  trackId: string,
+  trackName: string,
+  fx: Record<string, unknown>,
+  canAudition = false,
+): string {
+  const safeFx: Record<string, unknown> =
+    fx && typeof fx === "object" ? fx : {};
+  const safeTrackId = escapeHtml(trackId);
+  const safeTrackName = escapeHtml(trackName);
+  const domPrefix = `profx-${sanitizeDomId(trackId)}`;
+
+  const activeModules = countActiveProFx(safeFx);
+  const currentPreset = detectProFxPreset(safeFx);
+
+  const ampModel = readAmpModel(safeFx);
+  const ampActive = ampModel !== "off";
+
+  const compModel = readCompModel(safeFx);
+  const compAmt = readSliderValue(safeFx, "compression");
+  const compActive = compAmt > 0;
+
+  const eqActive =
+    readSliderValue(safeFx, "hpf") > 0 ||
+    readSliderValue(safeFx, "low") !== 0 ||
+    readSliderValue(safeFx, "mid") !== 0 ||
+    readSliderValue(safeFx, "presence") !== 0 ||
+    readSliderValue(safeFx, "high") !== 0 ||
+    readSliderValue(safeFx, "lpf") < PRO_FX_SLIDERS.lpf.defaultValue;
+
+  const limiterOn = readLimiter(safeFx);
+  const modSpaceActive =
+    readSliderValue(safeFx, "tape") > 0 ||
+    readSliderValue(safeFx, "chorus") > 0 ||
+    readSliderValue(safeFx, "phaser") > 0 ||
+    readSliderValue(safeFx, "delayMix") > 0 ||
+    readSliderValue(safeFx, "reverb") > 0 ||
+    limiterOn;
+
+  const presetGroupsHtml = PRESET_CATEGORIES.map((category) => {
+    const options = PRO_FX_PRESETS.filter((p) => p.category === category)
+      .map(
+        (p) =>
+          `<option value="${escapeHtml(p.id)}"${p.id === currentPreset ? " selected" : ""}>${escapeHtml(p.label)}</option>`,
+      )
+      .join("");
+    return `<optgroup label="${escapeHtml(category)}">${options}</optgroup>`;
+  }).join("");
+
+  const presetSelectId = `${domPrefix}-preset`;
+  const badgeText =
+    activeModules > 0 ? `${activeModules} active` : "Bypass / Flat";
+
+  return (
+    `<section class="pro-fx-rack" data-track="${safeTrackId}" aria-label="${safeTrackName} Pro Amp and Studio FX Strip">` +
+    // Header & Preset Bar
+    `<header class="pro-fx-header">` +
+    `<div class="pro-fx-title-row">` +
+    `<span class="pro-fx-title">Pro Amp &amp; FX Strip</span>` +
+    `<span class="pro-fx-track-name">${safeTrackName}</span>` +
+    `<span class="pro-fx-status${activeModules > 0 ? " is-active" : ""}">${escapeHtml(badgeText)}</span>` +
+    `</div>` +
+    `<div class="pro-fx-preset-bar">` +
+    `<label class="pro-fx-preset-label" for="${presetSelectId}">Studio Preset</label>` +
+    `<select id="${presetSelectId}" class="pro-fx-preset-select" data-fx-preset-select data-track="${safeTrackId}" ` +
+    `aria-label="${safeTrackName} Studio FX Preset">` +
+    `<option value="custom" disabled${currentPreset === "flat" && activeModules ? " selected" : ""}>Custom</option>` +
+    `<option value="flat"${!activeModules ? " selected" : ""}>Flat · Reset effects</option>` +
+    presetGroupsHtml +
+    `</select>` +
+    (canAudition
+      ? '<button type="button" data-act="instrument-preview" title="Preview this sound through the current effects">Hear FX</button>'
+      : "") +
+    `</div>` +
+    `</header>` +
+    // Rack Modules Grid
+    `<div class="pro-fx-grid">` +
+    // 1. Amp & Cabinet Simulator
+    `<fieldset class="pro-fx-module pro-fx-module--amp${ampActive ? " is-active" : ""}" data-pro-fx-section="amp">` +
+    `<legend class="sr-only">Amp and Cabinet Simulator</legend>` +
+    `<div class="pro-fx-module-head">` +
+    `<span class="pro-fx-led" aria-hidden="true"></span>` +
+    `<span class="pro-fx-module-title">Amp &amp; Cab Sim</span>` +
+    renderHelpLink("./guide.html#amps", "Amp and Cabinet Simulator guide") +
+    `</div>` +
+    `<div class="pro-fx-controls">` +
+    renderSelectControl(
+      trackId,
+      trackName,
+      domPrefix,
+      "amp",
+      "Amp Model",
+      ampModel,
+      AMP_MODELS,
+    ) +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "ampGain") +
+    `<p class="rack-tip">${escapeHtml(amps.find((a) => a.id === ampModel)!.description)}</p>` +
+    `<p class="rack-tip">Set compressor Amount above zero to use the selected model. Compare at the same volume with makeup gain.</p>` +
+    `<a href="./guide.html#signal-chain" target="_blank" rel="noopener">Explore the signal chain ↗</a>` +
+    `</div>` +
+    `</fieldset>` +
+    // 2. Studio Compressor
+    `<fieldset class="pro-fx-module pro-fx-module--comp${compActive ? " is-active" : ""}" data-pro-fx-section="compressor">` +
+    `<legend class="sr-only">Compressor</legend>` +
+    `<div class="pro-fx-module-head">` +
+    `<span class="pro-fx-led" aria-hidden="true"></span>` +
+    `<span class="pro-fx-module-title">Compressor</span>` +
+    renderHelpLink("./guide.html#compressor", "Compressor guide") +
+    `</div>` +
+    `<div class="pro-fx-controls">` +
+    renderSelectControl(
+      trackId,
+      trackName,
+      domPrefix,
+      "compModel",
+      "Topology",
+      compModel,
+      COMP_MODELS,
+    ) +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "compression") +
+    `<div class="pro-fx-control-pair">` +
+    renderSliderControl(
+      trackId,
+      trackName,
+      domPrefix,
+      safeFx,
+      "compThreshold",
+    ) +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "compRatio") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "compAttack") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "compRelease") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "compMakeup") +
+    `</div>` +
+    `</div>` +
+    `</fieldset>` +
+    // 3. 4-Band EQ & Filters
+    `<fieldset class="pro-fx-module pro-fx-module--eq${eqActive ? " is-active" : ""}" data-pro-fx-section="eq">` +
+    `<legend class="sr-only">4-Band EQ and Filters</legend>` +
+    `<div class="pro-fx-module-head">` +
+    `<span class="pro-fx-led" aria-hidden="true"></span>` +
+    `<span class="pro-fx-module-title">4-Band EQ &amp; Filters</span>` +
+    renderHelpLink("./guide.html#eq", "EQ and Filters guide") +
+    `</div>` +
+    `<div class="pro-fx-controls">` +
+    `<div class="pro-fx-control-pair">` +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "hpf") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "lpf") +
+    `</div>` +
+    `<div class="pro-fx-eq-bands">` +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "low") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "mid") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "presence") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "presenceHz") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "high") +
+    `</div>` +
+    `</div>` +
+    `</fieldset>` +
+    // 4. Modulation, Space & Color
+    `<fieldset class="pro-fx-module pro-fx-module--space${modSpaceActive ? " is-active" : ""}" data-pro-fx-section="space">` +
+    `<legend class="sr-only">Modulation, Space and Color</legend>` +
+    `<div class="pro-fx-module-head">` +
+    `<span class="pro-fx-led" aria-hidden="true"></span>` +
+    `<span class="pro-fx-module-title">Mod, Space &amp; Color</span>` +
+    `<span class="pro-fx-help-group">` +
+    renderHelpLink("./guide.html#saturation", "Tape saturation guide") +
+    renderHelpLink("./guide.html#delay", "Delay guide") +
+    renderHelpLink("./guide.html#reverb", "Reverb guide") +
+    `</span>` +
+    `</div>` +
+    `<div class="pro-fx-controls">` +
+    `<div class="pro-fx-subgroup">` +
+    `<div class="pro-fx-subhead"><span>Color &amp; Mod</span></div>` +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "tape") +
+    `<div class="pro-fx-control-pair">` +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "chorus") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "phaser") +
+    `</div>` +
+    `</div>` +
+    `<div class="pro-fx-subgroup">` +
+    `<div class="pro-fx-subhead"><span>Delay &amp; Space</span></div>` +
+    `<div class="pro-fx-control-pair">` +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "delayMix") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "delayTime") +
+    `</div>` +
+    renderSliderControl(
+      trackId,
+      trackName,
+      domPrefix,
+      safeFx,
+      "delayFeedback",
+    ) +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "reverb") +
+    `</div>` +
+    `<div class="pro-fx-footer">` +
+    renderToggleControl(
+      trackId,
+      trackName,
+      domPrefix,
+      "limiter",
+      "Output Limiter",
+      limiterOn,
+    ) +
+    `</div>` +
+    `</div>` +
+    `</fieldset>` +
+    `</div>` +
+    `</section>`
+  );
+}

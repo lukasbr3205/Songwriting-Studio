@@ -1,3 +1,5 @@
+import { INSTRUMENT_CATALOG } from "../audio/instrumentBank.ts";
+import { isGuitarVoice } from "../audio/guitarVoices.ts";
 import {
   keyPrefersFlats,
   parseChord,
@@ -205,6 +207,7 @@ export interface GuitarWorkbenchSnapshot {
   frets: number[];
   pattern: string;
   stepTicks: number;
+  instrument: string;
   adoptedSymbol: string | null;
   patternError: string | null;
 }
@@ -214,7 +217,7 @@ export interface GuitarPanelContext {
   trackInstrument?: string;
 }
 
-let capo = 0,
+let instrument = "guitar", lastSound = "", capo = 0,
   variation = 0,
   selected = 0,
   baseFret = 1,
@@ -343,6 +346,8 @@ function loadFromClipChord(clip: ChordClip | undefined, index: number) {
 
 /** Reset all module-level workbench state when loading, creating, or importing a project. */
 export function resetGuitarWorkbench() {
+  instrument = "guitar";
+  lastSound = "";
   capo = 0;
   variation = 0;
   selected = 0;
@@ -436,6 +441,7 @@ export function guitarWorkbenchState(
     frets,
     pattern: activePatternString(),
     stepTicks,
+    instrument,
     adoptedSymbol: info ? (chordMatches(frets, info.symbol)[0] ?? null) : null,
     patternError: validateCurrentPattern(),
   };
@@ -600,6 +606,12 @@ function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
   lastDraft = draft;
   lastKey = key;
   lastContext = ctx;
+  const sound = ctx.trackInstrument ?? "";
+  const identity = JSON.stringify([ctx.clip?.id,sound]);
+  if (identity !== lastSound) {
+    instrument = isGuitarVoice(sound) ? sound : "guitar";
+    lastSound = identity;
+  }
   const info = currentFretsFor(draft);
   if (!info) {
     return "<p>Enter a chord sequence to see and edit guitar voicings.</p>";
@@ -615,7 +627,7 @@ function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
   baseFret = Math.min(baseFret, maxBase);
   const visEnd = Math.min(maxRelFret(), baseFret + 4);
   const hasClip = !!ctx.clip && !!symbol;
-  const isGuitarTrack = ctx.trackInstrument === "guitar";
+  const isGuitarTrack = ctx.trackInstrument === instrument;
   const applyLabel = !symbol
     ? "Add " + (sounding || "chord")
     : sounding && sounding !== symbol
@@ -724,6 +736,9 @@ function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
     "</small>" +
     "</div>" +
     '<div class="gtr-picking">' +
+    '<label>Guitar sound<select id="gtr-sound">' +
+    options(INSTRUMENT_CATALOG.filter(i=>i.category==="Guitars").map(i=>[i.id,i.label]),instrument) +
+    '</select></label>' +
     '<div class="gtr-pattern-row">' +
     '<label>Picking style <select id="gtr-pattern-preset">' +
     options([["strum", "Strum"]], patternPreset) +
@@ -790,7 +805,7 @@ function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
     ">Add guitar track</button>" +
     "</div>" +
     (!isGuitarTrack && hasClip
-      ? '<small class="gtr-hint">Applying saves the voicing and pattern and switches this track to steel-string guitar.</small>'
+      ? '<small class="gtr-hint">Applying saves the voicing and pattern and switches this track to the selected guitar sound.</small>'
       : "") +
     "</div>" +
     "</div>"
@@ -940,7 +955,9 @@ if (typeof document !== "undefined") {
     const currentDraft =
       document.querySelector<HTMLTextAreaElement>("#chord-draft")?.value ??
       lastDraft;
-    if (x.id === "guitar-capo") {
+    if (x.id === "gtr-sound" && isGuitarVoice(x.value)) {
+      instrument = x.value;
+    } else if (x.id === "guitar-capo") {
       const nextCapo = Number(x.value);
       if (
         !Number.isInteger(nextCapo) ||

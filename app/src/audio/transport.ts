@@ -6,7 +6,7 @@ import type { Effects } from "../storage/project.ts";
 
 export type TransportEvent =
   | { kind: "audio"; tick: number; durationTicks: number; trackId: string; audioId: string; offsetSeconds: number; gainDb: number; pan: number; fx?: Effects }
-  | { kind: "note"; fx?: Effects; tick: number; durationTicks: number; trackId: string; instrument: string; drum: boolean; pitch: number; velocity: number; gainDb: number; pan: number }
+  | { kind: "note"; fingerstyle?: boolean; fx?: Effects; tick: number; durationTicks: number; trackId: string; instrument: string; drum: boolean; pitch: number; velocity: number; gainDb: number; pan: number }
   | { kind: "click"; tick: number; accent: boolean };
 
 /** Must return events with fromTick <= tick < toTick. */
