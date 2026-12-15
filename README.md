@@ -4,18 +4,22 @@ A local-first songwriting studio for guitarists and singers. Play the eight-bar 
 
 [Studio preview](https://pocket-rehearsal-studio-preview.bracedbison32.chatgpt.site) · [User guide](docs/STUDIO-PREVIEW.md) · [How the code works](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOY.md)
 
+## Wave 8
+
+Select a chord section and choose **Rehearse** to practice with your lyrics or a slower guitar guide. Find **My guitar ideas** under Guitar and **Sing it back** under Ear Lab. The File menu offers a portable song backup and separate WAV tracks. Read the [Wave 8 guide](docs/WAVE-8.md) before sharing a backup.
+
 ## Wave 7
 
 Open **Studio Guide** in the top bar for the searchable gear reference. See [Wave 7 controls and test instructions](docs/WAVE-7.md) for sound previews, vocal comping, the FX Rack and Ear Lab.
 
 ## Shared development
 
-[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. For Wave 7 work use **feat/gemini-wave-7**, stacked on **feat/guitar-workbench** in [PR #7](https://github.com/lukasbr3205/Songwriting-Studio/pull/7).
+[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. For Wave 8 work use **feat/codex-wave-8**, stacked on **feat/gemini-wave-7** in [PR #8](https://github.com/lukasbr3205/Songwriting-Studio/pull/8).
 
 Use Node 24 with npm. Run the following from a fresh checkout.
 
 ```sh
-git clone --branch feat/gemini-wave-7 https://github.com/lukasbr3205/Songwriting-Studio.git
+git clone --branch feat/codex-wave-8 https://github.com/lukasbr3205/Songwriting-Studio.git
 cd Songwriting-Studio
 npm ci
 npm run check
@@ -37,4 +41,4 @@ Edit [lesson data](app/src/studio/lessons.ts), [workbook text](app/src/studio/cu
 
 ## Data and recovery
 
-Save your project before closing. Use separate backups for project JSON, songbook text, original recordings and the stereo mix. Storage is local to each browser and site origin. Clearing site data can remove all local work. The [sanitized archive](legacy/pocket-rehearsal/README.md) is separate from the app and the [original deployment](https://pocket-rehearsal.bracedbison32.chatgpt.site).
+Save your project before closing. Choose **File → Back up song** to include the project, songbook, take stars and referenced original recordings in one unencrypted file. Keep your original recordings and stereo mix separately as well. Storage is local to each browser and site origin. Clearing site data can remove all local work. The [sanitized archive](legacy/pocket-rehearsal/README.md) is separate from the app and the [original deployment](https://pocket-rehearsal.bracedbison32.chatgpt.site).

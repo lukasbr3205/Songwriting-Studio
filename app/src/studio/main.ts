@@ -1,7 +1,11 @@
 const pitchName = (p: number) =>
   ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][p % 12] +
   (Math.floor(p / 12) - 1);
-import { songbook, saveAssignment } from "./songbook.ts";
+import { rehearse } from "./rehearsal.ts";
+import { showStems } from "./stemDialog.ts";
+import { createBackup, restoreBackup } from "../storage/backup.ts";
+import { mountPitchCoach, stopPitchCoach } from "./pitchCoach.ts";
+import { songbook, saveAssignment, songbookSnapshot, lyricPages } from "./songbook.ts";
 import { icon } from "./icons.ts";
 import { demo, parts, backing, guitarTrackFromClip } from "./parts.ts";
 import { midi } from "./midi.ts";
@@ -11,7 +15,7 @@ import {
   waveform,
   mixControls,
 } from "./recording.ts";
-import { guitarPanel, guitarWorkbenchState, resetGuitarWorkbench, syncGuitarFromClip } from "./guitar.ts";
+import { guitarPanel, savedGuitarPreview, guitarWorkbenchState, resetGuitarWorkbench, syncGuitarFromClip } from "./guitar.ts";
 import { parsePattern, pickNotes } from "./picking.ts";
 import { preserveGuitar, parseChordToken } from "./editing.ts";
 document
@@ -418,6 +422,7 @@ function ensureSink(): WebAudioSink {
   return sink;
 }
 function stopAudition() {
+  stopPitchCoach();
   auditionToken++;
   for (const h of auditionHandles) sink?.cancel(h);
   auditionHandles = [];
@@ -685,6 +690,7 @@ function renderTimeline() {
       track()?.kind === "audio" || !track() ? "disabled" : "",
     ) +
     button("ranges", "Loop range", 'aria-pressed="' + loopTools + '"') +
+    button("rehearse", icon("guitar") + " Rehearse", 'title="Loop a chord section with your lyrics and a slower guitar guide"') +
     '<label>Snap <select id="timeline-step">' +
     [
       [1, "Off"],
@@ -1222,6 +1228,7 @@ function renderJournal() {
   return songbook(project, journals[project.id] ?? "");
 }
 function render() {
+  stopPitchCoach();
   $("main").className = view;
   const scroll = $("timeline-scroll")?.scrollLeft ?? 0,
     top = $("timeline-scroll")?.scrollTop ?? 0;
@@ -1240,6 +1247,15 @@ function render() {
         : view === "ear"
           ? renderEarLabPanel(earLab)
           : renderJournal();
+  if (view === "ear") {
+    mountPitchCoach(document.querySelector<HTMLElement>(".ear-lab")!, () => {
+      if (transport?.state === "playing") transport.pause();
+      stopAudition();
+      const context = ensureSink().ctx;
+      if (!(context instanceof AudioContext)) throw Error("Live audio is unavailable.");
+      return context;
+    });
+  }
   if ($("timeline-scroll")) {
     $("timeline-scroll").scrollLeft = scroll;
     $("timeline-scroll").scrollTop = top;
@@ -1435,6 +1451,40 @@ async function open() {
     : "<p>No saved projects yet.</p>";
   $<HTMLDialogElement>("project-dialog").showModal();
 }
+$<HTMLInputElement>("restore-file").onchange = async event => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || !mayReplace()) return;
+  const before = project;
+  try {
+    if (!db) throw Error("Restoring a backup requires browser storage.");
+    status("Checking backup and restoring a new copy…");
+    const result = await restoreBackup(file, db);
+    const p = result.project;
+    let incomplete = false;
+    try {
+      if (result.songbook != null)
+        localStorage.setItem("pr-songbook-v2:" + p.id, JSON.stringify(result.songbook));
+      if (result.stars.length)
+        localStorage.setItem("pr-stars-" + p.id, JSON.stringify(result.stars));
+    } catch {
+      incomplete = true;
+    }
+    // Never interrupt a subsequent edit or switch while a large file is loading.
+    if (project === before && !document.querySelector("dialog[open]")) {
+      view = "studio";
+      load(p);
+      localSet("pr-last-project", p.id);
+    } else {
+      status("Restored a separate copy. Choose Open to find it.");
+    }
+    if (incomplete) status("Project and audio restored. Browser storage was too full for all songbook or star data. Keep your backup.", true);
+  } catch (error) {
+    fail(error);
+  }
+};
+
 function mayReplace() {
   return (
     !dirty ||
@@ -1593,6 +1643,48 @@ async function action(a: string, b: HTMLElement) {
       break;
     case "save":
       await save();
+      break;
+    case "rehearse": {
+      if (starting) break;
+      const song = project;
+      if (!song.tracks.some(t => t.clips.some(c => c.kind === "chord" && c.chords.length))) {
+        status("Add a chord section in Harmony to rehearse.");
+        break;
+      }
+      transport?.pause();
+      stopAudition();
+      rehearse(song, clipId, lyricPages(song, journals[song.id] ?? ""), ensureSink(), () => prepareAudio(song, db));
+      break;
+    }
+    case "stems": {
+      stopAudition();
+      const snapshot = structuredClone(project);
+      showStems(snapshot, p => prepareAudio(p, db, true), zip => {
+        download(fileName(snapshot.name) + "-tracks.zip", zip, "application/zip");
+        status("Exported separate WAV tracks · Align at bar 1");
+      });
+      break;
+    }
+    case "backup": {
+      const snapshot = structuredClone(project);
+      const btn = b as HTMLButtonElement;
+      btn.disabled = true;
+      status("Packing project, songbook and original recordings…");
+      try {
+        const file = await createBackup(snapshot, db, {
+          songbook: songbookSnapshot(snapshot.id),
+          legacy: journals[snapshot.id],
+          stars: [...starredTakes],
+        });
+        download(fileName(snapshot.name) + ".pocket", file, "application/octet-stream");
+        status("Downloaded a portable backup of " + snapshot.name);
+      } finally {
+        btn.disabled = false;
+      }
+      break;
+    }
+    case "restore":
+      $<HTMLInputElement>("restore-file").click();
       break;
     case "export":
       download(
@@ -1771,8 +1863,9 @@ async function action(a: string, b: HTMLElement) {
     case "apply-chords":
       addChords(parseProgression(draft), false);
       break;
+    case "gtr-hear-saved":
     case "gtr-audition": {
-      const st = guitarWorkbenchState(draft);
+      const st = a === "gtr-hear-saved" ? savedGuitarPreview() : guitarWorkbenchState(draft);
       if (st.patternError) throw Error(st.patternError);
       const s = ensureSink();
       if (transport?.state === "playing") transport.pause();

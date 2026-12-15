@@ -1,9 +1,9 @@
 name: Studio checks
 on:
   push:
-    branches: [feat/studio-workspace, feat/pocket-studio, feat/guitar-workbench, feat/gemini-wave-7]
+    branches: [feat/studio-workspace, feat/pocket-studio, feat/guitar-workbench, feat/gemini-wave-7, feat/codex-wave-8]
   pull_request:
-    branches: [main, feat/core-foundation, claude/theory-spelling, claude/project-schema, claude/transport-persistence, feat/studio-workspace, feat/pocket-studio, feat/guitar-workbench, feat/gemini-wave-7]
+    branches: [main, feat/core-foundation, claude/theory-spelling, claude/project-schema, claude/transport-persistence, feat/studio-workspace, feat/pocket-studio, feat/guitar-workbench, feat/gemini-wave-7, feat/codex-wave-8]
 permissions:
   contents: read
 jobs:

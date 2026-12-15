@@ -12,7 +12,7 @@ cpSync("app/index.html", "dist/index.html");
 cpSync("app/studio.css", "dist/studio.css");
 cpSync("app/arrange.css", "dist/arrange.css");
 cpSync("app/guitar.css", "dist/guitar.css");
-for (const file of ["daw.css", "mixer-seq.css", "lessons-enrich.css", "amp-rack.css", "take-comping.css", "ear-trainer.css", "wave7-polish.css", "guide.html", "guide.css"]) cpSync("app/" + file, "dist/" + file);
+for (const file of ["rehearsal.css", "transfer.css", "pitch-coach.css", "daw.css", "mixer-seq.css", "lessons-enrich.css", "amp-rack.css", "take-comping.css", "ear-trainer.css", "wave7-polish.css", "guide.html", "guide.css"]) cpSync("app/" + file, "dist/" + file);
 cpSync("app/songbook.css", "dist/songbook.css");
 for (const file of ["notes.html", "notes.css"])
   cpSync("app/" + file, "dist/" + file);

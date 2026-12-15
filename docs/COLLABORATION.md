@@ -1,10 +1,6 @@
 # Working together in Pocket Rehearsal
 
-Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repository](https://github.com/lukasbr3205/Songwriting-Studio). While [PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is open, `feat/pocket-studio` is the integration branch. PR #6 proposes those changes to `feat/studio-workspace`. If it has merged, start from the branch containing the merged changes and update the PR target accordingly.
-
-### Working on Wave 7
-
-For Wave 7 specifically, use `origin/feat/gemini-wave-7` for both the base and the PR target for follow-up work. It builds on [PR #7](https://github.com/lukasbr3205/Songwriting-Studio/pull/7) and includes the earlier PR #6 work. Start a new topic branch and record the full base SHA. See [Wave 7](WAVE-7.md) for the browser tests. The example below covers changes to the earlier integration branch.
+Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repository](https://github.com/lukasbr3205/Songwriting-Studio). For follow-up work on [Wave 8](WAVE-8.md) use `origin/feat/codex-wave-8` as the starting point and open a topic PR against `feat/codex-wave-8`. Check the latest heads before starting. The base for Wave 8 is [PR #8](https://github.com/lukasbr3205/Songwriting-Studio/pull/8) at `91d77f75d39acb3bbae58015a251aa2976ee88cb`, which includes PRs #6 and #7. Keep their review order intact.
 
 ## Start a focused change
 
@@ -13,8 +9,8 @@ For Wave 7 specifically, use `origin/feat/gemini-wave-7` for both the base and t
 
 ```sh
 git fetch origin
-git rev-parse origin/feat/pocket-studio
-git switch --no-track -c gemini/piano-velocity origin/feat/pocket-studio
+git rev-parse origin/feat/codex-wave-8
+git switch --no-track -c gemini/piano-velocity origin/feat/codex-wave-8
 npm ci
 ```
 
@@ -33,7 +29,7 @@ Use Node 24. Commit only the intended files on your branch before synchronizing.
 
 ```sh
 git fetch origin
-git merge origin/feat/pocket-studio
+git merge origin/feat/codex-wave-8
 npm run check
 npm run build
 npm run preview
@@ -48,6 +44,6 @@ node scripts/browser-smoke.mjs
 
 For lessons, run `node --experimental-strip-types scripts/verify-lessons.mjs` with network access. Open the affected lesson, check its video cue and print-preview the ten pages.
 
-Review `git status --short`, stage only your files and inspect `git diff --cached`. Commit any remaining changes and run `git push -u origin HEAD`. Open a PR **targeting `feat/pocket-studio`** and link PR #6. Include the base SHA, affected files, test results, manual checks and any limitations. Leave integration and deployment to the designated maintainer.
+Review `git status --short`, stage only your files and inspect `git diff --cached`. Commit any remaining changes and run `git push -u origin HEAD`. Open a PR **targeting `feat/codex-wave-8`** and link the Wave 8 PR. Include the base SHA, affected files, test results, manual checks and any limitations. Leave integration and deployment to the designated maintainer.
 
-If an assistant has read-only access, return a reviewed patch against the recorded SHA and the same verification notes to the maintainer. A collaborator can generate the patch with `git diff origin/feat/pocket-studio...HEAD` after committing and syncing. Use synthetic test data. Keep credentials, browser profiles, local project exports, lyrics, recordings and private chat links out of Git, shared prompts and screenshots.
+If an assistant has read-only access, return a reviewed patch against the recorded SHA and the same verification notes to the maintainer. A collaborator can generate the patch with `git diff origin/feat/codex-wave-8...HEAD` after committing and syncing. Use synthetic test data. Keep credentials, browser profiles, local project exports, lyrics, recordings and private chat links out of Git, shared prompts and screenshots.
