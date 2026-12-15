@@ -1,6 +1,7 @@
 // Standalone DAW Plugin Rack UI module for track channel FX.
 // Preserves .track-meter and [data-fx]/[data-channel]/[data-unit] contracts
 // so existing event delegation and metering in recording.ts continue working seamlessly.
+import { countActiveProFx } from "./ampRackUi.ts";
 import type { Effects, Track } from "../storage/project.ts";
 
 export type FxKey =
@@ -216,7 +217,7 @@ export function countActivePlugins(track: Track): number {
   for (const key of FX_KEYS) {
     if (getFxValue(fx, key) !== FX_META[key].defaultValue) active++;
   }
-  return active;
+  return Math.max(active, countActiveProFx({...track.fx}));
 }
 
 /** Detect which preset matches the track's current FX values, falling back to "flat". */

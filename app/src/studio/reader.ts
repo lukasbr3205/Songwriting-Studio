@@ -56,4 +56,4 @@ for (const [i, p] of workbook(lesson).entries()) {
   add(sheet, "small", "Pocket Rehearsal    /    " + lesson.level);
 }
 const enrichment = getLessonEnrichment(lesson.id);
-if (enrichment) appendReaderEnrichment(book, enrichment);
+if (enrichment) appendReaderEnrichment(book, enrichment, lesson.id);

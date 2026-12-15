@@ -29,6 +29,7 @@ import {
 import { detectPitch } from "../audio/tuner.ts";
 import { trimLatencyOffset } from "./dawTools.ts";
 import { renderPluginRack, applyPresetToTrack } from "./pluginRack.ts";
+import { PRO_FX_PRESETS } from "./ampRackUi.ts";
 
 interface Host {
   project(): Project;
@@ -58,12 +59,36 @@ const decode = (data: ArrayBuffer) =>
 const effects = Object.keys(effectRanges) as (keyof Effects)[];
 const expanded = new Set<string>();
 
+// Scope IDs by bank because some studio and legacy presets share a name.
+const rigBanks = [
+  {
+    label: "Live essentials",
+    presets: (Object.keys(FX_PRESETS) as FxPresetId[]).map((id) => ({
+      id, label: FX_PRESET_LABELS[id], values: FX_PRESETS[id],
+    })),
+  },
+  {
+    label: "Studio FX Rack",
+    presets: PRO_FX_PRESETS.map(({ id, label, values }) => ({
+      id: "rack:" + id, label, values,
+    })),
+  },
+];
+export function monitorEffects(mode: MonitorMode, preset: string): Effects | undefined {
+  if (mode !== "fx") return undefined;
+  for (const bank of rigBanks) {
+    const match = bank.presets.find((p) => p.id === preset);
+    if (match) return { ...match.values };
+  }
+  return undefined;
+}
+
 interface RigPrefs {
   deviceId: string;
   mode: InputMode;
   gainDb: number;
   monitor: MonitorMode;
-  preset: FxPresetId;
+  preset: string;
   countInBars: number;
   latencyMs: number;
   overdub: boolean;
@@ -323,12 +348,12 @@ async function record(host: Host) {
   host.stop();
   host.seek(startTick);
 
-  const presetOptions = (Object.keys(FX_PRESETS) as FxPresetId[])
-    .map(
-      (id) =>
-        `<option value="${id}" ${rigPrefs.preset === id ? "selected" : ""}>${escape(FX_PRESET_LABELS[id])}</option>`,
-    )
-    .join("");
+  const presetOptions = rigBanks.map(({ label, presets }) =>
+    `<optgroup label="${escape(label)}">` +
+    presets.map(({ id, label }) =>
+      `<option value="${escape(id)}"${rigPrefs.preset === id ? " selected" : ""}>${escape(label)}</option>`,
+    ).join("") + "</optgroup>",
+  ).join("");
 
   const dialog = document.createElement("dialog");
   dialog.id = "record-dialog";
@@ -405,7 +430,7 @@ async function record(host: Host) {
         <div class="rig-routing-row">
           <label class="rig-field">
             <span class="rig-field-label">Live Tone Preset</span>
-            <select id="rig-preset" class="rig-device-select">${presetOptions}</select>
+            <select id="rig-preset" class="rig-device-select" aria-describedby="rig-tone-help">${presetOptions}</select>
           </label>
           <label class="rig-field">
             <span class="rig-field-label">Count-in</span>
@@ -417,6 +442,7 @@ async function record(host: Host) {
           </label>
         </div>
 
+        <small id="rig-tone-help">Live FX saves the preset on new tracks. Audio stays dry. Overdubs keep the existing track’s effects.</small>
         <div class="rig-sliders">
           <label class="rig-slider-row">
             <span class="rig-slider-top"><span>Input Gain</span><output class="rig-readout" id="rig-gain-out">${rigPrefs.gainDb >= 0 ? "+" : ""}${rigPrefs.gainDb} dB</output></span>
@@ -570,8 +596,7 @@ async function record(host: Host) {
     host.status(error instanceof Error ? error.message : String(error), true);
   };
 
-  const activeFx = () =>
-    rigPrefs.monitor === "fx" ? FX_PRESETS[rigPrefs.preset] : undefined;
+  const activeFx = () => monitorEffects(rigPrefs.monitor, rigPrefs.preset);
 
   const openPreview = async () => {
     if (complete || released || recording) return false;
@@ -709,9 +734,9 @@ async function record(host: Host) {
   }
 
   presetSelect.onchange = () => {
-    rigPrefs.preset = presetSelect.value as FxPresetId;
+    rigPrefs.preset = presetSelect.value;
     if (rigPrefs.monitor === "fx") {
-      session?.setMonitor("fx", FX_PRESETS[rigPrefs.preset]);
+      session?.setMonitor("fx", activeFx());
     }
   };
 
@@ -778,6 +803,7 @@ async function record(host: Host) {
     }));
     node.onprocessorerror = () =>
       fail(Error("Audio processor stopped unexpectedly."));
+    // The capture node taps input gain before the separate monitor effects path.
     inputNode.connect(node);
     node.connect(ctx.destination);
 
@@ -841,8 +867,7 @@ async function record(host: Host) {
         const wav = encodeWav([pcm], ctx.sampleRate);
         const targetTrackId =
           canSelectOverdub && overdubInput.checked ? selectedTrack?.id : undefined;
-        const trackFx =
-          rigPrefs.monitor === "fx" ? ({ ...FX_PRESETS[rigPrefs.preset] } as Effects) : undefined;
+        const trackFx = activeFx();
         releaseAll();
         start.disabled = device.disabled = true;
         void addTake(host, p, startTick, wav, "audio/wav", name, {

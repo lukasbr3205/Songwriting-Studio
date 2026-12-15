@@ -1,3 +1,4 @@
+import { getGmProgramForInstrument } from "../audio/instrumentBank.ts";
 import { PPQ, type Project } from "../storage/project.ts";
 import { audibleTracks, projectNoteEvents } from "../audio/events.ts";
 
@@ -107,17 +108,7 @@ export function midi(project: Project) {
         tick: 0,
         data: [
           192 + ch,
-          effectiveInstrument === "epiano"
-            ? 4
-            : effectiveInstrument === "synth"
-              ? 81
-              : effectiveInstrument === "guitar"
-            ? 25
-            : effectiveInstrument === "bass"
-              ? 33
-              : effectiveInstrument === "pad"
-                ? 89
-                : 0,
+          getGmProgramForInstrument(effectiveInstrument),
         ],
       });
     }

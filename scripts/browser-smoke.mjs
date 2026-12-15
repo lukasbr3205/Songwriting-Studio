@@ -18,7 +18,7 @@ try {
     p.setDefaultTimeout(7000);
     p.on("pageerror", error => errors.push(error.message));
     p.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
-    await p.goto(url.href);
+    await p.goto(new URL("index.html", url).href);
     await p.locator(".timeline").waitFor();
     return p;
   };
@@ -46,6 +46,26 @@ try {
   await action("stop");
   assert.equal(await page.textContent("#position"), "001 : 01");
 
+  // The sound picker, FX rack and their previews share track state and the audio clock.
+  await click('[data-name="Editor"]');
+  assert.equal(await page.locator("#instrument option").count(), 24);
+  await page.selectOption("#instrument", "piano-felt");
+  const signal = () => page.waitForFunction(() => document.querySelector("#master-meter").value > 0.001);
+  await action("instrument-preview");
+  await signal();
+  await action("stop");
+  await action("undo");
+  await click('[data-name="FX Rack"]');
+  await page.selectOption("[data-fx-preset-select]", "clean-twin-studio");
+  assert.equal(await page.inputValue('[data-fx-key="delayTime"]'), "0.32");
+  assert.equal(await page.textContent('[data-fx-output="delayTime"]'), "320 ms");
+  assert.equal(await page.inputValue('[data-fx-key="compression"]'), "25");
+  await action("instrument-preview");
+  await signal();
+  await action("stop");
+  await page.selectOption("[data-fx-preset-select]", "flat");
+  assert.equal(await page.inputValue('[data-fx-key="compression"]'), "0");
+
   // Inversions, keyboard removal, manual string order and clip-wide application.
   await click('[data-name="Guitar"]');
   const sounding = () => page.textContent('.gtr-chip[aria-pressed="true"]');
@@ -59,9 +79,11 @@ try {
   await click('[data-gtr-act="clear"]');
   for (const n of [6, 3, 2, 1]) await click('[data-token="' + n + '"]');
   assert.equal(await page.inputValue("#gtr-pattern-input"), "6 3 2 1");
+  await page.selectOption("#gtr-sound", "guitar-nylon");
   await action("gtr-apply-clip");
   assert.match(await page.inputValue("#chord-draft"), /^Dmaj7\/F# /);
   await page.selectOption("#guitar-symbol", "1");
+  assert.equal(await page.inputValue("#gtr-sound"), "guitar-nylon");
   assert.equal(await page.inputValue("#gtr-pattern-input"), "6 3 2 1");
   await action("undo");
   page.once("dialog", dialog => dialog.accept());
@@ -190,8 +212,45 @@ try {
     await view(name);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + " overflows");
   }
+  await view("ear");
+  await action("ear-play");
+  await signal();
+  await page.locator(".ear-choice").first().click();
+  await page.locator(".ear-feedback").waitFor();
+  await click('[data-mode="sparks"]');
+  await action("ear-send-progression");
+  assert.equal(await page.locator(".clip").count(), 4);
+  for (const name of ["FX Rack", "Takes"]) {
+    await click('[data-name="' + name + '"]');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + " overflows");
+  }
+  assert.ok(await page.locator(".nav-guide-link").evaluate(a => a.getBoundingClientRect().right <= innerWidth));
+  const [guide] = await Promise.all([context.waitForEvent("page"), click(".nav-guide-link")]);
+  guide.setDefaultTimeout(7000);
+  guide.on("pageerror", error => errors.push(error.message));
+  guide.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+  await guide.waitForURL(new URL("guide.html", url).href);
+  await guide.locator("#compressor").waitFor();
+  const cards = guide.locator(".guide-card:visible");
+  const count = await cards.count();
+  assert.ok(count >= 23);
+  await guide.fill("#guide-search", "threshold");
+  assert.ok(await guide.isVisible("#compressor"));
+  assert.ok(await cards.count() < count);
+  await guide.fill("#guide-search", "missingxyz");
+  await guide.locator("#guide-empty").waitFor();
+  await guide.click("#guide-reset");
+  assert.equal(await cards.count(), count);
+  await guide.locator(".filter-pill").filter({hasText:"Dynamics"}).click();
+  assert.ok(await guide.isVisible("#compressor"));
+  assert.ok(!await guide.isVisible("#eq"));
+  await guide.setViewportSize({width:390,height:844});
+  await guide.goto(new URL("guide.html#eq",url).href);
+  await guide.locator("#eq.is-highlighted").waitFor();
+  assert.ok(await guide.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "guide overflows");
+  await guide.close();
   assert.deepEqual(errors, []);
-  console.log("Chrome smoke passed · Web Audio, editing, MIDI, WAV, lessons, songbook, storage and mobile layout");
+  console.log("Chrome smoke passed · index.html, guide.html, Ear Lab, FX, Web Audio, editing, MIDI, WAV, lessons, songbook, storage and mobile layout");
 } finally {
   await browser.close();
 }

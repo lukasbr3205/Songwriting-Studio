@@ -3,6 +3,7 @@
 
 export type InputMode = "instrument" | "microphone";
 export type MonitorMode = "off" | "dry" | "fx";
+type MonitorEffects = Record<string, number | string | boolean | undefined>;
 
 export interface LiveInputConfig {
   deviceId?: string;
@@ -10,7 +11,7 @@ export interface LiveInputConfig {
   gainDb: number;
   monitor: MonitorMode;
   fxPreset?: string;
-  fx?: Record<string, number>;
+  fx?: MonitorEffects;
   /** Optional override for microphone mode (defaults to true for "microphone", always false for "instrument"). */
   noiseSuppression?: boolean;
 }
@@ -23,7 +24,7 @@ export interface FxChainHandle {
 
 export type BuildFxChain = (
   ctx: AudioContext,
-  options: { preset?: string; fx?: Record<string, number> },
+  options: { preset?: string; fx?: MonitorEffects },
 ) => FxChainHandle;
 
 export interface LiveInputSessionOptions {
@@ -77,7 +78,7 @@ function makeDriveCurve(drive: number): Float32Array<ArrayBuffer> {
 
 function resolveFallbackFxParams(
   preset?: string,
-  fx?: Record<string, number>,
+  fx?: MonitorEffects,
 ): { drive: number; lowDb: number; highDb: number; toneHz: number; level: number } {
   let drive = 0;
   let lowDb = 0;
@@ -134,7 +135,7 @@ function resolveFallbackFxParams(
 
 function buildFallbackFxChain(
   ctx: AudioContext,
-  options: { preset?: string; fx?: Record<string, number> },
+  options: { preset?: string; fx?: MonitorEffects },
 ): FxChainHandle {
   const { drive, lowDb, highDb, toneHz, level } = resolveFallbackFxParams(
     options.preset,
@@ -235,7 +236,7 @@ export class LiveInputSession {
   private monitorTapTarget?: AudioNode;
   private fxChain?: FxChainHandle;
   private fxPreset?: string;
-  private fxParams?: Record<string, number>;
+  private fxParams?: MonitorEffects;
   private monitorTeardownTimer?: ReturnType<typeof setTimeout>;
 
   private gainDb = 0;
@@ -335,7 +336,7 @@ export class LiveInputSession {
     }
   }
 
-  setMonitor(mode: MonitorMode, fx?: Record<string, number>, fxPreset?: string): void {
+  setMonitor(mode: MonitorMode, fx?: MonitorEffects, fxPreset?: string): void {
     this.monitorMode = mode;
     if (fx !== undefined) this.fxParams = fx;
     if (fxPreset !== undefined) this.fxPreset = fxPreset;

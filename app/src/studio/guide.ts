@@ -1,0 +1,1203 @@
+export type GuideCategory =
+  | "Dynamics"
+  | "EQ & Tone"
+  | "Amps & Color"
+  | "Time & Space"
+  | "Instruments"
+  | "Studio Tools";
+
+export type GuideFilterCategory = "All" | GuideCategory;
+
+export interface GuideControl {
+  readonly name: string;
+  readonly description: string;
+}
+
+export interface GuideSection {
+  readonly id: string;
+  readonly title: string;
+  readonly category: GuideCategory;
+  readonly plainEnglish: string;
+  readonly whatItDoes: string;
+  readonly controls: readonly GuideControl[];
+  readonly whenToUse: string;
+  readonly safeStartingSettings: string;
+  readonly proTip: string;
+}
+
+export interface SignalChainStep {
+  readonly step: number;
+  readonly label: string;
+  readonly targetId: string;
+  readonly role: string;
+  readonly color: string;
+}
+
+export interface FrequencyBand {
+  readonly range: string;
+  readonly name: string;
+  readonly whatLivesHere: string;
+  readonly eqMove: string;
+  readonly color: string;
+}
+
+export const GUIDE_CATEGORIES: readonly GuideFilterCategory[] = [
+  "All",
+  "Dynamics",
+  "EQ & Tone",
+  "Amps & Color",
+  "Time & Space",
+  "Instruments",
+  "Studio Tools",
+] as const;
+
+export const SIGNAL_CHAIN_STEPS: readonly SignalChainStep[] = [
+  {
+    step: 1,
+    label: "Gate (external)",
+    targetId: "gate",
+    role: "Reduces noise between notes when available on your input device.",
+    color: "#f5b963",
+  },
+  {
+    step: 2,
+    label: "HPF / EQ",
+    targetId: "hpf-lpf",
+    role: "Cleans up rumble and shapes tone before distortion.",
+    color: "#8fc6ff",
+  },
+  {
+    step: 3,
+    label: "Amp",
+    targetId: "amps",
+    role: "Builds core guitar or bass character, crunch, and cabinet body.",
+    color: "#ff9478",
+  },
+  {
+    step: 4,
+    label: "Compressor",
+    targetId: "compressor",
+    role: "Evens out loud and quiet notes so the part sits steadily.",
+    color: "#f5b963",
+  },
+  {
+    step: 5,
+    label: "Saturation",
+    targetId: "saturation",
+    role: "Adds analog warmth, harmonic glue, and subtle edge.",
+    color: "#ff9478",
+  },
+  {
+    step: 6,
+    label: "Chorus / Phaser",
+    targetId: "chorus-phaser",
+    role: "Widens and swirls the tone with rhythmic movement.",
+    color: "#5fd6b6",
+  },
+  {
+    step: 7,
+    label: "Delay",
+    targetId: "delay",
+    role: "Creates clean echoes before they wash into the room.",
+    color: "#5fd6b6",
+  },
+  {
+    step: 8,
+    label: "Reverb",
+    targetId: "reverb",
+    role: "Places the finished sound (and its echoes) in a real space.",
+    color: "#5fd6b6",
+  },
+  {
+    step: 9,
+    label: "Limiter",
+    targetId: "limiter",
+    role: "Catches peaks on this track. Watch the combined mix separately.",
+    color: "#c0a9ff",
+  },
+] as const;
+
+export const FREQUENCY_BANDS: readonly FrequencyBand[] = [
+  {
+    range: "20 – 60 Hz",
+    name: "Sub Bass",
+    whatLivesHere: "Kick drum chest thump, synth sub-bass, floor rumble.",
+    eqMove: "High-pass (cut) almost everything except kick and bass.",
+    color: "#ff8c8c",
+  },
+  {
+    range: "60 – 150 Hz",
+    name: "Bass & Punch",
+    whatLivesHere: "Kick punch, bass guitar fundamentals, warm acoustic body.",
+    eqMove: "Boost slightly for weight; cut if the low end feels boomy.",
+    color: "#f5b963",
+  },
+  {
+    range: "150 – 400 Hz",
+    name: "Warmth & Low-Mid Mud",
+    whatLivesHere:
+      "Vocal chest warmth, guitar body, piano richness—and boxiness.",
+    eqMove: "Small cuts (2–3 dB) around 250–350 Hz clear up muddy mixes fast.",
+    color: "#e6d06b",
+  },
+  {
+    range: "400 Hz – 1.5 kHz",
+    name: "Midrange & Body",
+    whatLivesHere: "Snare crack, guitar chord meat, vocal tone, horn body.",
+    eqMove: "Too much sounds honky or nasal; too little sounds hollow.",
+    color: "#9ee37d",
+  },
+  {
+    range: "1.5 – 5 kHz",
+    name: "Presence & Guitar Bite",
+    whatLivesHere: "Vocal clarity, pick attack, electric guitar grit and cut.",
+    eqMove: "Gentle boost at 3 kHz brings vocals forward; tame if harsh.",
+    color: "#5fd6b6",
+  },
+  {
+    range: "5 – 10 kHz",
+    name: "Brilliance & Sibilance",
+    whatLivesHere: "Cymbal shimmer, acoustic string sparkle, vocal 'S' sounds.",
+    eqMove: "Adds crispness, but watch out for sharp 'S' and 'T' hiss.",
+    color: "#8fc6ff",
+  },
+  {
+    range: "10 – 20 kHz",
+    name: "Air & Sparkle",
+    whatLivesHere: "Silky vocal breath, hi-hat sheen, studio openness.",
+    eqMove:
+      "Soft high-shelf boost (+1 to +2 dB) adds polish without harshness.",
+    color: "#c0a9ff",
+  },
+] as const;
+
+export const GUIDE_SECTIONS: readonly GuideSection[] = [
+  {
+    id: "compressor",
+    title: "Compressor",
+    category: "Dynamics",
+    plainEnglish:
+      "Turns down louder moments so you can hear both the quiet words and the big notes.",
+    whatItDoes:
+      "Select a track and open FX Rack → Compressor. Loop one soft phrase followed by a loud one. Listen for the change in distance between them.",
+    controls: [
+      {
+        name: "Topology",
+        description:
+          "VCA starts with a balanced response. Opto responds more slowly. FET catches sharp attacks quickly. Each model supplies starting values unless you have set them yourself.",
+      },
+      {
+        name: "Amount",
+        description:
+          "At 0% the compressor is bypassed. Raise Amount to bring in more of the chosen ratio and makeup gain.",
+      },
+      {
+        name: "Threshold and ratio",
+        description:
+          "The threshold sets where reduction starts. At 100% Amount, a 3:1 ratio turns roughly 6 dB above threshold into 2 dB above it once the compressor settles.",
+      },
+      {
+        name: "Attack and release",
+        description:
+          "Attack controls how quickly a peak is reduced. Release controls how quickly the sound recovers. Longer attack preserves more of a guitar pick’s first click.",
+      },
+      {
+        name: "Makeup gain",
+        description:
+          "Raises the compressed level. Match the apparent loudness of the original before deciding which sounds better.",
+      },
+    ],
+    whenToUse:
+      "If a singer disappears in the verse or a strum jumps out of the mix.",
+    safeStartingSettings:
+      "Try Opto, 50% Amount and a 3:1 ratio. Lower the threshold a little at a time while the loud phrase plays.",
+    proTip:
+      "If each breath swells up after a note, ease the compression or lengthen release. The mixer meters show signal level, not gain reduction.",
+  },
+  {
+    id: "limiter",
+    title: "Limiter",
+    category: "Dynamics",
+    plainEnglish:
+      "Controls sudden peaks at the end of one track’s effects chain.",
+    whatItDoes:
+      "FX Rack → Output Limiter uses fast compression and a final peak guard. Several tracks playing together can still overload the mix.",
+    controls: [
+      {
+        name: "Output Limiter",
+        description:
+          "Switch on to catch sharp peaks. The threshold and guard are fixed at −1 dB on the channel.",
+      },
+      {
+        name: "Mixer → Volume",
+        description:
+          "Lower the fader if loud parts sound pinched. Check the combined OUT meter during the busiest chorus.",
+      },
+    ],
+    whenToUse:
+      "For a snare, hard strumming or a stray vocal peak that stands out even after balancing the track.",
+    safeStartingSettings:
+      "Start with the limiter off. Compare the loudest bar with it on, then off.",
+    proTip:
+      "If a recorded take already sounds distorted when played quietly without effects, lower the input gain and record it again.",
+  },
+  {
+    id: "gate",
+    title: "Noise gate (external)",
+    category: "Dynamics",
+    plainEnglish: "An optional external tool for quieting gaps between notes.",
+    whatItDoes:
+      "A gate turns down the input when it falls below a chosen level. Pocket Rehearsal has no built-in gate. If your interface or pedal has one, check it before recording.",
+    controls: [
+      {
+        name: "Threshold",
+        description:
+          "Raise this just above the idle noise. Play the softest note you intend to keep.",
+      },
+      {
+        name: "Release",
+        description: "Lengthen this if a note disappears abruptly as it fades.",
+      },
+    ],
+    whenToUse:
+      "A noisy guitar rig with gaps between riffs. A gate cannot remove noise while the guitar is playing.",
+    safeStartingSettings:
+      "Begin with the gate bypassed. Switch it on and compare your quietest picked notes and longest chord tails.",
+    proTip:
+      "If you want to keep a delicate vocal ending, try trimming a noisy gap in the recorded clip instead.",
+  },
+  {
+    id: "eq",
+    title: "Equalizer (EQ)",
+    category: "EQ & Tone",
+    plainEnglish:
+      "Adjust the balance of bass, midrange and treble on one track.",
+    whatItDoes:
+      "In FX Rack → 4-Band EQ & Filters, 0 dB leaves that band unchanged. Positive values boost it and negative values cut it. Listen to the vocal and guitar together.",
+    controls: [
+      {
+        name: "Low",
+        description:
+          "A shelf near 200 Hz adjusts warmth and weight. Trim a little if guitar chords obscure the bass.",
+      },
+      {
+        name: "Mid",
+        description:
+          "A bell centered on 1.2 kHz changes the body and nasal edge of a vocal or guitar.",
+      },
+      {
+        name: "Presence and Presence frequency",
+        description:
+          "Set a boost or cut with Presence, then sweep its center between 1 and 8 kHz. At 0 dB, moving the frequency has no effect.",
+      },
+      {
+        name: "High",
+        description:
+          "A shelf near 4 kHz changes consonants, string detail and cymbal brightness.",
+      },
+    ],
+    whenToUse: "When two parts compete even after setting their volumes.",
+    safeStartingSettings:
+      "If the lyric is hard to hear, cut guitar Presence by 2 dB around 3 kHz. Return it to zero and compare.",
+    proTip:
+      "Sing a line over the same two chords. Listen for clearer words without losing the bite of the guitar.",
+  },
+  {
+    id: "hpf-lpf",
+    title: "High-Pass & Low-Pass Filters (HPF / LPF)",
+    category: "EQ & Tone",
+    plainEnglish:
+      "Remove low rumble or soften high fizz without changing the entire track’s volume.",
+    whatItDoes:
+      "High-pass filtering lets the highs through while reducing the lows. Low-pass filtering lets the lows through while reducing the highs.",
+    controls: [
+      {
+        name: "High-Pass (Low Cut)",
+        description:
+          "Raise the cutoff in Hz until the track begins to thin out, then lower it until the body returns. Set it to 0 to switch it off.",
+      },
+      {
+        name: "Low-Pass (Hi Cut)",
+        description:
+          "Lower the cutoff to soften bright overtones. Start at the top of the range and compare at 12 kHz and 8 kHz.",
+      },
+    ],
+    whenToUse:
+      "Mic stand noise, boomy guitar body resonance or fizzy electric guitar.",
+    safeStartingSettings:
+      "Try 70 Hz on a vocal and compare against the original. Leave the low-pass control at 20 kHz at first.",
+    proTip:
+      "The lowest open guitar string in standard tuning is about 82 Hz. A high cutoff can remove some of its weight.",
+  },
+  {
+    id: "amps",
+    title: "Guitar & Bass Amps",
+    category: "Amps & Color",
+    plainEnglish:
+      "Give a direct guitar or bass the character of an amplifier and speaker cabinet.",
+    whatItDoes:
+      "Choose a track, open FX Rack and pick an Amp Model. Its speaker filtering is part of the model. You can change the tone of an existing recording while keeping the original audio.",
+    controls: [
+      {
+        name: "Amp Model",
+        description:
+          "Try Clean Twin for clear chords, Tweed Crunch for a warm edge, Brit Stack for rock, Acoustic Preamp for acoustic guitar or Bass SVT for bass.",
+      },
+      {
+        name: "Drive",
+        description:
+          "Increase gradually for more grit. Selecting Off bypasses the model.",
+      },
+      {
+        name: "4-Band EQ & Filters",
+        description:
+          "Adjust the tone separately. Try a small mid boost if a guitar sounds big alone but disappears with drums.",
+      },
+    ],
+    whenToUse:
+      "When a direct input sounds thin or a guitar part needs more contrast between sections.",
+    safeStartingSettings:
+      "Try Clean Twin at 25% Drive or Tweed Crunch at 45%. Play the same soft verse and loud chorus through both.",
+    proTip:
+      "Compare two strums at different velocities. Choose a model that lets the chorus open up without obscuring the individual chord tones.",
+  },
+  {
+    id: "saturation",
+    title: "Saturation & Tube Drive",
+    category: "Amps & Color",
+    plainEnglish: "Gently round loud peaks and add overtones.",
+    whatItDoes:
+      "Tape Saturation and Tube Drive change the shape of the sound. Modest amounts add texture. Higher settings can make notes sound gritty or less distinct.",
+    controls: [
+      {
+        name: "FX Rack → Tape Saturation",
+        description:
+          "Increase warmth and density. Start low to preserve the first sound of the pick.",
+      },
+      {
+        name: "Mixer → Plugins → Tube Drive",
+        description:
+          "Adds a brighter crunch with speaker filtering. Compare it separately before combining it with an amp.",
+      },
+    ],
+    whenToUse:
+      "For a bass that disappears on small speakers or keys that sound too clean.",
+    safeStartingSettings:
+      "Start at 10% Tape Saturation on the bass with Tube Drive at 0%.",
+    proTip:
+      "Alternate between the original and processed part at a similar volume. Can you still hear the pitch of each note?",
+  },
+  {
+    id: "reverb",
+    title: "Reverb",
+    category: "Time & Space",
+    plainEnglish:
+      "Adds reflections that make a close microphone sound farther away.",
+    whatItDoes:
+      "Reverb blends the track with a simulated room. It can help separate foreground and background parts or make the whole arrangement feel like a shared performance.",
+    controls: [
+      {
+        name: "Reverb",
+        description:
+          "Raise the amount to hear more reflections around the original sound. The room shape and decay are built into this effect.",
+      },
+      {
+        name: "Mixer → Solo",
+        description:
+          "Listen to the tail in isolation, then check whether it covers words or drum hits in the full mix.",
+      },
+    ],
+    whenToUse: "Dry vocals, snare hits and sustained keys.",
+    safeStartingSettings:
+      "Try 12% on the lead vocal, 25% on backing keys and 0% on bass.",
+    proTip:
+      "Leave a gap at the end of the phrase. If the room fills every bit of the silence, turn it down.",
+  },
+  {
+    id: "delay",
+    title: "Delay",
+    category: "Time & Space",
+    plainEnglish: "Creates distinct echoes of a word, note or chord.",
+    whatItDoes:
+      "FX Rack → Delay & Space lets you choose the spacing and strength of repeats. The time stays fixed in milliseconds when the tempo changes.",
+    controls: [
+      {
+        name: "Delay Time",
+        description:
+          "Sets the gap between repeats, from 50 to 800 ms. For eighth notes divide 30,000 by BPM. At 100 BPM this gives 300 ms.",
+      },
+      {
+        name: "Feedback",
+        description:
+          "Returns some of each repeat to the input. At 0% you get one echo. Higher values produce a longer trail.",
+      },
+      {
+        name: "Delay Mix",
+        description: "Controls how loudly the echoes sit against the original.",
+      },
+      {
+        name: "Mixer → Plugins → Delay",
+        description:
+          "This separate delay can sound alongside the rack. Turn it down when checking a single repeat.",
+      },
+    ],
+    whenToUse:
+      "When the last syllable of a chorus could use a response in the gap before the next line.",
+    safeStartingSettings:
+      "Try 90 ms, 0% feedback and 12% mix for a short slapback echo.",
+    proTip:
+      "For a rhythmic guitar part at 100 BPM, try 450 ms for dotted eighth notes. Leave room between attacks for the echoes.",
+  },
+  {
+    id: "chorus-phaser",
+    title: "Chorus & Phaser",
+    category: "Time & Space",
+    plainEnglish: "Add shimmer or a slow sweeping motion to a sustained sound.",
+    whatItDoes:
+      "Chorus adds a slightly delayed, shifting copy. A phaser changes how frequencies combine, creating a moving hollow sound.",
+    controls: [
+      {
+        name: "Chorus",
+        description:
+          "Raise the amount to thicken clean guitar or electric piano.",
+      },
+      {
+        name: "Phaser",
+        description:
+          "Increase the blend to hear the sweep through a held chord. The sweep rate is built in.",
+      },
+    ],
+    whenToUse: "When a long chord sits still behind the vocal.",
+    safeStartingSettings:
+      "Compare 18% Chorus with 15% Phaser on the same held chord, one at a time.",
+    proTip:
+      "Try the effect on the second guitar only and leave the first clear.",
+  },
+  {
+    id: "guitars",
+    title: "Acoustic & Electric Guitars",
+    category: "Instruments",
+    plainEnglish:
+      "Choose a simulated guitar tone for the same progression or MIDI line.",
+    whatItDoes:
+      "Open Guitar → Guitar sound to compare a voicing through different instruments. For a MIDI track, use Editor → Sound.",
+    controls: [
+      {
+        name: "Steel Acoustic, Nylon Classical and 12-String Acoustic",
+        description:
+          "Compare a bright attack, a rounder fingerpicked tone and the shimmer of doubled strings.",
+      },
+      {
+        name: "Clean Electric, Crunch Electric and Jazz Hollowbody",
+        description:
+          "Use clean tones for clear harmony, crunch for grit and the hollowbody for rounded chord stabs.",
+      },
+      {
+        name: "Palm-Muted Electric",
+        description: "Short, damped notes leave space for the kick and bass.",
+      },
+    ],
+    whenToUse: "Before tracking a part on your own guitar.",
+    safeStartingSettings:
+      "Audition one fingerstyle pattern on Nylon Classical and Steel Acoustic with no effects.",
+    proTip:
+      "Sing the same line twice. Which guitar leaves space for the quiet consonants?",
+  },
+  {
+    id: "pianos-keys",
+    title: "Pianos & Keys",
+    category: "Instruments",
+    plainEnglish: "Choose a keyboard sound for chords, hooks or rhythm.",
+    whatItDoes:
+      "Select a MIDI or harmony track and use Editor → Sound to compare the same notes on different keyboards.",
+    controls: [
+      {
+        name: "Concert Grand and Felt Upright Piano",
+        description:
+          "Try the grand for a defined attack and the felt piano for a softer verse.",
+      },
+      {
+        name: "Rhodes Electric Piano and Wurlitzer 200A",
+        description:
+          "Compare a bell-like tone with a more percussive reed sound.",
+      },
+      {
+        name: "Hammond B3 Organ and Funk Clavinet",
+        description:
+          "Try organ for sustained harmony or clavinet for short syncopated notes.",
+      },
+    ],
+    whenToUse: "When the guitar and vocal need a contrasting sound.",
+    safeStartingSettings:
+      "Play three-note chords with the bottom note above the bass part.",
+    proTip:
+      "Try dropping the keyboard out for the first half of each verse line. Let it answer the singer.",
+  },
+  {
+    id: "synths-pads",
+    title: "Synths & Pads",
+    category: "Instruments",
+    plainEnglish:
+      "Use electronic tones for a lead line, rhythmic accents or a sustained backing layer.",
+    whatItDoes:
+      "In Editor → Sound, the instrument determines how quickly each note begins and fades. Use the piano roll to set the note length.",
+    controls: [
+      {
+        name: "Analog Saw Synth and Mono Lead Synth",
+        description:
+          "Use a clear, bright tone for melodic hooks. Leave gaps for the vocal.",
+      },
+      {
+        name: "Warm Pluck Synth",
+        description: "Try short notes or an Arp pattern for rhythmic movement.",
+      },
+      {
+        name: "Warm Analog Pad and Ambient Shimmer Pad",
+        description:
+          "Hold chords behind the singer. Lower the fader until you notice the pad most when it stops.",
+      },
+    ],
+    whenToUse:
+      "For a chorus that needs more sustain without another strummed guitar.",
+    safeStartingSettings:
+      "Start with one pad chord per bar. Try a 120 Hz low cut if the bass loses definition.",
+    proTip: "Mute the pad for the first chorus and introduce it in the second.",
+  },
+  {
+    id: "bass",
+    title: "Bass (Electric & Synth)",
+    category: "Instruments",
+    plainEnglish:
+      "Connect a drum groove to your chord changes with a low, singable line.",
+    whatItDoes:
+      "Place a low root on beat one. Add a fifth or a passing note before the next chord. Now hum the bass line alongside the melody.",
+    controls: [
+      {
+        name: "Fingered Electric Bass and Picked Rock Bass",
+        description:
+          "Choose fingered for a rounder sound or picked to bring out the rhythm.",
+      },
+      {
+        name: "Upright Acoustic Bass and 808 Sub Bass",
+        description:
+          "Compare a woody pluck with the deep weight of the 808. Check the 808 on headphones as well as small speakers.",
+      },
+    ],
+    whenToUse:
+      "Try a different bass note under a held guitar chord to hear an inversion.",
+    safeStartingSettings:
+      "Center the track and begin with reverb off. Play the bass with just the kick, then bring in the vocal.",
+    proTip: "If the low end blurs, shorten the notes before changing the EQ.",
+  },
+  {
+    id: "orchestral",
+    title: "Strings & Brass",
+    category: "Instruments",
+    plainEnglish:
+      "Use strings for sustained lines and brass for short accents.",
+    whatItDoes:
+      "Choose a section in Editor → Sound. MIDI note length and velocity let you change how strongly each part enters.",
+    controls: [
+      {
+        name: "Warm String Ensemble",
+        description:
+          "Connect longer notes across chord changes to create a countermelody.",
+      },
+      {
+        name: "Studio Brass Section",
+        description:
+          "Try short, separated notes after the singer finishes a phrase.",
+      },
+    ],
+    whenToUse: "For a bridge or final chorus that needs a new musical voice.",
+    safeStartingSettings:
+      "Write a two-note answer to the vocal. Play it first on strings and then on brass.",
+    proTip:
+      "Keep one note common between two chords and let the other move by step.",
+  },
+  {
+    id: "guitar-workbench",
+    title: "Guitar Workbench",
+    category: "Studio Tools",
+    plainEnglish:
+      "Build a voicing, hear its chord name and choose which strings to pick.",
+    whatItDoes:
+      "In Guitar, tap a fret to play that note and tap again to mute it. The nut row toggles open and muted strings. Sounds shows a matching chord and its bass note. For ambiguous shapes you can choose another match.",
+    controls: [
+      {
+        name: "Voicing and capo",
+        description:
+          "The strings use standard E A D G B e tuning. The capo changes the open pitch. Fret numbers count from the capo.",
+      },
+      {
+        name: "Picking style and Step",
+        description:
+          "Choose Strum, Travis picking, another fingerstyle preset or a custom pattern. Step sets the duration of each position.",
+      },
+      {
+        name: "String order",
+        description:
+          "6 is low E and 1 is high e. B picks the bass and A the alternate bass. Type 3+2 for a pinch and - for a rest. A muted string leaves a gap.",
+      },
+      {
+        name: "Audition and Apply",
+        description:
+          "Hear the pattern first. Apply saves it to a chord, Apply pattern to clip repeats the rhythm across that clip, and Add guitar track creates editable MIDI.",
+      },
+    ],
+    whenToUse:
+      "To hear the same melody above a new bass note or picking pattern.",
+    safeStartingSettings:
+      "Play an open D shape, then add fret 2 on the low E. Listen to the change from D to D/F♯.",
+    proTip:
+      "Start with B 3 2 1 A 3 2 1. Replace one upper note with a rest wherever your voice needs space.",
+  },
+  {
+    id: "live-rig-tuner",
+    title: "Live Rig & Chromatic Tuner",
+    category: "Studio Tools",
+    plainEnglish: "Tune and record a microphone or guitar input.",
+    whatItDoes:
+      "Open Live Rig / Rec and allow microphone access. Choose the input device and Guitar or Mic. For an electric guitar, use a compatible instrument input on an audio interface.",
+    controls: [
+      {
+        name: "Input Gain and tuner",
+        description:
+          "Play a single string and watch the pitch display. Check your loudest notes on the input meter. Reduce hardware gain if the interface clips.",
+      },
+      {
+        name: "Monitor",
+        description:
+          "Off leaves browser monitoring silent. Dry lets you hear the input. Live FX previews the chosen tone preset. Use headphones when monitoring.",
+      },
+      {
+        name: "Count-in and Latency Trim",
+        description:
+          "Choose up to two bars to prepare. If the captured part consistently starts late, try a small trim. It removes time from the beginning of the take.",
+      },
+      {
+        name: "Keep take and Retake",
+        description:
+          "Keep take adds the performance to the project. Retake discards the current attempt. An overlapping overdub goes onto a new track.",
+      },
+    ],
+    whenToUse:
+      "To capture a sung idea or compare live guitar against the programmed part.",
+    safeStartingSettings:
+      "Start with monitoring off, 0 dB software gain, no latency trim and a one-bar count-in.",
+    proTip:
+      "Save the project after keeping a take. Record a second pass from the same bar and compare them in Takes.",
+  },
+  {
+    id: "take-comping",
+    title: "Take Comping & Lanes",
+    category: "Studio Tools",
+    plainEnglish:
+      "Combine the best phrases from separate recordings into one editable performance.",
+    whatItDoes:
+      "Record and keep each pass separately from the same start point. Open Takes, promote the most consistent full take, then replace only the phrases you prefer from other clips.",
+    controls: [
+      {
+        name: "In, Out and Audition",
+        description:
+          "Enter quarter notes from the start of each clip. In 4 and Out 8 selects the second bar of a 4/4 clip. Audition plays that range.",
+      },
+      {
+        name: "Use range",
+        description:
+          "Adds the chosen phrase to the draft. The latest selection replaces any overlapping phrase.",
+      },
+      {
+        name: "Create comp",
+        description:
+          "Creates a new editable track. The original clips stay in place. Mute contributing tracks silences their entire tracks, including any other clips on them.",
+      },
+    ],
+    whenToUse:
+      "For vocals, fingerpicking and solos where different passes have different strengths.",
+    safeStartingSettings:
+      "Promote take one. Audition a short phrase in take two and choose Use range. Create the comp before saving the project.",
+    proTip:
+      "Cut in a quiet gap and listen across each join. If it clicks, adjust the boundary and try again.",
+  },
+  {
+    id: "step-sequencer",
+    title: "Step Sequencer",
+    category: "Studio Tools",
+    plainEnglish: "Build a drum part one step at a time.",
+    whatItDoes:
+      "Open Beats. A pattern is 16 sixteenths in 4/4. Each row plays a different sound, including kick, snare, clap, hats and tom.",
+    controls: [
+      {
+        name: "Pads",
+        description:
+          "Tap a square to cycle through off, normal and accent. Tap a sound name to hear it.",
+      },
+      {
+        name: "Bars and swing",
+        description:
+          "Bars repeats the pattern. Swing delays alternate sixteenths. Start at 50% for straight timing.",
+      },
+      {
+        name: "Apply",
+        description:
+          "Write the pattern to a drum clip. Open the clip in Editor to change individual hits.",
+      },
+    ],
+    whenToUse: "To support a vocal or guitar idea with a pulse.",
+    safeStartingSettings:
+      "Put kick on steps 1 and 9, snare on 5 and 13, and closed hat on odd steps.",
+    proTip:
+      "Accent every other hat. Sing the verse over it and remove any hit that crowds the lyric.",
+  },
+  {
+    id: "arpeggiator",
+    title: "Arpeggiator",
+    category: "Studio Tools",
+    plainEnglish: "Turn a chord clip into an editable rhythmic MIDI part.",
+    whatItDoes:
+      "Select a chord clip and open Arp. Generate MIDI Track writes a separate part. Generate a fresh version if you later change the harmony.",
+    controls: [
+      {
+        name: "Pattern",
+        description:
+          "Up, Down and Up-Down play chord tones in sequence. Chord Pulse repeats a block chord. Root-Fifth, Octave Pump and Walking Bass build bass parts.",
+      },
+      {
+        name: "Rate",
+        description:
+          "Choose quarters, eighths, eighth-note triplets or sixteenths.",
+      },
+      {
+        name: "Octaves and Gate",
+        description:
+          "Choose one or two octaves. Gate sets how much of each step sounds before the next note.",
+      },
+    ],
+    whenToUse: "For motion beneath a held vocal note.",
+    safeStartingSettings: "Try Up-Down, 1/8, one octave, 60% Gate and E-Piano.",
+    proTip:
+      "Compare the generated part against a single held chord. Keep the pattern only where it helps the groove.",
+  },
+  {
+    id: "mixer-gain-staging",
+    title: "Mixer & Gain Staging",
+    category: "Studio Tools",
+    plainEnglish:
+      "Set the balance between parts and leave room for louder moments.",
+    whatItDoes:
+      "Gain staging means managing level throughout the signal path. Tracks that sound clean alone can overload the output when added together.",
+    controls: [
+      {
+        name: "Gain",
+        description: "Adjust the level of one track relative to the others.",
+      },
+      {
+        name: "Pan",
+        description:
+          "Move a part left or right. Keep the lead centered and spread two different guitar takes apart.",
+      },
+      {
+        name: "Mute and Solo",
+        description:
+          "Mute removes a part from the mix. Solo lets you concentrate on the selected tracks.",
+      },
+      {
+        name: "Meters",
+        description:
+          "Watch for peaks as you add tracks. A track meter cannot tell you how loud the combined signal will be.",
+      },
+    ],
+    whenToUse:
+      "Check balance in the busiest part of the song, then return to the quietest verse.",
+    safeStartingSettings:
+      "Start with a centered vocal. Raise the backing until the words become hard to hear, then back it off slightly.",
+    proTip:
+      "Before turning a quiet part up, try bringing a competing track down by 2 dB.",
+  },
+  {
+    id: "ear-trainer",
+    title: "Ear Lab & Songwriting Lessons",
+    category: "Studio Tools",
+    plainEnglish:
+      "Practice hearing intervals, chords and progressions, then apply them to a song.",
+    whatItDoes:
+      "Open Ear Lab. Replay a question, sing back the notes and choose your answer. Read the feedback before moving on.",
+    controls: [
+      {
+        name: "Intervals",
+        description:
+          "Choose ascending, descending or harmonic to hear two notes moving up, moving down or sounding together.",
+      },
+      {
+        name: "Chords and Progressions",
+        description:
+          "Identify a chord quality or the pattern of chord roots and qualities.",
+      },
+      {
+        name: "Spark Lab",
+        description:
+          "Audition a writing prompt. Send to Studio adds its chords as an exercise section. Record your own response.",
+      },
+      {
+        name: "Lessons and Songbook",
+        description:
+          "Use the guided practice and printable workbook, then save a reflection or lyric idea with your project.",
+      },
+    ],
+    whenToUse: "For a short warm-up before writing.",
+    safeStartingSettings:
+      "Try five intervals. Sing the second note before choosing an answer.",
+    proTip:
+      "Find the interval on your guitar, then write a new phrase that starts with the same leap.",
+  },
+  {
+    id: "midi-daw-tools",
+    title: "MIDI, Piano Roll & Export Tools",
+    category: "Studio Tools",
+    plainEnglish: "Edit notes and choose the right export for your next step.",
+    whatItDoes:
+      "MIDI contains pitch, timing, duration and velocity. Select a MIDI clip to edit a part or change the instrument in Editor.",
+    controls: [
+      {
+        name: "Piano Roll",
+        description:
+          "Draw, move and resize notes. Raise velocity to make a note stand out.",
+      },
+      {
+        name: "Quantize and Snap",
+        description:
+          "Quantize moves notes toward grid positions. Snap helps place edits on the grid.",
+      },
+      {
+        name: "WAV and MIDI",
+        description:
+          "WAV renders the audible mix. MIDI transfers playable note events to another music program. Audio clips and studio effects stay out of MIDI.",
+      },
+      {
+        name: "Project JSON",
+        description:
+          "Exports the arrangement and settings. It references browser-local recordings by ID. Keep separate copies of audio and Songbook text.",
+      },
+    ],
+    whenToUse:
+      "To edit a part, share a demo or move instrumental notes into another studio.",
+    safeStartingSettings:
+      "Save locally, then use File to export a WAV for listening and a JSON copy for editing.",
+    proTip:
+      "To preserve an isolated take, solo its track and export WAV. Check that all other tracks are silent first.",
+  },
+] as const;
+
+const CATEGORY_BADGE_CLASS: Readonly<Record<GuideCategory, string>> = {
+  Dynamics: "badge-dynamics",
+  "EQ & Tone": "badge-eq",
+  "Amps & Color": "badge-amps",
+  "Time & Space": "badge-time",
+  Instruments: "badge-instruments",
+  "Studio Tools": "badge-tools",
+};
+
+export function filterGuideSections(
+  query: string,
+  category: GuideFilterCategory,
+): readonly GuideSection[] {
+  const normalized = query.trim().toLowerCase();
+  return GUIDE_SECTIONS.filter((section) => {
+    if (category !== "All" && section.category !== category) {
+      return false;
+    }
+    if (!normalized) {
+      return true;
+    }
+    const haystack = [
+      section.id,
+      section.title,
+      section.category,
+      section.plainEnglish,
+      section.whatItDoes,
+      section.whenToUse,
+      section.safeStartingSettings,
+      section.proTip,
+      ...section.controls.flatMap((c) => [c.name, c.description]),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(normalized);
+  });
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function renderSignalChain(container: HTMLElement): void {
+  container.replaceChildren();
+  SIGNAL_CHAIN_STEPS.forEach((item, index) => {
+    const stepWrap = el("div", "chain-step");
+
+    const link = el("a", "chain-node");
+    link.href = `#${item.targetId}`;
+    link.style.setProperty("--node-color", item.color);
+
+    link.append(
+      el("span", "chain-num", `Step ${item.step}`),
+      el("span", "chain-name", item.label),
+      el("span", "chain-role", item.role),
+    );
+
+    stepWrap.append(link);
+
+    if (index < SIGNAL_CHAIN_STEPS.length - 1) {
+      const arrow = el("span", "chain-arrow", "→");
+      arrow.setAttribute("aria-hidden", "true");
+      stepWrap.append(arrow);
+    }
+
+    container.append(stepWrap);
+  });
+}
+
+function renderFrequencyMap(container: HTMLElement): void {
+  container.replaceChildren();
+  for (const band of FREQUENCY_BANDS) {
+    const card = el("article", "freq-band");
+    card.style.setProperty("--band-color", band.color);
+
+    const bar = el("div", "freq-bar");
+    bar.setAttribute("aria-hidden", "true");
+
+    card.append(
+      bar,
+      el("span", "freq-range", band.range),
+      el("h3", "freq-name", band.name),
+      el("p", "freq-lives", band.whatLivesHere),
+      el("p", "freq-move", band.eqMove),
+    );
+    container.append(card);
+  }
+}
+
+function buildGuideCard(section: GuideSection): HTMLElement {
+  const card = el("article", "guide-card");
+  card.id = section.id;
+  card.dataset.category = section.category;
+
+  const header = el("div", "card-header");
+  const metaRow = el("div", "card-meta-row");
+
+  const badge = el(
+    "span",
+    `category-badge ${CATEGORY_BADGE_CLASS[section.category]}`,
+    section.category,
+  );
+
+  const anchor = el("a", "anchor-link", `#${section.id}`);
+  anchor.href = `#${section.id}`;
+  anchor.setAttribute("aria-label", `Direct link to ${section.title}`);
+
+  metaRow.append(badge, anchor);
+  header.append(metaRow, el("h3", "card-title", section.title));
+
+  const plainBox = el("p", "plain-english");
+  plainBox.append(
+    el("span", "plain-english-label", "In plain English"),
+    document.createTextNode(section.plainEnglish),
+  );
+
+  const whatBlock = el("div", "card-block");
+  whatBlock.append(
+    el("h4", "block-heading", "What it does"),
+    el("p", undefined, section.whatItDoes),
+  );
+
+  const controlsBlock = el("div", "card-block");
+  controlsBlock.append(el("h4", "block-heading", "Key controls explained"));
+  const dl = el("dl", "controls-list");
+  for (const ctrl of section.controls) {
+    const row = el("div", "control-row");
+    row.append(
+      el("dt", undefined, ctrl.name),
+      el("dd", undefined, ctrl.description),
+    );
+    dl.append(row);
+  }
+  controlsBlock.append(dl);
+
+  const usageGrid = el("div", "usage-grid");
+  const whenBox = el("div", "usage-box");
+  whenBox.append(
+    el("h4", "block-heading", "When to use it"),
+    el("p", undefined, section.whenToUse),
+  );
+  const settingsBox = el("div", "usage-box");
+  settingsBox.append(
+    el("h4", "block-heading", "Safe starting settings"),
+    el("p", undefined, section.safeStartingSettings),
+  );
+  usageGrid.append(whenBox, settingsBox);
+
+  const tipBox = el("div", "pro-tip");
+  tipBox.append(
+    el("h4", "block-heading", "Pro tip"),
+    el("p", undefined, section.proTip),
+  );
+
+  card.append(header, plainBox, whatBlock, controlsBlock, usageGrid, tipBox);
+  return card;
+}
+
+export function initGuidePage(): void {
+  const filtersEl = document.getElementById("guide-filters");
+  const searchEl = document.getElementById(
+    "guide-search",
+  ) as HTMLInputElement | null;
+  const gridEl = document.getElementById("guide-grid");
+  const countEl = document.getElementById("guide-count");
+  const emptyEl = document.getElementById("guide-empty");
+  const resetBtn = document.getElementById("guide-reset");
+  const printBtn = document.getElementById("guide-print");
+  const chainEl = document.getElementById("signal-chain-diagram");
+  const freqEl = document.getElementById("frequency-map-grid");
+
+  if (!filtersEl || !searchEl || !gridEl || !countEl || !emptyEl) {
+    return;
+  }
+
+  let activeCategory: GuideFilterCategory = "All";
+  let searchQuery = "";
+  let highlightedId: string | null = null;
+
+  if (chainEl) renderSignalChain(chainEl);
+  if (freqEl) renderFrequencyMap(freqEl);
+
+  const renderFilterPills = (): void => {
+    filtersEl.replaceChildren();
+    for (const cat of GUIDE_CATEGORIES) {
+      const btn = el("button", "filter-pill", cat);
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", String(cat === activeCategory));
+      btn.addEventListener("click", () => {
+        activeCategory = cat;
+        filtersEl
+          .querySelectorAll("button")
+          .forEach((button) =>
+            button.setAttribute("aria-pressed", String(button === btn)),
+          );
+        renderCards();
+      });
+      filtersEl.append(btn);
+    }
+  };
+
+  const renderCards = (): void => {
+    document
+      .getElementById("guide-main")
+      ?.classList.toggle(
+        "is-filtered",
+        activeCategory !== "All" || !!searchQuery.trim(),
+      );
+    const matches = filterGuideSections(searchQuery, activeCategory);
+    gridEl.replaceChildren();
+
+    for (const section of matches) {
+      const card = buildGuideCard(section);
+      if (highlightedId === section.id) {
+        card.classList.add("is-highlighted");
+      }
+      gridEl.append(card);
+    }
+
+    const total = GUIDE_SECTIONS.length;
+    countEl.textContent =
+      matches.length === total
+        ? `Showing all ${total} entries`
+        : `Showing ${matches.length} of ${total} entries`;
+
+    emptyEl.hidden = matches.length > 0;
+  };
+
+  const focusHashTarget = (scroll: boolean): void => {
+    const rawHash = window.location.hash.replace(/^#/, "").trim();
+    if (!rawHash) {
+      highlightedId = null;
+      gridEl
+        .querySelectorAll(".guide-card.is-highlighted")
+        .forEach((node) => node.classList.remove("is-highlighted"));
+      return;
+    }
+
+    const targetSection = GUIDE_SECTIONS.find((s) => s.id === rawHash);
+    if (!targetSection) {
+      const genericTarget = document.getElementById(rawHash);
+      if (genericTarget && scroll) {
+        genericTarget.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      return;
+    }
+
+    const currentlyVisible = filterGuideSections(
+      searchQuery,
+      activeCategory,
+    ).some((s) => s.id === rawHash);
+    if (!currentlyVisible) {
+      activeCategory = "All";
+      searchQuery = "";
+      searchEl.value = "";
+      renderFilterPills();
+    }
+
+    highlightedId = rawHash;
+    renderCards();
+
+    const targetEl = document.getElementById(rawHash);
+    if (targetEl && scroll) {
+      targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
+  searchEl.addEventListener("input", () => {
+    searchQuery = searchEl.value;
+    renderCards();
+  });
+
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      activeCategory = "All";
+      searchQuery = "";
+      searchEl.value = "";
+      renderFilterPills();
+      renderCards();
+      searchEl.focus();
+    });
+  }
+
+  if (printBtn) {
+    printBtn.addEventListener("click", () => window.print());
+  }
+
+  window.addEventListener("hashchange", () => focusHashTarget(true));
+
+  renderFilterPills();
+  renderCards();
+  if (window.location.hash) {
+    focusHashTarget(true);
+  }
+}
+
+if (typeof document !== "undefined") {
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => initGuidePage(), {
+      once: true,
+    });
+  } else {
+    initGuidePage();
+  }
+}

@@ -55,6 +55,22 @@ import {
   formatGainDb,
   formatPan,
 } from "./mixerConsole.ts";
+import { isGuitarVoice } from "../audio/guitarVoices.ts";
+import { renderInstrumentOptionsHtml, getInstrumentMeta } from "../audio/instrumentBank.ts";
+import { PRO_FX_PRESETS, formatFxReadout, renderProFxRack, type ProFxSliderKey } from "./ampRackUi.ts";
+import { takeAction, resetCompDraft, renderTakeCompPanel } from "./takeComping.ts";
+import {
+  createInitialEarLabState,
+  nextEarQuestion,
+  renderEarLabPanel,
+  setIntervalDirection,
+  submitEarAnswer,
+  switchEarMode,
+  type EarLabState,
+  type EarMode,
+  type IntervalDirection,
+} from "./earTrainer.ts";
+import { renderSongcraftReferenceSection } from "./curriculum/songcraftLibrary.ts";
 import {
   LIMITS,
   PPQ,
@@ -141,7 +157,9 @@ const keys = [
   "B",
 ];
 let project = demo(),
-  view: "studio" | "lessons" | "journal" = "studio";
+  view: "studio" | "lessons" | "journal" | "ear" = "studio";
+let earLab: EarLabState = createInitialEarLabState();
+const starredTakes = new Set<string>();
 let trackId = project.tracks[0].id,
   clipId = project.tracks[0].clips[0]?.id ?? "";
 let draft = "Dmaj7 Gadd9 Bm7 A",
@@ -193,6 +211,11 @@ function localSet(key: string, value: unknown) {
   } catch {
     status("Browser storage is unavailable. Export project backups.", true);
   }
+}
+const lastScore = localGet<Record<string,number> | null>("pr-ear-score",null);
+if (lastScore && ["total","correct","bestStreak"].every(k=>Number.isSafeInteger(lastScore[k]) && lastScore[k]>=0) &&
+    lastScore.correct <= lastScore.total && lastScore.bestStreak <= lastScore.correct) {
+  earLab = {...earLab, total:lastScore.total, correct:lastScore.correct, bestStreak:lastScore.bestStreak};
 }
 type LessonProgress = { done: number[]; notes: string };
 let progress = localGet<Record<string, LessonProgress>>("pr-lessons-v1", {});
@@ -332,6 +355,11 @@ function load(p: Project, existing = true) {
   transport?.stop();
   stopAudition();
   resetGuitarWorkbench();
+  resetCompDraft();
+  starredTakes.clear();
+  const favorites = localGet<unknown>("pr-stars-"+p.id, []);
+  if (Array.isArray(favorites)) for (const id of favorites)
+    if (typeof id==="string") starredTakes.add(id);
   customLoop = undefined;
   project = parseProject(p);
   draft = "";
@@ -376,6 +404,7 @@ function history(back: boolean) {
 }
 function switchView(v: typeof view) {
   stopAudition();
+  if (v==="ear" && transport?.state==="playing") transport.pause();
   view = v;
   render();
   window.scrollTo(0, 0);
@@ -392,6 +421,9 @@ function stopAudition() {
   auditionToken++;
   for (const h of auditionHandles) sink?.cancel(h);
   auditionHandles = [];
+  // A paused transport keeps its channel graph. Release it before the next
+  // preview so changed amp and EQ settings are audible on the same track.
+  if (transport?.state !== "playing") sink?.resetTracks();
 }
 async function play() {
   if (starting || document.querySelector("#record-dialog[open]")) return;
@@ -598,7 +630,7 @@ function renderTimeline() {
             "<span>" +
             esc(t.name) +
             "<small>" +
-            esc(t.instrument) +
+            esc(isGuitarVoice(t.instrument) ? getInstrumentMeta(t.instrument).label : t.instrument) +
             "</small></span>",
           attrs + ' title="Edit ' + esc(t.name) + '"',
         ) +
@@ -827,10 +859,9 @@ function renderEditor() {
   if (t.kind !== "audio" && t.kind !== "drum")
     controls +=
       '<label>Sound <select id="instrument">' +
-      [...new Set(["piano", "epiano", "synth", "pad", "bass", "guitar", t.instrument])]
-        .map((v) => opt(v, v, v === t.instrument))
-        .join("") +
-      "</select></label>";
+      renderInstrumentOptionsHtml(t.instrument, false) +
+      "</select></label>" + button("instrument-preview", icon("play") + " Hear sound",
+        'title="Preview this instrument through its current effects"');
   controls +=
     button(
       "duplicate-track",
@@ -967,7 +998,7 @@ function renderArp() {
 }
 function renderStudio() {
   const selected = clip();
-  const tabs = ["Editor", "Beats", "Arp", "Mixer", "Guitar", "Backing"];
+  const tabs = ["Editor", "Beats", "Arp", "Mixer", "FX Rack", "Takes", "Guitar", "Backing"];
   if (dock === "Harmony") dock = "Editor";
   const backingTools =
     '<section class="panel"><h2>Build a backing part</h2><p>Select a chord clip. Add a part, then edit its individual MIDI notes. Try keeping the same guide note while changing the chords.</p><div class="inline"><label>Guide note<select id="guide">' +
@@ -1025,6 +1056,10 @@ function renderStudio() {
           ? renderArp()
           : dock === "Mixer"
             ? renderMixer()
+            : dock === "FX Rack"
+              ? (track() ? renderProFxRack(track()!.id, track()!.name, { ...track()!.fx }, track()!.kind !== "audio" && track()!.kind !== "drum") : '<section class="panel"><p>Select a track to open its Pro Amp &amp; FX Rack.</p></section>')
+              : dock === "Takes"
+                ? renderTakeCompPanel(track(), starredTakes, clipId, project)
             : dock === "Guitar"
               ? (syncGuitarFromClip(selected?.kind === "chord" ? selected : undefined), guitarPanel(draft, project.key, project.mode, { clip: selected?.kind === "chord" ? selected : undefined, trackInstrument: track()?.instrument }))
               : dock === "Backing"
@@ -1062,7 +1097,8 @@ function renderLessons() {
         .join("") +
       '</select></div><div class="catalog" id="catalog">' +
       catalog() +
-      "</div>"
+      "</div>" +
+      renderSongcraftReferenceSection()
     );
   const l = lessons.find((x) => x.id === selectedLesson);
   if (!l) {
@@ -1083,7 +1119,7 @@ function renderLessons() {
     '</p><p class="explanation">' +
     esc(l.explanation) +
     "</p>" +
-    (enrich ? renderSongwriterQuote(enrich) + renderLessonCraftInsights(enrich) : "") +
+    (enrich ? renderSongwriterQuote(enrich, l.id) + renderLessonCraftInsights(enrich) : "") +
     '<div class="lesson-layout"><section class="panel"><div class="heading"><h2>Practice session</h2><span id="lesson-timer" class="readout">25:00</span>' +
     button(
       "timer",
@@ -1190,6 +1226,7 @@ function render() {
   const scroll = $("timeline-scroll")?.scrollLeft ?? 0,
     top = $("timeline-scroll")?.scrollTop ?? 0;
   const mixerLeft = document.querySelector(".mixer-console")?.scrollLeft ?? 0;
+  const navLeft = document.querySelector(".dock .tabs")?.scrollLeft ?? 0;
   const prev = document.activeElement as HTMLElement;
   const nodes = Array.from(
     $("main").querySelectorAll<HTMLElement>("input,button,select,summary"),
@@ -1200,11 +1237,15 @@ function render() {
       ? renderStudio()
       : view === "lessons"
         ? renderLessons()
-        : renderJournal();
+        : view === "ear"
+          ? renderEarLabPanel(earLab)
+          : renderJournal();
   if ($("timeline-scroll")) {
     $("timeline-scroll").scrollLeft = scroll;
     $("timeline-scroll").scrollTop = top;
   }
+  const nav = document.querySelector(".dock .tabs");
+  if (nav) nav.scrollLeft = navLeft;
   const mixer = document.querySelector(".mixer-console");
   if (mixer) mixer.scrollLeft = mixerLeft;
   if (index >= 0) {
@@ -1436,6 +1477,7 @@ function moveRegion(
 }
 async function action(a: string, b: HTMLElement) {
   const tid = b.dataset.track ?? trackId;
+  if (a.startsWith("ear-") || a.startsWith("gtr-")) stopAudition();
   switch (a) {
     case "play":
       await play();
@@ -1589,13 +1631,13 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "select-track":
-      if (!b.closest(".mixer-console")) dock = "Editor";
+      if (!b.closest(".mixer-console") && dock !== "FX Rack" && dock !== "Takes") dock = "Editor";
       setSelection(tid);
       render();
       break;
     case "select-clip":
       setSelection(tid, b.dataset.clip ?? "");
-      if (dock !== "Guitar" || clip()?.kind !== "chord") dock = "Editor";
+      if (dock !== "FX Rack" && !(dock==="Takes" && clip()?.kind==="audio") && !(dock==="Guitar" && clip()?.kind==="chord")) dock = "Editor";
       {
         const c = clip();
         if (c?.kind === "midi" && c.notes.length)
@@ -1764,7 +1806,9 @@ async function action(a: string, b: HTMLElement) {
             pitch: n.pitch,
             velocity: n.velocity,
             trackId: "__gtr_preview__",
-            instrument: "guitar",
+            instrument: st.instrument,
+            fingerstyle: st.pattern !== "strum",
+            fx: track()?.fx,
             drum: false,
             gainDb: -4,
             pan: 0,
@@ -1804,7 +1848,7 @@ async function action(a: string, b: HTMLElement) {
           const newC = chordClip(symbols, beats, barStart(tick()));
           if (!tr) {
             tr = makeTrack("chord", p.tracks.length);
-            tr.instrument = "guitar";
+            tr.instrument = st.instrument;
             tr.clips.push(newC);
             p.tracks.push(tr);
           } else {
@@ -1830,7 +1874,7 @@ async function action(a: string, b: HTMLElement) {
           tr!.clips = tr!.clips.map((x) => (x.id === targetClip!.id ? rebuilt : x));
           targetClip = rebuilt;
         }
-        tr!.instrument = "guitar";
+        tr!.instrument = st.instrument;
         const idx = Math.min(st.selected, targetClip.chords.length - 1);
         if (idx < 0) throw Error("Chord clip has no chords.");
         const next = {
@@ -1866,7 +1910,7 @@ async function action(a: string, b: HTMLElement) {
       editTrack(
         t.id,
         (tr) => {
-          tr.instrument = "guitar";
+          tr.instrument = st.instrument;
           const targetClip = tr.clips.find((x) => x.id === c.id);
           if (targetClip?.kind !== "chord") return;
           for (const [i, ch] of targetClip.chords.entries()) {
@@ -1905,10 +1949,12 @@ async function action(a: string, b: HTMLElement) {
         pattern: st.pattern,
         stepTicks: st.stepTicks,
       });
+      tr.instrument = st.instrument;
+      tr.name = getInstrumentMeta(st.instrument).label;
       if (!tr.clips.some(c => c.kind === "midi" && c.notes.length)) throw Error("Pick at least one sounding string.");
       change((p) => {
         p.tracks.push(tr);
-      }, "Added Acoustic guitar track");
+      }, "Added " + tr.name);
       dock = "Editor";
       setSelection(tr.id, tr.clips[0].id);
       render();
@@ -2170,6 +2216,122 @@ async function action(a: string, b: HTMLElement) {
       sidebar = true;
       switchView("studio");
       break;
+    case "instrument-preview": {
+      const t = track();
+      if (!t) break;
+      if (transport?.state === "playing") transport.pause();
+      stopAudition();
+      const token = auditionToken;
+      const s = ensureSink();
+      await s.resume();
+      if (token !== auditionToken) break;
+      const root = getInstrumentMeta(t.instrument).category === "Bass" ? 40 : 52;
+      const start = s.now() + 0.03;
+      for (const [i, offset] of [0,7,12,16].entries()) {
+        auditionHandles.push(s.schedule({
+          kind:"note", tick:0, durationTicks:PPQ, pitch:root+offset, velocity:86,
+          trackId:t.id, instrument:t.instrument, drum:false, gainDb:t.gainDb, pan:t.pan, fx:t.fx,
+        }, start + i * 0.18, 0.62));
+      }
+      status(getInstrumentMeta(t.instrument).description);
+      break;
+    }
+    case "ear-mode": {
+      const m = b.dataset.mode as EarMode | undefined;
+      if (m) {
+        earLab = switchEarMode(earLab, m);
+        render();
+      }
+      break;
+    }
+    case "ear-direction": {
+      const dir = b.dataset.direction as IntervalDirection | undefined;
+      if (dir) {
+        earLab = setIntervalDirection(earLab, dir);
+        render();
+      }
+      break;
+    }
+    case "ear-play": {
+      const token = auditionToken;
+      if (transport?.state === "playing") transport.pause();
+      const s = ensureSink();
+      await s.resume();
+      if (token !== auditionToken) break;
+      const base = s.ctx.currentTime + 0.04;
+      for (const ev of earLab.current.playback) {
+        for (const pitch of ev.pitches) {
+          auditionHandles.push(s.schedule(
+            { kind: "note", tick: 0, durationTicks: 480, pitch, velocity: 96, trackId: "__ear_lab__", instrument: "piano", drum: false, gainDb: -5, pan: 0 },
+            base + ev.offsetSec,
+            Math.max(0.15, ev.durationSec),
+          ));
+        }
+      }
+      status("Playing Ear Lab example…");
+      break;
+    }
+    case "ear-answer": {
+      const choice = b.dataset.choice ?? "";
+      if (choice) {
+        earLab = submitEarAnswer(earLab, choice);
+        const {total, correct, bestStreak} = earLab;
+        localSet("pr-ear-score", {total,correct,bestStreak});
+        render();
+      }
+      break;
+    }
+    case "ear-next": {
+      earLab = nextEarQuestion(earLab);
+      render();
+      break;
+    }
+    case "ear-send-progression": {
+      const prog = b.dataset.progression ?? "";
+      if (prog) {
+        const parsed = parseProgression(prog);
+        dock = "Editor";
+        draft = prog;
+        beats = 4;
+        addChords(parsed, true, "Exercise Progression");
+        sidebar = true;
+        switchView("studio");
+        status("Loaded progression into Studio: " + prog);
+      }
+      break;
+    }
+    case "take-star":
+    case "take-select":
+    case "take-promote":
+    case "take-remove":
+    case "take-add":
+    case "take-drop":
+    case "take-create":
+    case "take-clear": {
+      stopAudition();
+      await takeAction(b, {
+        project, starredTakes, render, change, status, setSelection,
+        audition: async (tr, c) => {
+          const token = auditionToken;
+          if (transport?.state === "playing") transport.pause();
+          const s = ensureSink();
+          await s.resume();
+          await prepareAudio({
+            ...project,
+            tracks: project.tracks.map(t => ({...t, mute: false, solo: t.id === tr.id})),
+          }, db);
+          if (token !== auditionToken) return;
+          auditionHandles.push(s.schedule({
+            kind: "audio", tick: c.startTick, durationTicks: c.lengthTicks,
+            trackId: tr.id, audioId: c.audioId, offsetSeconds: c.offsetSeconds,
+            fx: tr.fx, gainDb: tr.gainDb, pan: tr.pan,
+          }, s.now()+0.02, new TempoMap(project.tempoMap).secondsBetween(c.startTick,c.startTick+c.lengthTicks)));
+          status("Auditioning " + tr.name);
+        },
+      });
+      if(a==="take-star") localSet("pr-stars-"+project.id,[...starredTakes]);
+      break;
+    }
   }
 }
 document.addEventListener("click", (e) => {
@@ -2293,6 +2455,10 @@ document.addEventListener("input", (e) => {
     const out = x.parentElement?.querySelector("output, strong, .arp-gate-value");
     if (out) out.textContent = x.value + "%";
   }
+  if (x.dataset.fxKey && x.type === "range") {
+    const out = x.closest(".amp-control")?.querySelector("output");
+    if (out) out.textContent = formatFxReadout(x.dataset.fxKey as ProFxSliderKey, Number(x.value));
+  }
 });
 document.addEventListener("change", (e) => {
   const x = e.target as HTMLInputElement;
@@ -2343,7 +2509,8 @@ document.addEventListener("change", (e) => {
         },
         "Renamed track",
       );
-    else if (x.id === "instrument")
+    else if (x.id === "instrument") {
+      stopAudition();
       editTrack(
         trackId,
         (t) => {
@@ -2351,7 +2518,7 @@ document.addEventListener("change", (e) => {
         },
         "Changed instrument",
       );
-    else if (x.id === "timeline-step") timelineStep = Number(x.value);
+    } else if (x.id === "timeline-step") timelineStep = Number(x.value);
     else if (x.id === "clip-track" && clip())
       moveRegion(trackId, x.value, clipId, clip()!.startTick);
     else if (x.id === "clip-start")
@@ -2435,6 +2602,35 @@ document.addEventListener("change", (e) => {
     } else if (x.dataset.arpField === "gate") {
       arpConfig = { ...arpConfig, gate: Number(x.value) / 100 };
       render();
+    } else if (x.dataset.fxPresetSelect !== undefined) {
+      stopAudition();
+      const preset = PRO_FX_PRESETS.find((pr) => pr.id === x.value);
+      const tid = x.dataset.track ?? trackId;
+      if (x.value === "flat" && tid) {
+        editTrack(tid, t => { delete t.fx; }, "Reset track effects");
+      } else if (preset && tid) {
+        editTrack(tid, (t) => {
+          t.fx = { ...preset.values };
+        }, "Applied FX preset: " + preset.label);
+        status("Applied " + preset.label + " · Unsaved");
+      }
+    } else if (x.dataset.fxKey) {
+      stopAudition();
+      const key = x.dataset.fxKey;
+      const tid = x.dataset.track ?? trackId;
+      if (tid) {
+        editTrack(tid, (t) => {
+          const next = { ...(t.fx ?? {}) } as Record<string, unknown>;
+          if (x.type === "checkbox") next[key] = x.checked;
+          else if (key === "amp" || key === "compModel") next[key] = x.value;
+          else next[key] = Number(x.value);
+          if (key.startsWith("comp")) {
+            next.compModel ??= "vca";
+            next.compression ??= 100;
+          }
+          t.fx = next as Track["fx"];
+        }, "Adjusted " + key);
+      }
     } else if (x.id === "import-file") {
       const file = x.files?.[0];
       if (file)

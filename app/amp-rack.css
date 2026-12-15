@@ -1,0 +1,596 @@
+/* ==========================================================================
+   Pro Amp & Studio FX Strip — Hardware Rack Stylesheet (app/amp-rack.css)
+   Matches the dark studio hardware aesthetic in app/daw.css:
+   warm amber & studio teal accents, subtle brushed-panel borders,
+   crisp monospace readouts, and zero horizontal overflow at 390x844 mobile.
+   ========================================================================== */
+
+:root {
+  --amp-panel-bg: var(--daw-surface, #1d2028);
+  --amp-panel-raised: var(--daw-surface-raised, #262a34);
+  --amp-panel-inset: var(--daw-surface-inset, #12141a);
+  --amp-border: var(--daw-border-subtle, #2e323d);
+  --amp-border-strong: var(--daw-border-strong, #4e5466);
+  --amp-ink: var(--ink, #f1f2fa);
+  --amp-muted: var(--muted, #9aa0b4);
+  --amp-focus: var(--daw-focus, #ffda83);
+
+  /* Signature studio hardware accents: warm tube amber + console teal */
+  --amp-amber: var(--daw-amber, #fbbf24);
+  --amp-amber-deep: #f59e0b;
+  --amp-amber-bg: var(--daw-amber-bg, #3e2e12);
+  --amp-amber-border: var(--daw-amber-border, #c5911f);
+  --amp-teal: #2dd4bf;
+  --amp-teal-bg: #113534;
+  --amp-teal-border: #269c90;
+  --amp-copper: #fb923c;
+  --amp-violet: var(--daw-violet, #c0a9ff);
+
+  --amp-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --amp-bevel: var(--daw-bevel, inset 0 1px 0 rgba(255, 255, 255, 0.07));
+  --amp-shadow: var(--daw-shadow-sm, 0 2px 6px rgba(0, 0, 0, 0.28));
+  --amp-ease: var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+/* Visually hidden legend helper */
+.pro-fx-rack .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ==========================================================================
+   1. Rack Container & Brushed Hardware Chassis
+   ========================================================================== */
+
+.pro-fx-rack,
+.pro-fx-rack *,
+.pro-fx-rack *::before,
+.pro-fx-rack *::after {
+  box-sizing: border-box;
+}
+
+.pro-fx-rack {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 12px;
+  border-radius: var(--daw-radius-lg, 14px);
+  border: 1px solid var(--amp-border);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, #1f222c 0%, #15171f 100%);
+  box-shadow:
+    var(--amp-bevel),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    var(--daw-shadow-md, 0 6px 18px rgba(0, 0, 0, 0.36));
+  color: var(--amp-ink);
+  overflow-x: clip;
+}
+
+/* ==========================================================================
+   2. Header & Categorized Preset Bar
+   ========================================================================== */
+
+.pro-fx-header {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.pro-fx-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.pro-fx-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--amp-amber);
+}
+
+.pro-fx-track-name {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--amp-ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pro-fx-status {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 9px;
+  border-radius: var(--daw-radius-pill, 999px);
+  border: 1px solid var(--amp-border);
+  background: var(--amp-panel-inset);
+  color: var(--amp-muted);
+  font: 600 0.72rem/1.35 var(--amp-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pro-fx-status.is-active {
+  border-color: var(--amp-teal-border);
+  background: var(--amp-teal-bg);
+  color: #ccfbf1;
+}
+
+.pro-fx-preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--daw-radius-md, 10px);
+  border: 1px solid var(--amp-border);
+  background: var(--amp-panel-inset);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+  min-width: 0;
+}
+
+.pro-fx-preset-label {
+  flex: none;
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amp-muted);
+}
+
+.pro-fx-preset-select,
+.amp-select {
+  flex: 1 1 180px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--amp-border);
+  background: linear-gradient(180deg, #242834 0%, #1c202a 100%);
+  color: var(--amp-ink);
+  font-size: 0.82rem;
+  font-weight: 560;
+  cursor: pointer;
+  box-shadow: var(--amp-bevel);
+  transition:
+    border-color var(--amp-ease),
+    background-color var(--amp-ease),
+    box-shadow var(--amp-ease);
+}
+
+.pro-fx-preset-select:hover,
+.amp-select:hover {
+  border-color: var(--amp-border-strong);
+  background: linear-gradient(180deg, #2b303f 0%, #222633 100%);
+}
+
+/* ==========================================================================
+   3. Rack Modules Grid & Hardware Faceplates
+   ========================================================================== */
+
+.pro-fx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pro-fx-module {
+  --module-accent: var(--amp-teal);
+  margin: 0;
+  padding: 11px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--daw-radius-md, 10px);
+  border: 1px solid var(--amp-border);
+  border-top: 2px solid color-mix(in srgb, var(--module-accent) 72%, var(--amp-border));
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 28%),
+    linear-gradient(180deg, #222631 0%, #191c24 100%);
+  box-shadow:
+    var(--amp-bevel),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.025),
+    var(--amp-shadow);
+  transition:
+    border-color var(--amp-ease),
+    box-shadow var(--amp-ease);
+}
+
+.pro-fx-module--amp {
+  --module-accent: var(--amp-amber);
+}
+
+.pro-fx-module--comp {
+  --module-accent: var(--amp-copper);
+}
+
+.pro-fx-module--eq {
+  --module-accent: var(--amp-teal);
+}
+
+.pro-fx-module--space {
+  --module-accent: var(--amp-violet);
+}
+
+.pro-fx-module.is-active {
+  border-color: color-mix(in srgb, var(--module-accent) 44%, var(--amp-border));
+  border-top-color: var(--module-accent);
+  box-shadow:
+    var(--amp-bevel),
+    0 4px 14px rgba(0, 0, 0, 0.34),
+    0 0 0 1px color-mix(in srgb, var(--module-accent) 16%, transparent);
+}
+
+.pro-fx-module-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.pro-fx-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: #3d4252;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.65);
+  transition:
+    background-color var(--amp-ease),
+    box-shadow var(--amp-ease);
+}
+
+.pro-fx-module.is-active .pro-fx-led {
+  background: var(--module-accent);
+  box-shadow:
+    0 0 6px var(--module-accent),
+    0 0 12px color-mix(in srgb, var(--module-accent) 55%, transparent);
+}
+
+.pro-fx-module-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amp-ink);
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.pro-fx-help-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.amp-help-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--amp-border);
+  background: var(--amp-panel-inset);
+  color: var(--amp-muted);
+  font: 700 0.72rem/1 var(--amp-mono);
+  text-decoration: none;
+  transition:
+    border-color var(--amp-ease),
+    color var(--amp-ease),
+    background-color var(--amp-ease),
+    transform var(--amp-ease);
+}
+
+.amp-help-link:hover {
+  border-color: var(--module-accent);
+  color: var(--amp-ink);
+  background: var(--amp-panel-raised);
+  transform: translateY(-1px);
+}
+
+/* ==========================================================================
+   4. Controls, Recessed Mono Readouts, Sliders & Limiter Toggle
+   ========================================================================== */
+
+.pro-fx-controls {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+
+.pro-fx-control-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.pro-fx-eq-bands {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pro-fx-subgroup {
+  display: grid;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(12, 14, 20, 0.42);
+  min-width: 0;
+}
+
+.pro-fx-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--amp-muted);
+}
+
+.amp-control {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.amp-control-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.amp-control-label {
+  font-size: 0.77rem;
+  font-weight: 550;
+  color: var(--amp-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.amp-control.is-engaged .amp-control-label {
+  color: var(--amp-ink);
+}
+
+.amp-readout {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--amp-border);
+  background: var(--amp-panel-inset);
+  color: var(--amp-ink);
+  font: 600 0.72rem/1.35 var(--amp-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.amp-control.is-engaged .amp-readout {
+  border-color: color-mix(in srgb, var(--module-accent) 48%, var(--amp-border));
+  color: color-mix(in srgb, var(--module-accent) 75%, #ffffff);
+}
+
+.amp-readout--tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.amp-slider {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--module-accent);
+  cursor: pointer;
+}
+
+/* Output Limiter Hardware Toggle */
+.pro-fx-footer {
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.amp-control--toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.amp-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.amp-toggle-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.amp-toggle-switch {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border-radius: var(--daw-radius-pill, 999px);
+  border: 1px solid var(--amp-border-strong);
+  background: var(--amp-panel-inset);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+  transition:
+    background-color var(--amp-ease),
+    border-color var(--amp-ease);
+}
+
+.amp-toggle-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #c8cde0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  transition:
+    transform var(--amp-ease),
+    background-color var(--amp-ease);
+}
+
+.amp-toggle-input:checked + .amp-toggle-switch {
+  background: var(--amp-amber-bg);
+  border-color: var(--amp-amber);
+}
+
+.amp-toggle-input:checked + .amp-toggle-switch::after {
+  transform: translateX(16px);
+  background: var(--amp-amber);
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.55);
+}
+
+/* ==========================================================================
+   5. Focus, Mobile (390x844 Safe), Reduced Motion & Forced Colors
+   ========================================================================== */
+
+.pro-fx-rack :is(select, input, a, button):focus-visible,
+.amp-toggle-input:focus-visible + .amp-toggle-switch {
+  outline: 3px solid var(--amp-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 700px) {
+  .pro-fx-preset-select,
+  .amp-select {
+    min-height: 42px;
+  }
+
+  .amp-help-link {
+    width: 32px;
+    height: 32px;
+    font-size: 0.8rem;
+  }
+
+  .amp-slider {
+    height: 30px;
+  }
+}
+
+@media (max-width: 440px) {
+  .pro-fx-rack {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .pro-fx-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pro-fx-preset-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .pro-fx-control-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pro-fx-module {
+    padding: 10px;
+  }
+
+  .pro-fx-status {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pro-fx-module,
+  .pro-fx-led,
+  .pro-fx-preset-select,
+  .amp-select,
+  .amp-help-link,
+  .amp-toggle-switch,
+  .amp-toggle-switch::after {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .pro-fx-rack,
+  .pro-fx-preset-bar,
+  .pro-fx-module,
+  .pro-fx-subgroup,
+  .amp-readout,
+  .amp-help-link,
+  .amp-toggle-switch {
+    border: 1px solid ButtonBorder;
+    box-shadow: none;
+  }
+
+  .pro-fx-led,
+  .amp-toggle-input:checked + .amp-toggle-switch::after {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .pro-fx-rack :is(select, input, a, button):focus-visible,
+  .amp-toggle-input:focus-visible + .amp-toggle-switch {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+}

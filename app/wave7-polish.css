@@ -1,0 +1,1241 @@
+/* ==========================================================================
+   Pocket Rehearsal — Wave 7 Polish, Accessibility & Mobile Stylesheet
+   (app/wave7-polish.css)
+   Standalone refinement layer covering:
+     1. Top Navigation (Ear Lab + Studio Guide ↗) & Global Accessibility
+     2. Grouped Instrument Picker, Quick-Add Toolbar, Track Headers & Dock Tabs
+     3. Mobile (390x844 & <= 640px) Zero-Horizontal-Overflow Guarantees
+     4. Songcraft Reference Editorial Cards (.songcraft-ref, .blueprint-grid,
+        .emotion-card, .quote-wall)
+   Uses existing studio.css / daw.css / mixer-seq.css custom properties with
+   sensible fallbacks. Safe to load last in app/index.html.
+   ========================================================================== */
+
+:root {
+  /* Theme tokens with standalone fallbacks */
+  --w7-bg: var(--bg, #111216);
+  --w7-panel: var(--panel, #1b1d23);
+  --w7-panel2: var(--panel2, #23262e);
+  --w7-surface: var(--daw-surface, #1d2028);
+  --w7-surface-raised: var(--daw-surface-raised, #262a34);
+  --w7-surface-hover: var(--daw-surface-hover, #303543);
+  --w7-surface-inset: var(--daw-surface-inset, #12141a);
+  --w7-border: var(--daw-border-subtle, var(--border, #363841));
+  --w7-border-strong: var(--daw-border-strong, #4e5466);
+  --w7-text: var(--text, #f1f2fa);
+  --w7-body: #cfd4e2;
+  --w7-muted: var(--muted, #adb3c2);
+  --w7-accent: var(--accent, #c0a9ff);
+  --w7-focus: var(--daw-focus, #ffda83);
+
+  /* Warm & semantic accents harmonized with studio aesthetic */
+  --w7-warm: var(--daw-amber, #fbbf24);
+  --w7-warm-soft: #f5d08a;
+  --w7-warm-bg: var(--daw-amber-bg, #3e2e12);
+  --w7-warm-border: var(--daw-amber-border, #c5911f);
+  --w7-warm-ink: var(--daw-amber-ink, #fff6db);
+
+  --w7-violet-bg: var(--daw-violet-bg, #312a46);
+  --w7-violet-border: var(--daw-violet-border, #7d6bb8);
+  --w7-violet-ink: var(--daw-violet-ink, #ece4ff);
+
+  --w7-emerald: var(--daw-emerald, #34d399);
+  --w7-emerald-bg: var(--daw-emerald-bg, #13382c);
+  --w7-emerald-border: var(--daw-emerald-border, #2da677);
+
+  --w7-cyan: var(--daw-cyan, #38bdf8);
+  --w7-cyan-bg: var(--daw-cyan-bg, #123244);
+  --w7-cyan-border: var(--daw-cyan-border, #2b8fb8);
+
+  --w7-crimson: var(--daw-crimson, #ff5c6c);
+  --w7-crimson-bg: var(--daw-crimson-bg, #4b1823);
+  --w7-crimson-border: var(--daw-crimson-border, #c94455);
+  --w7-crimson-ink: var(--daw-crimson-ink, #fff2f4);
+
+  /* Surface elevation & motion */
+  --w7-bevel: var(--daw-bevel, inset 0 1px 0 rgba(255, 255, 255, 0.07));
+  --w7-shadow-sm: var(--daw-shadow-sm, 0 2px 6px rgba(0, 0, 0, 0.28));
+  --w7-shadow-md: var(--daw-shadow-md, 0 6px 18px rgba(0, 0, 0, 0.36));
+  --w7-radius-sm: 7px;
+  --w7-radius-md: var(--daw-radius-md, 10px);
+  --w7-radius-lg: var(--daw-radius-lg, 14px);
+  --w7-radius-pill: var(--daw-radius-pill, 999px);
+  --w7-ease: var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+/* ==========================================================================
+   1. Top Navigation (Ear Lab & Studio Guide ↗) & Global Accessibility
+   ========================================================================== */
+
+.top nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Ear Lab view button — harmonized pill with subtle cyan/violet cue */
+.top nav button[data-view="ear-lab"],
+.top nav button[data-view="earlab"],
+.top nav button[data-view="ear"] {
+  position: relative;
+}
+
+.top nav button[data-view="ear-lab"]:hover:not(:disabled),
+.top nav button[data-view="earlab"]:hover:not(:disabled),
+.top nav button[data-view="ear"]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--w7-cyan) 48%, var(--w7-border));
+  color: var(--w7-text);
+}
+
+.top nav button[data-view="ear-lab"].active,
+.top nav button[data-view="ear-lab"][aria-current="page"],
+.top nav button[data-view="earlab"].active,
+.top nav button[data-view="earlab"][aria-current="page"],
+.top nav button[data-view="ear"].active,
+.top nav button[data-view="ear"][aria-current="page"] {
+  background: linear-gradient(180deg, #1b3f52 0%, #143040 100%);
+  border-color: var(--w7-cyan-border);
+  color: #e6f7ff;
+  box-shadow:
+    var(--w7-bevel),
+    0 0 0 1px rgba(56, 189, 248, 0.18),
+    0 3px 10px rgba(56, 189, 248, 0.18);
+}
+
+/* Studio Guide ↗ external/companion link styled as a crisp nav pill */
+.top nav a,
+.top nav .studio-guide-link,
+.top nav .guide-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: var(--w7-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--w7-warm) 30%, var(--w7-border));
+  background: linear-gradient(
+    180deg,
+    rgba(251, 191, 36, 0.1) 0%,
+    rgba(251, 191, 36, 0.04) 100%
+  );
+  color: var(--w7-warm-soft);
+  font-size: 0.875rem;
+  font-weight: 580;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: var(--w7-bevel);
+  transition:
+    transform var(--w7-ease),
+    background-color var(--w7-ease),
+    border-color var(--w7-ease),
+    color var(--w7-ease),
+    box-shadow var(--w7-ease);
+}
+
+.top nav a:hover,
+.top nav .studio-guide-link:hover,
+.top nav .guide-link:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(
+    180deg,
+    rgba(251, 191, 36, 0.18) 0%,
+    rgba(251, 191, 36, 0.09) 100%
+  );
+  border-color: var(--w7-warm-border);
+  color: var(--w7-warm-ink);
+  box-shadow: var(--w7-bevel), var(--w7-shadow-sm);
+}
+
+.top nav a:active,
+.top nav .studio-guide-link:active,
+.top nav .guide-link:active {
+  transform: translateY(0);
+}
+
+.top nav a.active,
+.top nav a[aria-current="page"] {
+  background: linear-gradient(180deg, #4b3817 0%, #3a2b11 100%);
+  border-color: var(--w7-warm);
+  color: var(--w7-warm-ink);
+}
+
+/* High-visibility keyboard focus outlines across ALL interactive controls */
+:is(
+    a,
+    button,
+    summary,
+    select,
+    input,
+    textarea,
+    [role="button"],
+    [role="tab"],
+    [role="slider"],
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
+  outline: 3px solid var(--w7-focus);
+  outline-offset: 2px;
+  position: relative;
+  z-index: 4;
+}
+
+/* Dedicated ring visibility for range sliders & checkboxes */
+input[type="range"]:focus-visible {
+  outline: 3px solid var(--w7-focus);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible {
+  outline: 3px solid var(--w7-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Keep tight inset focus ring inside dense piano-roll cells */
+.roll button:focus-visible,
+.clip:focus-visible {
+  outline: 2.5px solid var(--w7-focus);
+  outline-offset: -2px;
+}
+
+/* Ensure skip link is clearly legible when focused */
+.skip:focus-visible {
+  left: 10px;
+  top: 10px;
+  padding: 9px 14px;
+  border-radius: var(--w7-radius-pill);
+  border: 2px solid var(--w7-focus);
+  background: var(--w7-surface-inset);
+  color: var(--w7-text);
+  font-weight: 650;
+  text-decoration: none;
+  box-shadow: var(--w7-shadow-md);
+}
+
+/* ==========================================================================
+   2. Grouped Instrument Picker, Quick-Add Toolbar, Track Headers & Dock Tabs
+   ========================================================================== */
+
+/* Grouped Instrument <select id="instrument"> polish */
+#instrument {
+  min-height: 36px;
+  min-width: 11.5rem;
+  max-width: 100%;
+  padding: 6px 28px 6px 11px;
+  border-radius: var(--w7-radius-sm);
+  border: 1px solid var(--w7-border);
+  background-color: var(--w7-surface-inset);
+  color: var(--w7-text);
+  font-weight: 560;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition:
+    border-color var(--w7-ease),
+    background-color var(--w7-ease),
+    box-shadow var(--w7-ease);
+}
+
+#instrument:hover:not(:disabled) {
+  border-color: var(--w7-border-strong);
+  background-color: #171a22;
+}
+
+#instrument:focus-visible {
+  border-color: var(--w7-focus);
+}
+
+#instrument optgroup {
+  background-color: #181b24;
+  color: var(--w7-accent);
+  font-weight: 700;
+  font-style: normal;
+  font-size: 0.82rem;
+  letter-spacing: 0.03em;
+}
+
+#instrument option {
+  background-color: var(--w7-surface-inset);
+  color: var(--w7-text);
+  font-weight: 450;
+  padding: 4px 8px;
+}
+
+#instrument option:checked {
+  background-color: var(--w7-violet-bg);
+  color: var(--w7-violet-ink);
+  font-weight: 620;
+}
+
+/* Quick-add instrument toolbar in Arrangement header */
+.arrangement .heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  min-width: 0;
+}
+
+.arrangement .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.arrangement .actions button {
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: var(--w7-radius-pill);
+  border: 1px solid var(--w7-border);
+  background: linear-gradient(180deg, #292d38 0%, #21242e 100%);
+  color: var(--w7-text);
+  font-size: 0.82rem;
+  font-weight: 560;
+  box-shadow: var(--w7-bevel);
+  transition:
+    transform var(--w7-ease),
+    background-color var(--w7-ease),
+    border-color var(--w7-ease),
+    color var(--w7-ease),
+    box-shadow var(--w7-ease);
+}
+
+.arrangement .actions button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, #343948 0%, #2a2e3b 100%);
+  border-color: var(--w7-border-strong);
+  box-shadow: var(--w7-bevel), var(--w7-shadow-sm);
+}
+
+.arrangement .actions button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Subtle emphasis on primary quick-add actions */
+.arrangement .actions button[data-act="import-sound"] {
+  border-color: color-mix(in srgb, var(--w7-cyan) 36%, var(--w7-border));
+  color: #d7f3ff;
+}
+
+/* Track Header Polish */
+.track-head {
+  transition:
+    background-color var(--w7-ease),
+    box-shadow var(--w7-ease);
+}
+
+.track-head:hover {
+  background: #252833;
+}
+
+.track-head.selected {
+  background: linear-gradient(90deg, #2d2f3f 0%, #262936 100%);
+  box-shadow:
+    inset 4px 0 var(--track, var(--w7-accent)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.track-head [data-act="select-track"] {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.track-head [data-act="select-track"] span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-head small {
+  color: var(--w7-muted);
+  font-size: 0.74rem;
+  letter-spacing: 0.01em;
+}
+
+/* Illuminated Track Header Mute / Solo indicators matching mixer console */
+.track-head button[data-act="mute"][aria-pressed="true"] {
+  background: linear-gradient(180deg, #ff5c6c 0%, #dc263c 100%);
+  border-color: #ffb3bc;
+  color: var(--w7-crimson-ink);
+  box-shadow: 0 0 8px rgba(255, 92, 108, 0.4);
+}
+
+.track-head button[data-act="solo"][aria-pressed="true"] {
+  background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+  border-color: #fde68a;
+  color: #1f1403;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.4);
+}
+
+/* Dock Tab Bar & Active Tab Indicators:
+   Editor | Beats | Arp | Mixer | FX Rack | Takes | Guitar | Backing */
+.dock .tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  background: linear-gradient(180deg, #1f222b 0%, #191b23 100%);
+  border-bottom: 1px solid var(--w7-border);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #4b5060 transparent;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.dock .tabs button {
+  position: relative;
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 6px 13px;
+  border-radius: var(--w7-radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--w7-muted);
+  font-size: 0.84rem;
+  font-weight: 580;
+  white-space: nowrap;
+  transition:
+    background-color var(--w7-ease),
+    border-color var(--w7-ease),
+    color var(--w7-ease),
+    box-shadow var(--w7-ease);
+}
+
+.dock .tabs button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--w7-border);
+  color: var(--w7-text);
+}
+
+/* Crisp active dock tab pill + illuminated bottom accent bar */
+.dock .tabs button[aria-pressed="true"]:not(.clip, .on),
+.dock .tabs button[aria-selected="true"]:not(.clip, .on),
+.dock .tabs button.active:not(.clip, .on) {
+  background: linear-gradient(180deg, #3a3254 0%, #2d2742 100%);
+  border-color: var(--w7-violet-border);
+  color: var(--w7-violet-ink);
+  font-weight: 660;
+  box-shadow:
+    var(--w7-bevel),
+    0 2px 8px rgba(139, 108, 232, 0.22);
+}
+
+.dock .tabs button[aria-pressed="true"]:not(.clip, .on)::after,
+.dock .tabs button[aria-selected="true"]:not(.clip, .on)::after,
+.dock .tabs button.active:not(.clip, .on)::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: -1px;
+  height: 2.5px;
+  border-radius: var(--w7-radius-pill);
+  background: var(--w7-tab-accent, var(--w7-accent));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--w7-tab-accent, var(--w7-accent)) 65%, transparent);
+  pointer-events: none;
+}
+
+/* Subtle semantic indicator colors per dock tool tab */
+.dock .tabs button[data-name="Editor"] {
+  --w7-tab-accent: var(--w7-accent);
+}
+.dock .tabs button[data-name="Beats"] {
+  --w7-tab-accent: var(--w7-warm);
+}
+.dock .tabs button[data-name="Arp"] {
+  --w7-tab-accent: #a78bfa;
+}
+.dock .tabs button[data-name="Mixer"] {
+  --w7-tab-accent: var(--w7-emerald);
+}
+.dock .tabs button[data-name="FX Rack"] {
+  --w7-tab-accent: var(--w7-cyan);
+}
+.dock .tabs button[data-name="Takes"] {
+  --w7-tab-accent: var(--w7-crimson);
+}
+.dock .tabs button[data-name="Guitar"] {
+  --w7-tab-accent: #fb923c;
+}
+.dock .tabs button[data-name="Backing"] {
+  --w7-tab-accent: #60a5fa;
+}
+
+/* ==========================================================================
+   3. Mobile (390x844 & <= 640px) Zero-Horizontal-Overflow Guarantees
+   ========================================================================== */
+
+/* Container hygiene across all top-level views */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+main,
+.workspace,
+.stack,
+.panel,
+.dock,
+.arrangement,
+.lessons,
+.journal,
+.ear-lab,
+.songcraft-ref,
+.lesson-layout,
+.catalog,
+.fx-rack,
+.plugin-modules {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Tablet breakpoint (<= 890px) */
+@media (max-width: 890px) {
+  .top nav {
+    justify-content: center;
+    gap: 5px;
+  }
+
+  .arrangement .heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .arrangement .actions {
+    justify-content: flex-start;
+  }
+
+  .dock .panel .inline > label {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+
+  #instrument {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Mobile breakpoint (<= 640px, including 390x844 iPhone viewport) */
+@media (max-width: 640px) {
+  /* Header & top navigation: wrap cleanly, zero overflow */
+  .top {
+    padding: 8px 10px;
+    gap: 8px;
+    max-width: 100%;
+  }
+
+  .top nav {
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    gap: 5px;
+  }
+
+  .top nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .top nav button,
+  .top nav a,
+  .top nav .studio-guide-link,
+  .top nav .guide-link {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 7px 12px;
+    font-size: 0.84rem;
+  }
+
+  .file-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+  }
+
+  /* Prevent file dropdown from overflowing left edge on 390px screens */
+  .menu div {
+    max-width: calc(100vw - 24px);
+    min-width: min(204px, calc(100vw - 24px));
+  }
+
+  /* Transport bar: guarantee wrapping & safe sizing at 390px */
+  .transport {
+    padding: 8px 10px;
+    gap: 6px;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .transport .controls,
+  .transport .history,
+  .transport .lcd {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .transport .controls {
+    gap: 4px;
+  }
+
+  .transport .controls button,
+  .transport .history button {
+    min-height: 38px;
+    min-width: 38px;
+    padding: 5px 9px;
+  }
+
+  .transport .lcd {
+    padding: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .transport .lcd::-webkit-scrollbar {
+    display: none;
+  }
+
+  .transport .lcd > * {
+    padding: 0 6px;
+    flex: 0 0 auto;
+  }
+
+  .transport .project {
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+
+  .transport .project input {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .transport .master-meter {
+    max-width: 100%;
+  }
+
+  /* Quick-add instrument toolbar & arrange-tools */
+  .arrangement .heading {
+    margin: 10px 10px 0;
+    gap: 8px;
+  }
+
+  .arrangement .actions {
+    gap: 5px;
+    width: 100%;
+  }
+
+  .arrangement .actions button {
+    flex: 1 1 auto;
+    min-height: 38px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+  }
+
+  .arrangement .arrange-tools {
+    margin: 8px 10px;
+    gap: 6px;
+    max-width: calc(100% - 20px);
+  }
+
+  /* Dock tabs: horizontal scroll strip with all 8 tabs accessible */
+  .dock .tabs {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .dock .tabs button {
+    min-height: 38px;
+    padding: 6px 11px;
+    font-size: 0.82rem;
+  }
+
+  /* Dock panels & FX strips: single column & safe scroll */
+  .dock .panel {
+    padding: 12px 10px;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  .dock .inline {
+    gap: 8px;
+    max-width: 100%;
+  }
+
+  .dock .inline > label,
+  .dock .inline input,
+  .dock .inline select,
+  .dock .panel > label {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .fx-rack,
+  .fx-rack--compact,
+  .plugin-modules {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .fx-preset-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 7px 8px;
+  }
+
+  .fx-preset-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fx-preset-row > * {
+    flex: 0 0 auto;
+  }
+
+  /* Lesson grids, filters & reference grids: zero overflow */
+  .lessons,
+  .journal {
+    padding-top: 14px;
+  }
+
+  .catalog,
+  .lesson-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .lesson-filter {
+    gap: 6px;
+    max-width: 100%;
+  }
+
+  .lesson-filter > * {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .lesson-card {
+    padding: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  /* Timeline & piano roll scroll safely inside their own containers */
+  .timeline-scroll,
+  .roll-wrap,
+  .seq-grid,
+  .mixer-console {
+    max-width: 100%;
+  }
+
+  /* Dialogs fit cleanly within 390px viewport */
+  dialog {
+    width: min(490px, calc(100vw - 20px));
+    padding: 18px 14px;
+  }
+}
+
+/* ==========================================================================
+   4. Songcraft Reference Section (.songcraft-ref, .blueprint-grid,
+      .emotion-card, .quote-wall)
+   ========================================================================== */
+
+.songcraft-ref {
+  display: grid;
+  gap: 20px;
+  margin-top: 24px;
+  padding: 22px;
+  border-radius: var(--w7-radius-lg);
+  border: 1px solid var(--w7-border);
+  background:
+    radial-gradient(
+      circle at 12% 0%,
+      rgba(251, 191, 36, 0.06),
+      transparent 48%
+    ),
+    radial-gradient(
+      circle at 90% 10%,
+      rgba(192, 169, 255, 0.07),
+      transparent 52%
+    ),
+    linear-gradient(180deg, #1d2028 0%, var(--w7-panel) 100%);
+  box-shadow: var(--w7-bevel), var(--w7-shadow-md);
+}
+
+.songcraft-ref > header,
+.songcraft-ref .songcraft-ref-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.songcraft-ref h2 {
+  font-size: 1.24rem;
+  font-weight: 720;
+  letter-spacing: -0.025em;
+  color: var(--w7-text);
+  margin: 0;
+}
+
+.songcraft-ref h3 {
+  font-size: 1rem;
+  font-weight: 680;
+  letter-spacing: -0.015em;
+  color: var(--w7-text);
+  margin: 0;
+}
+
+.songcraft-ref p {
+  color: var(--w7-body);
+  line-height: 1.62;
+  margin: 0;
+}
+
+.songcraft-ref .eyebrow,
+.songcraft-ref .ref-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--w7-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--w7-warm) 36%, var(--w7-border));
+  background: color-mix(in srgb, var(--w7-warm-bg) 55%, var(--w7-surface-inset));
+  color: var(--w7-warm-soft);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Blueprint Grid — Song Structure & Arrangement Templates */
+.blueprint-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.blueprint-grid > *,
+.blueprint-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px 18px;
+  border-radius: var(--w7-radius-md);
+  border: 1px solid var(--w7-border);
+  border-top: 3px solid var(--w7-accent);
+  background: linear-gradient(180deg, #242732 0%, #1c1f27 100%);
+  box-shadow: var(--w7-bevel), var(--w7-shadow-sm);
+  overflow-wrap: anywhere;
+  transition:
+    transform var(--w7-ease),
+    border-color var(--w7-ease),
+    box-shadow var(--w7-ease);
+}
+
+.blueprint-grid > *:hover,
+.blueprint-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--w7-border-strong);
+  box-shadow: var(--w7-bevel), var(--w7-shadow-md);
+}
+
+.blueprint-grid h3,
+.blueprint-grid h4,
+.blueprint-card h3,
+.blueprint-card h4 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 680;
+  color: var(--w7-text);
+  letter-spacing: -0.015em;
+}
+
+.blueprint-grid code,
+.blueprint-card code,
+.blueprint-card .blueprint-form {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--w7-surface-inset);
+  border: 1px solid var(--w7-border);
+  color: var(--w7-warm-soft);
+  font:
+    600 0.78rem/1.4 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  letter-spacing: 0.01em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.blueprint-grid small,
+.blueprint-card small {
+  color: var(--w7-muted);
+  font-size: 0.8rem;
+  margin-top: auto;
+}
+
+/* Emotion Card — Warm Harmonic / Mood Reference Cards */
+.emotion-card {
+  --emotion-accent: var(--w7-warm);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 16px 18px 16px 20px;
+  border-radius: var(--w7-radius-md);
+  border: 1px solid var(--w7-border);
+  border-left: 3.5px solid var(--emotion-accent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--emotion-accent) 8%, var(--w7-panel2)) 0%,
+    var(--w7-panel) 100%
+  );
+  box-shadow: var(--w7-bevel), var(--w7-shadow-sm);
+  overflow-wrap: anywhere;
+  transition:
+    transform var(--w7-ease),
+    border-color var(--w7-ease),
+    box-shadow var(--w7-ease);
+}
+
+.emotion-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--emotion-accent) 55%, var(--w7-border));
+  box-shadow: var(--w7-bevel), var(--w7-shadow-md);
+}
+
+.emotion-card h3,
+.emotion-card h4,
+.emotion-card strong {
+  margin: 0;
+  color: var(--w7-text);
+  font-size: 0.96rem;
+  font-weight: 680;
+}
+
+.emotion-card p {
+  margin: 0;
+  color: var(--w7-body);
+  font-size: 0.88rem;
+  line-height: 1.58;
+}
+
+.emotion-card code,
+.emotion-card .emotion-chords {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: var(--w7-radius-pill);
+  background: var(--w7-surface-inset);
+  border: 1px solid color-mix(in srgb, var(--emotion-accent) 36%, var(--w7-border));
+  color: var(--w7-violet-ink);
+  font:
+    600 0.78rem/1.35 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+
+.emotion-card small,
+.emotion-card .emotion-meta {
+  color: var(--w7-muted);
+  font-size: 0.79rem;
+  margin-top: auto;
+}
+
+/* Optional mood accent variations */
+.emotion-card[data-mood="warm"],
+.emotion-card[data-mood="hope"],
+.emotion-card[data-mood="nostalgia"] {
+  --emotion-accent: var(--w7-warm);
+}
+.emotion-card[data-mood="melancholy"],
+.emotion-card[data-mood="longing"],
+.emotion-card[data-mood="wistful"] {
+  --emotion-accent: var(--w7-cyan);
+}
+.emotion-card[data-mood="tension"],
+.emotion-card[data-mood="ache"],
+.emotion-card[data-mood="drama"] {
+  --emotion-accent: var(--w7-crimson);
+}
+.emotion-card[data-mood="lift"],
+.emotion-card[data-mood="release"],
+.emotion-card[data-mood="wonder"] {
+  --emotion-accent: var(--w7-emerald);
+}
+.emotion-card[data-mood="dream"],
+.emotion-card[data-mood="mystery"] {
+  --emotion-accent: var(--w7-accent);
+}
+
+/* Quote Wall — Editorial Songwriter Aphorisms */
+.quote-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.quote-wall > blockquote,
+.quote-wall > .quote-card,
+.quote-wall > figure,
+.quote-wall > article {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  min-width: 0;
+  padding: 20px 20px 16px 22px;
+  border-radius: var(--w7-radius-md);
+  border: 1px solid var(--w7-border);
+  border-left: 3px solid var(--w7-warm-soft);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--w7-violet-bg) 34%, var(--w7-panel2)) 0%,
+    var(--w7-panel) 100%
+  );
+  box-shadow: var(--w7-bevel), var(--w7-shadow-sm);
+  overflow-wrap: anywhere;
+}
+
+.quote-wall > blockquote::before,
+.quote-wall > .quote-card::before,
+.quote-wall > figure::before,
+.quote-wall > article::before {
+  content: "\201C";
+  position: absolute;
+  top: 6px;
+  right: 14px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 2.6rem;
+  line-height: 1;
+  color: color-mix(in srgb, var(--w7-warm) 28%, transparent);
+  pointer-events: none;
+  user-select: none;
+}
+
+.quote-wall blockquote p,
+.quote-wall .quote-card p,
+.quote-wall figure blockquote,
+.quote-wall article p {
+  margin: 0;
+  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  font-style: italic;
+  font-size: 0.98rem;
+  line-height: 1.62;
+  color: var(--w7-text);
+  padding-right: 18px;
+}
+
+.quote-wall cite,
+.quote-wall figcaption,
+.quote-wall footer,
+.quote-wall .quote-author {
+  position: static;
+  display: block;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  min-height: 0;
+  font-style: normal;
+  font-size: 0.8rem;
+  font-weight: 620;
+  color: var(--w7-warm-soft);
+  letter-spacing: 0.01em;
+}
+
+.quote-wall cite::before,
+.quote-wall .quote-author::before {
+  content: "\2014\00A0";
+  color: var(--w7-muted);
+}
+
+/* Mobile polish for Songcraft Reference */
+@media (max-width: 640px) {
+  .songcraft-ref {
+    padding: 14px 12px;
+    gap: 14px;
+    margin-top: 16px;
+    border-radius: var(--w7-radius-md);
+  }
+
+  .blueprint-grid,
+  .quote-wall {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .blueprint-grid > *,
+  .blueprint-card,
+  .emotion-card,
+  .quote-wall > blockquote,
+  .quote-wall > .quote-card,
+  .quote-wall > figure,
+  .quote-wall > article {
+    padding: 14px;
+  }
+}
+
+/* ==========================================================================
+   5. Reduced Motion & Forced-Colors Accessibility
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .top nav a:hover,
+  .arrangement .actions button:hover:not(:disabled),
+  .blueprint-grid > *:hover,
+  .blueprint-card:hover,
+  .emotion-card:hover {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .top nav a,
+  .top nav .studio-guide-link,
+  .top nav .guide-link,
+  #instrument,
+  .arrangement .actions button,
+  .dock .tabs button,
+  .songcraft-ref,
+  .blueprint-grid > *,
+  .blueprint-card,
+  .emotion-card,
+  .quote-wall > blockquote,
+  .quote-wall > .quote-card {
+    border: 1px solid ButtonBorder;
+    box-shadow: none;
+  }
+
+  .top nav button[data-view="ear-lab"].active,
+  .top nav button[data-view="ear-lab"][aria-current="page"],
+  .top nav button[data-view="earlab"].active,
+  .top nav button[data-view="earlab"][aria-current="page"],
+  .top nav a.active,
+  .dock .tabs button[aria-pressed="true"]:not(.clip, .on),
+  .dock .tabs button[aria-selected="true"]:not(.clip, .on),
+  .dock .tabs button.active:not(.clip, .on),
+  .track-head button[data-act="mute"][aria-pressed="true"],
+  .track-head button[data-act="solo"][aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+    forced-color-adjust: none;
+  }
+
+  :is(
+      a,
+      button,
+      summary,
+      select,
+      input,
+      textarea,
+      [role="button"],
+      [role="tab"],
+      [role="slider"],
+      [tabindex]:not([tabindex="-1"])
+    ):focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* Keep the guide in view on phones without a second horizontal navigation strip. */
+@media (max-width: 660px) {
+  .top nav { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; overflow:visible; }
+  .top nav button, .top nav a { grid-column:span 2; padding-inline:2px; min-width:0; }
+  .top nav button[data-view="ear"], .top nav a.nav-guide-link { grid-column:span 3; }
+  .top nav button svg {display:none}
+  .dock .tabs {flex-wrap:wrap; justify-content:start;}
+  .dock .tabs button { padding-inline:8px; flex:1 0 auto; }
+  .transport .project {flex: 1 1 32%;}
+}
+.ear {max-width:1120px; margin-inline:auto;}
+.rack-tip { line-height:1.5; font-size:.84rem; color:var(--muted); }
+.pro-fx-control-pair { grid-template-columns: repeat(auto-fit,minmax(min(100%,145px),1fr)); }
+.pro-fx-module .amp-control-label { overflow:visible;white-space:normal; }
+.pro-fx-module .amp-control-head { flex-wrap:wrap; gap:4px; }
+.pro-fx-module .amp-slider:disabled { opacity:.4; cursor:default; }
+.pro-fx-module .amp-select { padding-right:2px; }
+.pro-fx-module .amp-control > input { margin-inline:0; padding-inline:0; }
+.pro-fx-module .amp-control > output { font-variant-numeric:tabular-nums; }
+.songcraft-ref .songcraft-ref__header {flex-wrap:wrap;}
+.songcraft-ref__body { display:grid;gap:1rem; min-width:0; }
+.songcraft-ref__group, .songcraft-blueprint { min-width:0; border-top:1px solid var(--border); padding-top:.75rem; }
+.songcraft-ref__group-title {font-weight:650;color:var(--text);}
+.songcraft-progs-grid,.songcraft-quotes-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:.75rem;margin-top:1rem}
+.songcraft-prog-card,.songcraft-quote {display:grid;gap:.5rem;align-content:start;margin:0; padding:1rem;border:1px solid var(--border);border-radius:12px;background:var(--panel2);overflow-wrap:anywhere}
+.songcraft-ref .songcraft-quote__text {margin:0;}
+.songcraft-ref .songcraft-quote__text p {font-size:1.05rem;color:var(--text);}
+.songcraft-quote__meta {display:grid;gap:.4rem;color:var(--muted)}
+.songcraft-prog-card__head, .songcraft-quote__head, .songcraft-bp-row__top,.songcraft-blueprint__meta {display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+.songcraft-prog-card__title {margin:0;font-size:1rem;}
+.songcraft-blueprints-list {margin-top:12px;}
+.songcraft-blueprint { padding-block:10px; }
+.songcraft-blueprint__title {font-weight:600;}
+.songcraft-blueprint__meta {margin-top:6px;}
+.songcraft-bp-row {margin-top:.6rem;}
+.songcraft-bp-row__energy {display:flex;align-items:center;gap:8px;font-size:.8rem}
+.songcraft-energy-track {display:block;height:7px;width:90px;background:var(--border);border-radius:8px;overflow:hidden}
+.songcraft-energy-fill {display:block;height:100%;background:var(--accent)}
+.songcraft-ref .tag {white-space:normal;}

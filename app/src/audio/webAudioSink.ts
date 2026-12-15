@@ -3,6 +3,8 @@ import type { Sink, TransportEvent } from "./transport.ts";
 
 import { pluckSource } from "./pluck.ts";
 import { renderEpianoVoice, renderAnalogSynthVoice, renderClapHit } from "./synthVoices.ts";
+import { isGuitarVoice, renderGuitarVoice } from "./guitarVoices.ts";
+import { renderBankVoice } from "./instrumentBank.ts";
 import { Channel } from "./mix.ts";
 export const samples = new Map<string, AudioBuffer>();
 type AudioEv = Extract<TransportEvent, { kind: "audio" }>;
@@ -149,6 +151,25 @@ export class WebAudioSink implements Sink {
   private tone(ev: NoteEv, at: number, dur: number): Voice {
     const ctx = this.ctx;
     const vel = (ev.velocity / 127) * dbToGain(ev.gainDb);
+    // Keep the original steel-string downstroke; picked chords use the softer
+    // finger attack, including when the track uses the default acoustic model.
+    if (ev.fingerstyle || !["guitar", "piano", "epiano", "synth", "pad", "bass", "drums"].includes(ev.instrument)) {
+      const safeDur = Number.isFinite(dur) ? Math.max(0.025, dur) : 0.4;
+      const { input, nodes } = this.out(ev.pan, dbToGain(ev.gainDb), at, this.bus(ev));
+      const ended = () => {
+        for (const node of nodes) node.disconnect();
+        this.voices.delete(voice);
+      };
+      // Both renderers also accept normalized velocities. Normalize here so
+      // MIDI velocities 1 and 2 never become full-volume accents.
+      const velocity = ev.velocity / 127;
+      const stop = isGuitarVoice(ev.instrument)
+        ? renderGuitarVoice(ctx, input, ev.pitch, at, safeDur, velocity, ev.instrument, { fingerstyle: ev.fingerstyle }, ended)
+        : renderBankVoice(ctx, input, ev.instrument, ev.pitch, at, safeDur, velocity, ended);
+      const voice: Voice = { end: at + safeDur + 0.45, stop: stop ?? ended };
+      if (stop) return voice;
+      ended();
+    }
     if (ev.instrument === "guitar") {
       const src = pluckSource(ctx, ev.pitch);
       const rawDur = Number.isFinite(dur) ? Math.max(0.025, dur) : 0.025;
