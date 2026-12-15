@@ -1,0 +1,139 @@
+.file-actions .menu .transfer-menu {
+  width: min(268px, calc(100vw - 24px));
+  margin-top: 5px;
+  padding: 8px;
+  max-height: min(72dvh, 560px);
+  overflow: auto;
+  background: #1c1f28;
+  box-shadow: 0 16px 40px #060813a8;
+}
+.transfer-menu small,
+.stem-dialog form > small {
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.transfer-menu small {
+  display: block;
+  padding: 8px 10px 4px;
+}
+.transfer-menu small:not(:first-child) {
+  border-top: 1px solid #383d49;
+  margin-top: 5px;
+}
+.file-actions .transfer-menu button {
+  border-radius: 7px;
+  min-height: 38px;
+  font-size: 0.875rem;
+  padding: 7px 10px;
+  text-align: left;
+}
+.file-actions .transfer-menu button:hover {
+  background: #363846;
+}
+.transfer-menu span {
+  margin-left: auto;
+  color: var(--muted);
+  font:
+    0.75rem ui-monospace,
+    monospace;
+}
+.stem-dialog {
+  width: min(480px, 94vw);
+  max-height: 92dvh;
+  border-radius: 16px;
+  padding: clamp(14px, 4vw, 26px);
+  background: linear-gradient(145deg, #242630, #171a22 60%);
+  box-shadow: 0 18px 70px #05060b88;
+}
+.stem-dialog h2 {
+  margin: 0.4em 0;
+}
+.stem-dialog p {
+  color: #c0c5d3;
+  margin: 0.6rem 0 1rem;
+  line-height: 1.5;
+}
+.stem-dialog fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.stem-dialog legend {
+  font-weight: 700;
+}
+.stem-picks,
+.stem-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.stem-picks {
+  margin: 8px 0;
+}
+.stem-actions {
+  justify-content: flex-end;
+}
+.stem-list {
+  max-height: 30dvh;
+  overflow: auto;
+  background: #101217;
+  border-radius: 10px;
+  border: 1px solid #3c404c;
+}
+.stem-dialog label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.stem-list label + label {
+  border-top: 1px solid #2a2d36;
+}
+.stem-list label:has(input:checked) {
+  background: #c0a9ff0c;
+}
+.stem-list span,
+.stem-message {
+  overflow-wrap: anywhere;
+}
+.stem-dialog input[type="checkbox"] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+}
+.stem-list small {
+  margin-left: auto;
+  color: var(--muted);
+  text-transform: uppercase;
+  font-size: 0.71rem;
+}
+.stem-dialog .stem-hint {
+  font-size: 0.83rem;
+  margin-top: 0;
+}
+.stem-dialog .stem-message {
+  color: #b2e6dd;
+  font-weight: 600;
+}
+.stem-dialog progress {
+  width: 100%;
+  accent-color: #6bcdb9;
+}
+@media (max-width: 650px) {
+  .file-actions .menu .transfer-menu {
+    position: fixed;
+    top: 94px;
+    right: 12px;
+    max-height: calc(100dvh - 110px);
+  }
+  .file-actions .transfer-menu button {
+    min-height: 44px;
+  }
+}

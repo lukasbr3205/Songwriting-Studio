@@ -115,6 +115,27 @@ function open(project: Project, legacy: string): Session {
   sessions.set(project.id, session);
   return session;
 }
+/** Include the latest edit even if browser autosave ran out of space. */
+export function songbookSnapshot(id: string): unknown {
+  const session = sessions.get(id);
+  if (session) return structuredClone(session.book);
+  try {
+    return JSON.parse(localStorage.getItem(key(id)) ?? "null");
+  } catch {
+    throw Error("Cannot read the songbook for this backup. Use File → Export project JSON for project data only.");
+  }
+}
+
+export function lyricPages(project: Project, legacy: string) {
+  try {
+    return open(project, legacy).book.entries
+      .filter(entry => ["Lyrics", "Verse", "Chorus", "Bridge"].includes(entry.kind) && entry.body.trim())
+      .map(({title,body,kind})=>({title:title || kind,body}));
+  } catch {
+    return [];
+  }
+}
+
 function persist(s: Session) {
   try {
     localStorage.setItem(key(s.project.id), JSON.stringify(s.book));

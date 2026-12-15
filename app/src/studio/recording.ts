@@ -110,14 +110,14 @@ export function mixControls(t: Track) {
 }
 
 const loading = new Map<string, Promise<void>>();
-export async function prepareAudio(p: Project, db?: ProjectStore) {
+export async function prepareAudio(p: Project, db?: ProjectStore, retainOthers = false) {
   // Retain only this project’s decoded clips. Deleted clips can be reloaded on undo/play.
   const ids = new Set(
     p.tracks.flatMap((t) =>
       t.clips.flatMap((c) => (c.kind === "audio" ? [c.audioId] : [])),
     ),
   );
-  for (const id of samples.keys()) if (!ids.has(id)) samples.delete(id);
+  if (!retainOthers) for (const id of samples.keys()) if (!ids.has(id)) samples.delete(id);
   const audible = new Set(audibleTracks(p.tracks));
   let missing = 0;
   for (const track of p.tracks)

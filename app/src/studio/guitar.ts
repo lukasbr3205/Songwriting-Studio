@@ -1,3 +1,4 @@
+import { GuitarLibrary, nameLimit, type GuitarIdea } from "./guitarLibrary.ts";
 import { INSTRUMENT_CATALOG } from "../audio/instrumentBank.ts";
 import { isGuitarVoice } from "../audio/guitarVoices.ts";
 import {
@@ -348,6 +349,7 @@ function loadFromClipChord(clip: ChordClip | undefined, index: number) {
 export function resetGuitarWorkbench() {
   instrument = "guitar";
   lastSound = "";
+  libraryMessage = ideaLabel = "";
   capo = 0;
   variation = 0;
   selected = 0;
@@ -602,6 +604,92 @@ function renderFretboard(
   );
 }
 
+const library = new GuitarLibrary();
+let savedIdea: GuitarIdea | undefined;
+let ideaLabel = "";
+let libraryMessage = "";
+
+export function savedGuitarPreview(): GuitarWorkbenchSnapshot {
+  if (!savedIdea) throw Error("Choose a saved guitar idea.");
+  return { ...savedIdea, frets: [...savedIdea.frets], selected, patternError: null };
+}
+
+function renderLibrary() {
+  let entries: readonly GuitarIdea[];
+  try {
+    entries = library.read();
+  } catch {
+    return '<p class="gtr-hint">Saved ideas are unavailable. Check browser storage. You can still apply ideas to a chord.</p>';
+  }
+  savedIdea = entries.find(v => v.name === savedIdea?.name) ?? entries[0];
+  const item = savedIdea;
+  let controls = "";
+  if (item) {
+    const sound = INSTRUMENT_CATALOG.find(i => i.id === item.instrument)?.label ?? "Guitar";
+    const position = item.frets.map(f => f < 0 ? "×" : f).join(" ");
+    const step = STEP_OPTIONS.find(([t]) => t === item.stepTicks)?.[1] ?? item.stepTicks + " ticks";
+    controls =
+      '<label>Saved ideas (' + entries.length + ')<select id="gtr-library-select">' +
+      options(entries.map(v => [v.name, v.name]), item.name) +
+      '</select></label>' +
+      '<div class="gtr-idea-summary"><span>' + esc(item.adoptedSymbol ?? "Custom") +
+      ' · ' + esc(sound) + (item.capo ? ' · Capo ' + item.capo : '') + '</span>' +
+      '<code aria-label="Frets, low to high">' + position + '</code>' +
+      '<code>' + (item.pattern === "strum" ? "Strum" : step + " · " + esc(item.pattern)) + '</code></div>' +
+      '<div class="gtr-idea-tools">' +
+      '<button type="button" data-act="gtr-hear-saved" title="Compare with Audition without replacing your edits">Hear saved</button>' +
+      '<button type="button" data-gtr-act="load-idea" title="Load the shape, capo, sound and picking into the workbench">Load idea</button>' +
+      '<button type="button" data-gtr-act="load-pattern" title="Keep your current shape, capo and guitar sound">Pattern only</button>' +
+      '<button type="button" data-gtr-act="delete-idea">Remove</button></div>';
+  }
+  return '<section class="gtr-library" aria-labelledby="gtr-library-title">' +
+    '<h3 id="gtr-library-title">My guitar ideas</h3>' +
+    '<div class="gtr-save-row"><input id="gtr-library-name" type="text" aria-label="Guitar idea name" placeholder="Name this idea (optional)" autocomplete="off" maxlength="' +
+    nameLimit + '" value="' + esc(ideaLabel) + '">' +
+    '<button type="button" data-gtr-act="save-idea">Save idea</button></div>' +
+    '<small class="gtr-hint">Shapes and patterns stay in this browser. Load to experiment, then apply to change the song.</small>' +
+    (libraryMessage ? '<small class="gtr-idea-message">' + esc(libraryMessage) + '</small>' : '') +
+    controls + '</section>';
+}
+
+function libraryAction(act: string) {
+  let focus = '[data-gtr-act="' + act + '"]';
+  try {
+    if (act === "save-idea") {
+      savedIdea = library.save(ideaLabel, guitarWorkbenchState());
+      libraryMessage = "Saved " + savedIdea.name + ".";
+      ideaLabel = "";
+    } else if (savedIdea && act === "delete-idea") {
+      if (!confirm("Remove “" + savedIdea.name + "” from your saved ideas? The song will stay the same.")) return;
+      library.remove(savedIdea);
+      libraryMessage = "Removed " + savedIdea.name + ".";
+      savedIdea = undefined;
+      focus = "#gtr-library-select";
+    } else if (savedIdea) {
+      const full = act === "load-idea";
+      if (full) {
+        customFrets = [...savedIdea.frets];
+        capo = savedIdea.capo;
+        instrument = savedIdea.instrument;
+        adoptedSymbol = savedIdea.adoptedSymbol;
+        variation = 0;
+        fitWindow(customFrets);
+      }
+      patternPreset = matchPreset(savedIdea.pattern);
+      if (patternPreset !== "strum") patternText = savedIdea.pattern;
+      stepTicks = savedIdea.stepTicks;
+      patternError = null;
+      libraryMessage = (full ? "Loaded " : "Loaded the pattern from ") + savedIdea.name + ". Audition to compare.";
+      focus = '[data-act="gtr-audition"]';
+    }
+  } catch (error) {
+    libraryMessage = (error as Error).message;
+    focus = "#gtr-library-name";
+  }
+  rerenderGrips([focus, "#gtr-library-name"], libraryMessage);
+  document.querySelector<HTMLElement>("#guitar-grips :focus")?.scrollIntoView({ block: "nearest" });
+}
+
 function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
   lastDraft = draft;
   lastKey = key;
@@ -807,6 +895,7 @@ function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
     (!isGuitarTrack && hasClip
       ? '<small class="gtr-hint">Applying saves the voicing and pattern and switches this track to the selected guitar sound.</small>'
       : "") +
+    renderLibrary() +
     "</div>" +
     "</div>"
   );
@@ -906,6 +995,7 @@ function patchPatternValidation() {
   document
     .querySelectorAll<HTMLButtonElement>('#guitar-grips [data-act^="gtr-"]')
     .forEach((btn) => {
+      if (btn.dataset.act === "gtr-hear-saved") return;
       const needsClip =
         btn.dataset.act === "gtr-apply-clip" ||
         btn.dataset.act === "gtr-add-track";
@@ -917,6 +1007,12 @@ function patchPatternValidation() {
 }
 
 if (typeof document !== "undefined") {
+  document.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing && e.target instanceof HTMLInputElement && e.target.id === "gtr-library-name") {
+      e.preventDefault();
+      libraryAction("save-idea");
+    }
+  });
   // One tab stop for the whole neck. Arrow keys move between positions.
   document.addEventListener("focusin", (e) => {
     const target = e.target;
@@ -929,6 +1025,10 @@ if (typeof document !== "undefined") {
     target.tabIndex = 0;
   });
   document.addEventListener("input", (e) => {
+    if (e.target instanceof HTMLInputElement && e.target.id === "gtr-library-name") {
+      ideaLabel = e.target.value;
+      return;
+    }
     if (
       e.target instanceof HTMLTextAreaElement &&
       e.target.id === "chord-draft"
@@ -955,7 +1055,11 @@ if (typeof document !== "undefined") {
     const currentDraft =
       document.querySelector<HTMLTextAreaElement>("#chord-draft")?.value ??
       lastDraft;
-    if (x.id === "gtr-sound" && isGuitarVoice(x.value)) {
+    libraryMessage = "";
+    if (x.id === "gtr-library-select") {
+      try { savedIdea = library.read().find(v => v.name === x.value); }
+      catch { savedIdea = undefined; }
+    } else if (x.id === "gtr-sound" && isGuitarVoice(x.value)) {
       instrument = x.value;
     } else if (x.id === "guitar-capo") {
       const nextCapo = Number(x.value);
@@ -1015,6 +1119,11 @@ if (typeof document !== "undefined") {
     );
     if (!btn || !btn.closest("#guitar-grips")) return;
     const act = btn.dataset.gtrAct;
+    if (act && ["save-idea", "load-idea", "load-pattern", "delete-idea"].includes(act)) {
+      libraryAction(act);
+      return;
+    }
+    libraryMessage = "";
     const draftEl = document.querySelector<HTMLTextAreaElement>("#chord-draft");
     const info = currentFretsFor(draftEl?.value ?? lastDraft);
     const fbKey = btn.dataset.fbKey;

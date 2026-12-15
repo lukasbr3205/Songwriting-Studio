@@ -6,6 +6,7 @@ export interface AudioBlob { data: ArrayBuffer; mime: string }
 
 export interface ProjectStore {
   save(project: Project): Promise<void>;
+  addWithAudio(project: Project, recordings: ReadonlyMap<string, AudioBlob>): Promise<void>;
   load(id: string): Promise<Project | undefined>;
   list(): Promise<ProjectSummary[]>;
   remove(id: string): Promise<void>;
@@ -66,6 +67,24 @@ export class IndexedDbProjectStore implements ProjectStore {
     await done(tx);
   }
 
+  /** A duplicate key or quota failure must roll back the complete restore. */
+  async addWithAudio(project: Project, recordings: ReadonlyMap<string, AudioBlob>): Promise<void> {
+    const valid = parseProject(project);
+    const db = await this.open();
+    const tx = db.transaction(["projects", "audio"], "readwrite");
+    try {
+      const record: ProjectRecord = { id: valid.id, name: valid.name, updatedAt: this.now(), data: valid };
+      tx.objectStore("projects").add(record);
+      const audio = tx.objectStore("audio");
+      for (const [id, { mime, data }] of recordings) audio.add({ id, mime, data });
+    } catch (error) {
+      // A synchronous structured-clone failure will not abort a transaction by itself.
+      tx.abort();
+      throw error;
+    }
+    await done(tx);
+  }
+
   async load(id: string): Promise<Project | undefined> {
     const db = await this.open();
     const rec = (await request(db.transaction("projects").objectStore("projects").get(id))) as ProjectRecord | undefined;
@@ -115,6 +134,17 @@ export class MemoryProjectStore implements ProjectStore {
   private now: () => number;
   constructor(now: () => number = () => Date.now()) { this.now = now; }
   async save(p: Project) { const v = parseProject(p); this.projects.set(v.id, { id: v.id, name: v.name, updatedAt: this.now(), data: structuredClone(v) }); }
+  async addWithAudio(project: Project, recordings: ReadonlyMap<string, AudioBlob>) {
+    const valid = parseProject(project);
+    if (this.projects.has(valid.id)) throw Error("Project already exists.");
+    const copies: AudioRecord[] = [];
+    for (const [id, { mime, data }] of recordings) {
+      if (this.audio.has(id)) throw Error("Audio already exists.");
+      copies.push({ id, mime, data: data.slice(0) });
+    }
+    this.projects.set(valid.id, { id: valid.id, name: valid.name, updatedAt: this.now(), data: valid });
+    for (const rec of copies) this.audio.set(rec.id, rec);
+  }
   async load(id: string) { const r = this.projects.get(id); return r ? parseProject(structuredClone(r.data)) : undefined; }
   async list() { return [...this.projects.values()].map(({ id, name, updatedAt }) => ({ id, name, updatedAt })).sort((a, b) => b.updatedAt - a.updatedAt); }
   async remove(id: string) { this.projects.delete(id); }

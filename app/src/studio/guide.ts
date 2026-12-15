@@ -887,6 +887,139 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     proTip:
       "To preserve an isolated take, solo its track and export WAV. Check that all other tracks are silent first.",
   },
+  {
+    id: "rehearsal",
+    title: "Section rehearsal · Chords and lyrics",
+    category: "Studio Tools",
+    plainEnglish: "Hear one section on repeat while you follow its chords, guitar frets and your own lyrics.",
+    whatItDoes: "Select a chord clip in Arrangement and choose Rehearse. Choose a different loop section or click a chord to jump straight to it.",
+    controls: [
+      { name: "Studio mix", description: "Practice with the arrangement at its recorded tempo. The mixer’s mute and solo choices still apply." },
+      { name: "Guitar only", description: "Play the chord clip on its own at 50%, 75%, 90% or full speed. The guide keeps your chords, capo and picking pattern. The project tempo stays unchanged." },
+      { name: "Songbook", description: "Choose a verse, chorus, bridge or lyrics entry. Match the entry title to your section name to show it automatically when you change sections." },
+    ],
+    whenToUse: "Work on a difficult entrance, a tricky change of fingering or the placement of a lyric over a moving bass.",
+    safeStartingSettings: "Choose Guitar only at 75%. Sing one vowel over the last two chords. Add the words once you can land the first note of the loop again.",
+    proTip: "Switch back to Studio mix. Listen for a word the drums cover up. Try moving that word one syllable earlier before changing the mix.",
+  },
+  {
+    id: "guitar-ideas",
+    title: "My guitar ideas · Saved shapes and picking",
+    category: "Instruments",
+    plainEnglish: "Keep a voicing and its picking pattern ready for other songs in this browser.",
+    whatItDoes: "Open Guitar, edit the fretboard and choose a sound. Enter a name under My guitar ideas and choose Save idea.",
+    controls: [
+      { name: "Hear saved", description: "Listen to the saved idea without replacing the shape you are editing." },
+      { name: "Pattern only", description: "Try the saved picking order and subdivision on your current chord. Your guitar sound, frets and capo stay in place." },
+      { name: "Load idea", description: "Recall the full shape, sound, capo and picking. Apply it to a chord or clip when you want the arrangement to change." },
+    ],
+    whenToUse: "Compare two ways to play the same harmony while keeping your melody steady.",
+    safeStartingSettings: "Save one open voicing and one inversion. Hum the same note against both and listen to how the low string changes its character.",
+    proTip: "Up to 100 ideas stay in this browser. Apply favorites to a project before exporting a .pocket file to take the played parts with you.",
+  },
+  {
+    id: "sing-it-back",
+    title: "Sing it back · Pitch matching",
+    category: "Studio Tools",
+    plainEnglish:
+      "Hear one note, sing it from memory and watch how closely your voice matches it.",
+    whatItDoes:
+      "Open Ear Lab → Sing it back. Pick a comfortable target from E2 to C5. Play the reference, wait for it to fade, then start the mic and hum.",
+    controls: [
+      {
+        name: "Target and Hear note",
+        description:
+          "Pick a pitch near your speaking voice. Hear note plays it with the microphone off so the speaker cannot earn a match.",
+      },
+      {
+        name: "Start mic and Stop mic",
+        description:
+          "Allow microphone access to see your note and distance from the target. Pitch detection stays on this device. The coach saves no audio.",
+      },
+      {
+        name: "Pitch meter",
+        description:
+          "A semitone spans 100 cents. Negative numbers mean low, positive numbers mean high. Stay within 25 cents of the target for 0.8 seconds to match it.",
+      },
+      {
+        name: "Next note",
+        description:
+          "Move up or down by at most a fifth. The mic turns off after a match, after 45 seconds of listening or when you close the exercise.",
+      },
+    ],
+    whenToUse: "Before recording a melody with a tricky first note.",
+    safeStartingSettings:
+      "Choose an easy pitch, use headphones and hum quietly. If you see a difference near 1,200 cents, move the target an octave closer to your voice.",
+    proTip:
+      "Try a phrase that begins on the target. Sing its first word without looking at the meter, then check where you landed.",
+  },
+  {
+    id: "backup",
+    title: "Portable song backup (.pocket)",
+    category: "Studio Tools",
+    plainEnglish:
+      "Take one editable song, its recordings and its Songbook to another browser or device.",
+    whatItDoes:
+      "Choose File → Back up song to download a .pocket file. It includes the arrangement, track settings, take stars, Songbook entries and up to 20 saved revisions per entry.",
+    controls: [
+      {
+        name: "Original recordings",
+        description:
+          "The backup contains each referenced recording in full, including muted takes and parts you trimmed out of a clip. The file is unencrypted. Keep it private.",
+      },
+      {
+        name: "Restore a copy",
+        description:
+          "Choose File → Restore a copy and select the file. The studio verifies it and gives the restored project and recordings fresh IDs, leaving the original song intact.",
+      },
+      {
+        name: "What stays in the browser",
+        description:
+          "The backup covers one project. Global lesson progress and your saved guitar library stay in the original browser. Export project JSON also leaves recordings and Songbook text behind.",
+      },
+      {
+        name: "Backup limits",
+        description:
+          "Allow up to 256 MiB of audio across 2,048 recordings and 16 MiB for the project, Songbook and file metadata. Keep room in browser storage for the restored copy.",
+      },
+    ],
+    whenToUse: "Before changing devices, clearing site data or making major edits.",
+    safeStartingSettings:
+      "Save locally first. Restore a test copy, play a take and check a Songbook revision before depending on the backup.",
+    proTip:
+      "If someone only needs to hear your song, share an exported WAV mix. Private takes and earlier lyric drafts stay with you.",
+  },
+  {
+    id: "stems",
+    title: "Separate WAV tracks · Stems for GarageBand",
+    category: "Studio Tools",
+    plainEnglish:
+      "Download a ZIP with one stereo WAV per chosen track so you can remix the song in another studio.",
+    whatItDoes:
+      "Choose File → Separate WAV tracks. Every file starts at zero, preserves leading silence and lasts through the project plus a two-second tail. The format is 44.1 kHz, 16-bit stereo.",
+    controls: [
+      {
+        name: "Audible, All and None",
+        description:
+          "Audible follows the current mute and solo settings. All includes muted parts with playable clips. Choose None to start a custom selection.",
+      },
+      {
+        name: "Include track effects",
+        description:
+          "Clear this to bypass track effects. Gain, pan and master processing remain on. Each track renders in solo, so summing the files may sound different from the full mix.",
+      },
+      {
+        name: "Download ZIP",
+        description:
+          "The project can run up to ten minutes, with up to 30,000 scheduled voices per render. If the WAV selection exceeds 512 MiB, export smaller batches without changing the arrangement.",
+      },
+    ],
+    whenToUse: "To hand off a vocal, guitar and backing parts for separate processing.",
+    safeStartingSettings:
+      "Unzip the download. In GarageBand, place each WAV on its own audio track with its left edge at bar 1. Leave the silence before late entrances in place.",
+    proTip:
+      "Export a WAV mix as a reference too. Compare the first downbeat and a late chorus against the imported tracks, then mute the reference while mixing.",
+  },
 ] as const;
 
 const CATEGORY_BADGE_CLASS: Readonly<Record<GuideCategory, string>> = {

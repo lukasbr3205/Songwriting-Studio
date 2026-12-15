@@ -17,6 +17,9 @@
     <link rel="stylesheet" href="./take-comping.css" />
     <link rel="stylesheet" href="./ear-trainer.css" />
     <link rel="stylesheet" href="./wave7-polish.css" />
+    <link rel="stylesheet" href="./pitch-coach.css" />
+    <link rel="stylesheet" href="./transfer.css" />
+    <link rel="stylesheet" href="./rehearsal.css" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to workspace</a>
@@ -38,7 +41,7 @@
       <nav aria-label="Workspace">
         <button data-view="studio" data-icon="studio">Studio</button
         ><button data-view="lessons" data-icon="learn">Lessons</button
-        ><button data-view="journal" data-icon="book">Songbook</button><button data-view="ear">Ear Lab</button><a class="nav-guide-link" href="./guide.html" target="_blank" rel="noopener">Studio Guide ↗</a>
+        ><button data-view="journal" data-icon="book">Songbook</button><button data-view="ear" data-icon="audio">Ear Lab</button><a class="nav-guide-link" href="./guide.html" target="_blank" rel="noopener">Studio Guide ↗</a>
       </nav>
       <div class="file-actions">
         <button title="Quick start and shortcuts" data-act="help">?</button
@@ -53,14 +56,22 @@
         </button>
         <details class="menu">
           <summary>File</summary>
-          <div>
-            <button data-act="import">Import project JSON</button
-            ><button id="audio-import">Add audio</button
-            ><button data-act="export">Export project JSON</button
-            ><button data-act="midi">Export MIDI</button
-            ><button id="wav-export">Export WAV</button>
+          <div class="transfer-menu">
+            <small>Project &amp; recordings</small>
+            <button data-act="backup" data-icon="save" aria-describedby="backup-privacy">Back up song <span>.pocket</span></button>
+            <p id="backup-privacy">Includes full takes, even trimmed or muted audio, and songbook history. Keep this unencrypted file private.</p>
+            <button data-act="restore" data-icon="folder">Restore a copy</button>
+            <small>Audio &amp; instruments</small>
+            <button id="audio-import">Add audio</button>
+            <button id="wav-export">Export WAV mix</button>
+            <button data-act="stems">Separate WAV tracks <span>.zip</span></button>
+            <button data-act="midi">Export MIDI</button>
+            <small>Project data only</small>
+            <button data-act="import">Import project JSON</button>
+            <button data-act="export">Export project JSON</button>
           </div>
         </details>
+        <input hidden id="restore-file" type="file" accept=".pocket" />
         <input
           hidden
           id="import-file"
@@ -189,8 +200,9 @@
       </p>
       <p>
         Save before leaving. Your projects and recordings stay in this browser.
-        File exports MIDI for instruments, WAV for the mix and JSON for project
-        data. Back up songbook text separately.
+        Choose File → Back up song to take the project, songbook and recordings
+        with you. Restore a copy opens a new project. For GarageBand, export
+        separate WAV tracks and line them up at bar 1.
       </p>
       <h3>Shortcuts</h3>
       <p>
