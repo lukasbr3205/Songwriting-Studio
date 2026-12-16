@@ -1,3 +1,5 @@
+import { initTheme } from "./theme.ts";
+import type { Effects } from "../storage/project.ts";
 const pitchName = (p: number) =>
   ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][p % 12] +
   (Math.floor(p / 12) - 1);
@@ -60,13 +62,38 @@ import {
   formatPan,
 } from "./mixerConsole.ts";
 import { isGuitarVoice } from "../audio/guitarVoices.ts";
-import { renderInstrumentOptionsHtml, getInstrumentMeta } from "../audio/instrumentBank.ts";
+import { INSTRUMENT_CATALOG, renderInstrumentOptionsHtml, getInstrumentMeta } from "../audio/instrumentBank.ts";
+import { TONE_RECIPES } from "./smartSearch/toneRecipes.ts";
+import { runSmartSearch, type SearchCategoryFilter, type SmartSearchResponse } from "./smartSearch/engine.ts";
+import { renderSmartSearchModal } from "./smartSearch/ui.ts";
+import { renderSoundBrowser, type SoundBrowserState } from "./soundBrowser.ts";
+import { voiceChord } from "../theory/voicing.ts";
+import { transposeChord } from "../theory/chords.ts";
+import {
+  createInitialMelodyState,
+  extractChordBlocksFromProject,
+  toggleMelodyNoteAt,
+  resizeMelodyNote,
+  shiftMelodyNotePitch,
+  deleteMelodyNote,
+  clearMelodyNotes,
+  undoMelody,
+  redoMelody,
+  melodyNotesToMidiClip,
+  midiClipToMelodyNotes,
+  type MelodyBuilderState,
+  type MelodyMode,
+} from "./melody/melodyState.ts";
+import { getCommonKeyChanges, transposeMidiNotes } from "./melody/modulations.ts";
+import { generateMelodyStarter, type MelodyStarterStyle } from "./melody/melodyGenerators.ts";
+import { MELODY_STUDY_EXAMPLES, renderMelodyBuilderView } from "./melody/melodyView.ts";
 import { PRO_FX_PRESETS, formatFxReadout, renderProFxRack, type ProFxSliderKey } from "./ampRackUi.ts";
 import { takeAction, resetCompDraft, renderTakeCompPanel } from "./takeComping.ts";
 import {
   createInitialEarLabState,
   nextEarQuestion,
   renderEarLabPanel,
+  type PlaybackEvent,
   setIntervalDirection,
   submitEarAnswer,
   switchEarMode,
@@ -101,6 +128,32 @@ import {
   renderVideoLibrary,
   renderRecommendedArticles,
 } from "./lessonEnrichUi.ts";
+import { getLessonQuiz, type QuizSessionState } from "./curriculum/quizzes/index.ts";
+import {
+  createQuizSession,
+  answerQuizQuestion,
+  nextQuizQuestion,
+  prevQuizQuestion,
+  jumpToQuizQuestion,
+  computeQuizSummary,
+  retryMissedQuestions,
+  loadQuizProgress,
+  saveQuizProgress,
+  renderLessonQuizPanel,
+} from "./curriculum/quizzes/quizUi.ts";
+import {
+  createFetSession,
+  updateFetConfig,
+  applyFetPreset,
+  toggleFetDegree,
+  answerFetQuestion,
+  nextFetQuestion,
+  restartFetWithMissed,
+  type FetState,
+  type FetMode,
+  type FetCadenceId,
+} from "./functionalEarTrainer.ts";
+import { renderFunctionalEarPanel } from "./functionalEarUi.ts";
 import {
   starterProject,
   makeTrack,
@@ -165,9 +218,44 @@ const sessionLibrary = new SessionLibrary();
 let showSessions = location.hash === "#sessions";
 let libraryScroll = 0;
 let project = demo(),
-  view: "studio" | "lessons" | "journal" | "ear" = showSessions ? "lessons" : "studio";
+  view: "studio" | "melody" | "lessons" | "journal" | "ear" = showSessions ? "lessons" : "studio";
 let earLab: EarLabState = createInitialEarLabState();
+let fetState: FetState = createFetSession();
+const quizSessions: Record<string, QuizSessionState> = {};
+function getQuizSession(lessonId: string): QuizSessionState {
+  if (!quizSessions[lessonId]) {
+    quizSessions[lessonId] = createQuizSession(lessonId, getLessonQuiz(lessonId));
+  }
+  return quizSessions[lessonId];
+}
+initTheme();
+async function playEarEvents(events: readonly PlaybackEvent[], label = "Playing Ear Lab…") {
+  const token = auditionToken;
+  if (transport?.state === "playing") transport.pause();
+  const sink = ensureSink();
+  await sink.resume();
+  if (token !== auditionToken) return;
+  const base = sink.ctx.currentTime + 0.04;
+  for (const ev of events) {
+    for (const pitch of ev.pitches) {
+      auditionHandles.push(sink.schedule(
+        { kind: "note", tick: 0, durationTicks: 480, pitch, velocity: 96, trackId: "__ear_lab__", instrument: "piano", drum: false, gainDb: -5, pan: 0 },
+        base + ev.offsetSec,
+        Math.max(0.15, ev.durationSec),
+      ));
+    }
+  }
+  status(label);
+}
 const starredTakes = new Set<string>();
+let smartSearchOpen = false;
+let smartSearchQuery = "";
+let smartSearchFilter: SearchCategoryFilter = "all";
+let lastSmartSearchResponse: SmartSearchResponse | null = null;
+let soundBrowserState: SoundBrowserState = { category: "All", query: "" };
+let melodyState: MelodyBuilderState = createInitialMelodyState(project);
+let melodyPlaying = false;
+let melodyPlayTimer: ReturnType<typeof setTimeout> | null = null;
 let trackId = project.tracks[0].id,
   clipId = project.tracks[0].clips[0]?.id ?? "";
 let draft = "Dmaj7 Gadd9 Bm7 A",
@@ -321,6 +409,10 @@ function sync(old?: Project) {
   if (!loop && tick() > endTick()) seek(0);
   updateLoop();
 }
+function syncMelodyKey(old: Project) {
+  if (old.key !== project.key) melodyState = { ...melodyState, key: project.key };
+  if (old.mode !== project.mode) melodyState = { ...melodyState, mode: project.mode };
+}
 function replace(p: Project, message: string) {
   const checked = parseProject(p);
   const old = project;
@@ -328,6 +420,7 @@ function replace(p: Project, message: string) {
   if (undo.length > 80) undo.shift();
   redo = [];
   project = checked;
+  if (view !== "melody") syncMelodyKey(old);
   dirty = true;
   repairSelection();
   sync(old);
@@ -370,6 +463,7 @@ function load(p: Project, existing = true) {
     if (typeof id==="string") starredTakes.add(id);
   customLoop = undefined;
   project = parseProject(p);
+  melodyState = createInitialMelodyState(project);
   draft = "";
   beats = 4;
   dock = "Harmony";
@@ -399,6 +493,7 @@ function history(back: boolean) {
   to.push(structuredClone(project));
   const old = project;
   project = p;
+  syncMelodyKey(old);
   dirty = true;
   repairSelection();
   const c = clip();
@@ -426,6 +521,7 @@ function switchView(v: typeof view) {
   view = v;
   render();
   window.scrollTo(0, 0);
+  if (v !== "journal" && v !== "lessons") status("Ready");
   if (v === "journal")
     status(
       "Save this project to reopen its songbook. Entries autosave locally.",
@@ -438,11 +534,191 @@ function ensureSink(): WebAudioSink {
 function stopAudition() {
   stopPitchCoach();
   auditionToken++;
+  melodyPlaying = false;
+  if (melodyPlayTimer !== null) { clearTimeout(melodyPlayTimer); melodyPlayTimer = null; }
   for (const h of auditionHandles) sink?.cancel(h);
   auditionHandles = [];
   // A paused transport keeps its channel graph. Release it before the next
   // preview so changed amp and EQ settings are audible on the same track.
   if (transport?.state !== "playing") sink?.resetTracks();
+}
+function renderSmartSearchHost(focusInput = false) {
+  const host = document.getElementById("smart-search-host");
+  if (!host) return;
+  const activeEl = document.activeElement as HTMLInputElement | null;
+  const hadFocus = activeEl?.id === "smart-search-input";
+  const selStart = hadFocus ? activeEl.selectionStart : null;
+  const selEnd = hadFocus ? activeEl.selectionEnd : null;
+  if (!smartSearchOpen) {
+    host.innerHTML = "";
+    return;
+  }
+  const resp = runSmartSearch(smartSearchQuery, smartSearchFilter);
+  lastSmartSearchResponse = resp;
+  host.innerHTML = renderSmartSearchModal(resp, true, track()?.name);
+  if (focusInput || hadFocus) {
+    const inp = document.getElementById("smart-search-input") as HTMLInputElement | null;
+    if (inp) {
+      inp.focus({ preventScroll: true });
+      if (hadFocus && selStart !== null && selEnd !== null) {
+        try { inp.setSelectionRange(selStart, selEnd); } catch {}
+      }
+    }
+  }
+}
+async function auditionInstrument(instrumentId: string, fxOverride?: Effects) {
+  stopAudition();
+  const token = auditionToken;
+  if (transport?.state === "playing") transport.pause();
+  const s = ensureSink();
+  await s.resume();
+  if (token !== auditionToken) return;
+  const meta = getInstrumentMeta(instrumentId === "audio" ? "choir-aah" : instrumentId);
+  const t0 = s.now() + 0.02;
+  const isDrum = Boolean(meta.isDrum || instrumentId === "drums");
+  const isBass = meta.category === "Bass";
+  const notes = isDrum
+    ? [
+        { pitch: 36, offset: 0, dur: 0.25, vel: 112 },
+        { pitch: 42, offset: 0.18, dur: 0.14, vel: 84 },
+        { pitch: 38, offset: 0.36, dur: 0.25, vel: 108 },
+        { pitch: 42, offset: 0.54, dur: 0.14, vel: 88 },
+        { pitch: 36, offset: 0.72, dur: 0.28, vel: 115 },
+      ]
+    : isBass
+      ? [
+          { pitch: 36, offset: 0, dur: 0.34, vel: 104 },
+          { pitch: 43, offset: 0.36, dur: 0.32, vel: 96 },
+          { pitch: 45, offset: 0.7, dur: 0.32, vel: 98 },
+          { pitch: 48, offset: 1.04, dur: 0.52, vel: 102 },
+        ]
+      : [
+          { pitch: 60, offset: 0, dur: 0.72, vel: 92 },
+          { pitch: 64, offset: 0.16, dur: 0.68, vel: 88 },
+          { pitch: 67, offset: 0.32, dur: 0.66, vel: 90 },
+          { pitch: 72, offset: 0.48, dur: 0.78, vel: 96 },
+        ];
+  for (const n of notes) {
+    auditionHandles.push(
+      s.schedule(
+        {
+          kind: "note",
+          tick: 0,
+          durationTicks: 240,
+          pitch: n.pitch,
+          velocity: n.vel,
+          trackId: "__ss_audition__",
+          instrument: meta.id,
+          drum: isDrum,
+          gainDb: -4,
+          pan: 0,
+          fx: fxOverride,
+        },
+        t0 + n.offset,
+        n.dur,
+      ),
+    );
+  }
+  status("Auditioning " + meta.label);
+}
+async function auditionMelodyPitch(pitch: number) {
+  const s = ensureSink();
+  await s.resume();
+  const meta = getInstrumentMeta(melodyState.instrument);
+  const t0 = s.now() + 0.01;
+  auditionHandles.push(
+    s.schedule(
+      {
+        kind: "note",
+        tick: 0,
+        durationTicks: 240,
+        pitch: clamp(Math.round(pitch), 24, 108),
+        velocity: 98,
+        trackId: "__mel_audition__",
+        instrument: meta.id,
+        drum: false,
+        gainDb: -3,
+        pan: 0,
+      },
+      t0,
+      0.42,
+    ),
+  );
+}
+async function playMelodyWithChords() {
+  stopAudition();
+  const token = auditionToken;
+  if (transport?.state === "playing") transport.pause();
+  const s = ensureSink();
+  await s.resume();
+  if (token !== auditionToken) return;
+  melodyPlaying = true;
+  render();
+  const bpm = project.tempoMap[0]?.bpm ?? 100;
+  const secPerStep = (60 / bpm) * (melodyState.stepTicks / PPQ);
+  const extracted = extractChordBlocksFromProject(project, trackId, clipId, melodyState.stepTicks);
+  const totalSteps = Math.max(melodyState.totalSteps, extracted.totalSteps);
+  const t0 = s.now() + 0.04;
+  // Schedule synchronized Studio chord progression underneath
+  for (const blk of extracted.blocks) {
+    const voiced = voiceChord(blk.symbol);
+    const startSec = t0 + blk.startStep * secPerStep;
+    const durSec = Math.max(0.12, blk.durationSteps * secPerStep - 0.04);
+    for (const p of [voiced.bass, ...voiced.pad]) {
+      auditionHandles.push(
+        s.schedule(
+          {
+            kind: "note",
+            tick: 0,
+            durationTicks: blk.durationTicks,
+            pitch: p,
+            velocity: 62,
+            trackId: "__mel_chords__",
+            instrument: "piano-felt",
+            drum: false,
+            gainDb: -9,
+            pan: 0,
+          },
+          startSec,
+          durSec,
+        ),
+      );
+    }
+  }
+  // Schedule melody notes on chosen Studio instrument
+  const melMeta = getInstrumentMeta(melodyState.instrument);
+  for (const n of melodyState.notes) {
+    const startSec = t0 + n.startStep * secPerStep;
+    const durSec = Math.max(0.08, n.durationSteps * secPerStep - 0.02);
+    auditionHandles.push(
+      s.schedule(
+        {
+          kind: "note",
+          tick: 0,
+          durationTicks: n.durationSteps * melodyState.stepTicks,
+          pitch: n.pitch,
+          velocity: n.velocity,
+          trackId: "__mel_lead__",
+          instrument: melMeta.id,
+          drum: false,
+          gainDb: -2,
+          pan: 0,
+        },
+        startSec,
+        durSec,
+      ),
+    );
+  }
+  const totalMs = Math.max(400, Math.round((totalSteps * secPerStep + 0.15) * 1000));
+  melodyPlayTimer = setTimeout(() => {
+    if (token !== auditionToken) return;
+    if (melodyState.loop && melodyPlaying && view === "melody") {
+      void playMelodyWithChords();
+    } else {
+      melodyPlaying = false;
+      render();
+    }
+  }, totalMs);
 }
 async function play() {
   if (starting || document.querySelector("#record-dialog[open]")) return;
@@ -1018,7 +1294,7 @@ function renderArp() {
 }
 function renderStudio() {
   const selected = clip();
-  const tabs = ["Editor", "Beats", "Arp", "Mixer", "FX Rack", "Takes", "Guitar", "Backing"];
+  const tabs = ["Editor", "Sounds", "Beats", "Arp", "Mixer", "FX Rack", "Takes", "Guitar", "Backing"];
   if (dock === "Harmony") dock = "Editor";
   const backingTools =
     '<section class="panel"><h2>Build a backing part</h2><p>Select a chord clip. Add a part, then edit its individual MIDI notes. Try keeping the same guide note while changing the chords.</p><div class="inline"><label>Guide note<select id="guide">' +
@@ -1070,7 +1346,9 @@ function renderStudio() {
     "</div>" +
     (dock === "Editor"
       ? renderEditor()
-      : dock === "Beats"
+      : dock === "Sounds"
+        ? renderSoundBrowser(INSTRUMENT_CATALOG, soundBrowserState, track()?.instrument, track()?.name)
+        : dock === "Beats"
         ? renderBeats()
         : dock === "Arp"
           ? renderArp()
@@ -1204,7 +1482,10 @@ function renderLessons() {
         "</section>" +
     renderVideoLibrary(l.video, enrich?.extraVideos ?? []) +
     (enrich ? renderRecommendedArticles(enrich.articles) : "") +
-    "</aside></div>"
+    "</aside></div>" +
+    (getLessonQuiz(l.id).length > 0
+      ? renderLessonQuizPanel(l.id, l.title, getLessonQuiz(l.id), getQuizSession(l.id), loadQuizProgress(l.id))
+      : "")
   );
 }
 function catalog() {
@@ -1249,6 +1530,8 @@ function render() {
   $("main").className = view;
   const scroll = $("timeline-scroll")?.scrollLeft ?? 0,
     top = $("timeline-scroll")?.scrollTop ?? 0;
+  const grid = document.querySelector(".mel-grid-scroll");
+  const gridLeft = grid?.scrollLeft ?? 0, gridTop = grid?.scrollTop ?? 0;
   const mixerLeft = document.querySelector(".mixer-console")?.scrollLeft ?? 0;
   const navLeft = document.querySelector(".dock .tabs")?.scrollLeft ?? 0;
   const prev = document.activeElement as HTMLElement;
@@ -1259,10 +1542,12 @@ function render() {
   $("main").innerHTML =
     view === "studio"
       ? renderStudio()
-      : view === "lessons"
+      : view === "melody"
+        ? renderMelodyBuilderView(project, melodyState, { isPlaying: melodyPlaying, preferredTrackId: trackId, preferredClipId: clipId })
+        : view === "lessons"
         ? renderLessons()
         : view === "ear"
-          ? renderEarLabPanel(earLab)
+          ? renderEarLabPanel(earLab, renderFunctionalEarPanel(fetState))
           : renderJournal();
   const library = $("session-library");
   if (library) {
@@ -1288,6 +1573,7 @@ function render() {
     $("timeline-scroll").scrollLeft = scroll;
     $("timeline-scroll").scrollTop = top;
   }
+  if (grid) document.querySelector(".mel-grid-scroll")?.scrollTo(gridLeft, gridTop);
   const nav = document.querySelector(".dock .tabs");
   if (nav) nav.scrollLeft = navLeft;
   const mixer = document.querySelector(".mixer-console");
@@ -1559,7 +1845,7 @@ function moveRegion(
 }
 async function action(a: string, b: HTMLElement) {
   const tid = b.dataset.track ?? trackId;
-  if (a.startsWith("ear-") || a.startsWith("gtr-")) stopAudition();
+  if (a.startsWith("ear-") || a.startsWith("fet-") || a.startsWith("gtr-")) stopAudition();
   switch (a) {
     case "play":
       await play();
@@ -1755,7 +2041,7 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "select-track":
-      if (!b.closest(".mixer-console") && dock !== "FX Rack" && dock !== "Takes") dock = "Editor";
+      if (!b.closest(".mixer-console") && dock !== "FX Rack" && dock !== "Takes" && dock !== "Sounds") dock = "Editor";
       setSelection(tid);
       render();
       break;
@@ -2438,6 +2724,142 @@ async function action(a: string, b: HTMLElement) {
       }
       break;
     }
+    case "quiz-answer": {
+      if (!selectedLesson) break;
+      const qid = b.dataset.qid ?? "";
+      const choice = Number(b.dataset.choice);
+      const qs = getLessonQuiz(selectedLesson);
+      if (qid && Number.isInteger(choice) && qs.length > 0) {
+        quizSessions[selectedLesson] = answerQuizQuestion(getQuizSession(selectedLesson), qid, choice);
+        render();
+      }
+      break;
+    }
+    case "quiz-next": {
+      if (!selectedLesson) break;
+      const qs = getLessonQuiz(selectedLesson);
+      const next = nextQuizQuestion(getQuizSession(selectedLesson));
+      quizSessions[selectedLesson] = next;
+      if (next.completed && qs.length > 0) {
+        saveQuizProgress(selectedLesson, computeQuizSummary(next, qs));
+      }
+      render();
+      break;
+    }
+    case "quiz-prev": {
+      if (!selectedLesson) break;
+      quizSessions[selectedLesson] = prevQuizQuestion(getQuizSession(selectedLesson));
+      render();
+      break;
+    }
+    case "quiz-jump": {
+      if (!selectedLesson) break;
+      const idx = Number(b.dataset.index);
+      if (Number.isInteger(idx)) {
+        quizSessions[selectedLesson] = jumpToQuizQuestion(getQuizSession(selectedLesson), idx);
+        render();
+      }
+      break;
+    }
+    case "quiz-retry-missed": {
+      if (!selectedLesson) break;
+      const qs = getLessonQuiz(selectedLesson);
+      quizSessions[selectedLesson] = retryMissedQuestions(getQuizSession(selectedLesson), qs);
+      render();
+      break;
+    }
+    case "quiz-restart": {
+      if (!selectedLesson) break;
+      const qs = getLessonQuiz(selectedLesson);
+      quizSessions[selectedLesson] = createQuizSession(selectedLesson, qs);
+      render();
+      break;
+    }
+    case "fet-mode": {
+      const m = b.dataset.mode as FetMode | undefined;
+      if (m === "major" || m === "minor") {
+        fetState = updateFetConfig(fetState, { mode: m });
+        render();
+      }
+      break;
+    }
+    case "fet-key-mode": {
+      const km = b.dataset.keyMode;
+      if (km === "random" || km === "fixed") {
+        fetState = updateFetConfig(fetState, { keyMode: km });
+        render();
+      }
+      break;
+    }
+    case "fet-preset": {
+      const preset = b.dataset.preset ?? "";
+      if (preset) {
+        fetState = applyFetPreset(fetState, preset);
+        render();
+      }
+      break;
+    }
+    case "fet-toggle-degree": {
+      const deg = b.dataset.degree ?? "";
+      if (deg) {
+        fetState = toggleFetDegree(fetState, deg, false);
+        render();
+      }
+      break;
+    }
+    case "fet-toggle-common-chromatics": {
+      fetState = updateFetConfig(fetState, { includeCommonChromatics: !fetState.config.includeCommonChromatics });
+      render();
+      break;
+    }
+    case "fet-toggle-chromatic": {
+      const deg = b.dataset.degree ?? "";
+      if (deg) {
+        fetState = toggleFetDegree(fetState, deg, true);
+        render();
+      }
+      break;
+    }
+    case "fet-play-full": {
+      await playEarEvents(fetState.current.cadenceAndNotePlayback, `Playing ${fetState.current.cadenceLabel} + target note…`);
+      break;
+    }
+    case "fet-play-note": {
+      await playEarEvents(fetState.current.noteOnlyPlayback, "Replaying target note…");
+      break;
+    }
+    case "fet-play-resolution": {
+      await playEarEvents(fetState.current.resolutionPlayback, `Resolving ${fetState.current.targetDegree.resolutionLabel}…`);
+      break;
+    }
+    case "fet-answer": {
+      const deg = b.dataset.degree ?? "";
+      if (deg) {
+        fetState = answerFetQuestion(fetState, deg);
+        render();
+      }
+      break;
+    }
+    case "fet-next": {
+      fetState = nextFetQuestion(fetState);
+      render();
+      if (!fetState.completed) {
+        await playEarEvents(fetState.current.cadenceAndNotePlayback, `Question ${fetState.current.index + 1} / ${fetState.current.total}…`);
+      }
+      break;
+    }
+    case "fet-retry-missed": {
+      fetState = restartFetWithMissed(fetState);
+      render();
+      await playEarEvents(fetState.current.cadenceAndNotePlayback, "Practicing missed scale degrees…");
+      break;
+    }
+    case "fet-restart": {
+      fetState = createFetSession(fetState.config);
+      render();
+      await playEarEvents(fetState.current.cadenceAndNotePlayback, "Started new 15-question Functional Ear set…");
+      break;
+    }
     case "take-star":
     case "take-select":
     case "take-promote":
@@ -2470,10 +2892,543 @@ async function action(a: string, b: HTMLElement) {
       if(a==="take-star") localSet("pr-stars-"+project.id,[...starredTakes]);
       break;
     }
+    case "ss-open": {
+      smartSearchOpen = true;
+      renderSmartSearchHost(true);
+      break;
+    }
+    case "ss-close": {
+      smartSearchOpen = false;
+      stopAudition();
+      renderSmartSearchHost();
+      break;
+    }
+    case "ss-clear": {
+      smartSearchQuery = "";
+      smartSearchFilter = "all";
+      renderSmartSearchHost(true);
+      break;
+    }
+    case "ss-filter": {
+      const f = (b.dataset.filter ?? "all") as SearchCategoryFilter;
+      smartSearchFilter = f;
+      renderSmartSearchHost(false);
+      break;
+    }
+    case "ss-prompt": {
+      smartSearchQuery = b.dataset.query ?? "";
+      smartSearchFilter = "all";
+      renderSmartSearchHost(true);
+      break;
+    }
+    case "ss-audition": {
+      const inst = b.dataset.instrument ?? "piano";
+      const recId = b.dataset.recipe ?? "";
+      const recipe = recId ? TONE_RECIPES.find((r) => r.id === recId) : undefined;
+      const fx = b.dataset.customRig ? lastSmartSearchResponse?.aiSuggestion?.fx : recipe?.fx;
+      await auditionInstrument(inst, fx);
+      break;
+    }
+    case "ss-use-instrument": {
+      const inst = b.dataset.instrument ?? "piano";
+      const meta = getInstrumentMeta(inst);
+      const cur = track();
+      if (cur && cur.kind !== "audio" && (Boolean(meta.isDrum) === (cur.kind === "drum"))) {
+        change((p) => {
+          const t = p.tracks.find((tr) => tr.id === cur.id);
+          if (t) t.instrument = meta.id;
+        }, "Set instrument to " + meta.label);
+      } else {
+        const nt = makeTrack(meta.isDrum ? "drum" : "midi", project.tracks.length, undefined, {
+          name: meta.label,
+          instrument: meta.id,
+        });
+        change((p) => p.tracks.push(nt), "Added " + meta.label + " track");
+        setSelection(nt.id);
+      }
+      smartSearchOpen = false;
+      renderSmartSearchHost();
+      switchView("studio");
+      status("Loaded sound: " + meta.label);
+      break;
+    }
+    case "ss-add-instrument": {
+      const inst = b.dataset.instrument ?? "piano";
+      const meta = getInstrumentMeta(inst);
+      const nt = makeTrack(meta.isDrum ? "drum" : "midi", project.tracks.length, undefined, {
+        name: meta.label,
+        instrument: meta.id,
+      });
+      change((p) => p.tracks.push(nt), "Added " + meta.label + " track");
+      setSelection(nt.id);
+      smartSearchOpen = false;
+      renderSmartSearchHost();
+      switchView("studio");
+      status("Created " + meta.label + " track");
+      break;
+    }
+    case "ss-apply-recipe": {
+      const rec = TONE_RECIPES.find((r) => r.id === b.dataset.recipe);
+      if (!rec) break;
+      const meta = getInstrumentMeta(rec.instrument);
+      const cur = track();
+      if (cur && cur.kind !== "drum") {
+        change((p) => {
+          const t = p.tracks.find((tr) => tr.id === cur.id);
+          if (t) {
+            if (t.kind !== "audio") t.instrument = meta.id;
+            t.fx = { ...t.fx, ...rec.fx };
+          }
+        }, "Applied tone recipe: " + rec.title);
+      } else {
+        const nt = makeTrack("midi", project.tracks.length, undefined, {
+          name: (rec.artist + " - " + rec.title).slice(0, 32),
+          instrument: meta.id,
+        });
+        nt.fx = { ...nt.fx, ...rec.fx };
+        change((p) => p.tracks.push(nt), "Added tone recipe: " + rec.title);
+        setSelection(nt.id);
+      }
+      dock = "FX Rack";
+      smartSearchOpen = false;
+      renderSmartSearchHost();
+      switchView("studio");
+      status("Applied " + rec.artist + " — " + rec.title + " (" + meta.label + ")");
+      break;
+    }
+    case "ss-new-track-recipe": {
+      const rec = TONE_RECIPES.find((r) => r.id === b.dataset.recipe);
+      if (!rec) break;
+      const isAudio = rec.instrument === "audio";
+      const meta = getInstrumentMeta(isAudio ? "choir-aah" : rec.instrument);
+      const nt: Track = isAudio
+        ? {
+            id: makeId(),
+            name: (rec.artist + " - " + rec.title).slice(0, 32),
+            kind: "audio",
+            instrument: "audio",
+            gainDb: 0,
+            pan: 0,
+            mute: false,
+            solo: false,
+            clips: [],
+          }
+        : makeTrack(meta.isDrum ? "drum" : "midi", project.tracks.length, undefined, {
+            name: (rec.artist + " - " + rec.title).slice(0, 32),
+            instrument: meta.id,
+          });
+      nt.fx = { ...nt.fx, ...rec.fx };
+      change((p) => p.tracks.push(nt), "Added " + rec.title + " track");
+      setSelection(nt.id);
+      dock = "FX Rack";
+      smartSearchOpen = false;
+      renderSmartSearchHost();
+      switchView("studio");
+      status("Created " + rec.artist + " — " + rec.title + " track");
+      break;
+    }
+    case "ss-load-chords": {
+      const rec = TONE_RECIPES.find((r) => r.id === b.dataset.recipe);
+      if (!rec?.progression) break;
+      const parsed = parseProgression(rec.progression);
+      if (rec.bpm && Number.isFinite(rec.bpm)) {
+        change((p) => {
+          p.tempoMap[0].bpm = clamp(Math.round(rec.bpm!), 40, 220);
+        }, "Set tempo to " + rec.bpm + " BPM");
+      }
+      draft = rec.progression;
+      beats = 4;
+      addChords(parsed, true, rec.title);
+      dock = "Editor";
+      sidebar = true;
+      smartSearchOpen = false;
+      renderSmartSearchHost();
+      switchView("studio");
+      status("Loaded " + rec.title + " progression: " + rec.progression);
+      break;
+    }
+    case "ss-apply-custom": {
+      const rig = lastSmartSearchResponse?.aiSuggestion;
+      if (!rig) break;
+      const meta = getInstrumentMeta(rig.instrument);
+      const cur = track();
+      if (cur && cur.kind !== "drum") {
+        change((p) => {
+          const t = p.tracks.find((tr) => tr.id === cur.id);
+          if (t) {
+            if (t.kind !== "audio") t.instrument = meta.id;
+            t.fx = { ...t.fx, ...rig.fx };
+          }
+        }, "Applied AI rig: " + rig.title);
+      } else {
+        const nt = makeTrack("midi", project.tracks.length, undefined, {
+          name: rig.title.slice(0, 32),
+          instrument: meta.id,
+        });
+        nt.fx = { ...nt.fx, ...rig.fx };
+        change((p) => p.tracks.push(nt), "Added AI rig: " + rig.title);
+        setSelection(nt.id);
+      }
+      dock = "FX Rack";
+      smartSearchOpen = false;
+      renderSmartSearchHost();
+      switchView("studio");
+      status("Applied AI Rig: " + rig.title);
+      break;
+    }
+    case "ss-new-track-custom": {
+      const rig = lastSmartSearchResponse?.aiSuggestion;
+      if (!rig) break;
+      const meta = getInstrumentMeta(rig.instrument);
+      const nt = makeTrack(meta.isDrum ? "drum" : "midi", project.tracks.length, undefined, {
+        name: rig.title.slice(0, 32),
+        instrument: meta.id,
+      });
+      nt.fx = { ...nt.fx, ...rig.fx };
+      change((p) => p.tracks.push(nt), "Added AI rig: " + rig.title);
+      setSelection(nt.id);
+      dock = "FX Rack";
+      smartSearchOpen = false;
+      renderSmartSearchHost();
+      switchView("studio");
+      status("Created AI Rig track: " + rig.title);
+      break;
+    }
+    case "ss-open-lesson": {
+      const lessonId = b.dataset.lesson ?? "";
+      showSessions = false;
+      selectedLesson = lessonId;
+      smartSearchOpen = false;
+      renderSmartSearchHost();
+      switchView("lessons");
+      window.scrollTo(0, 0);
+      break;
+    }
+    case "ss-open-session": {
+      const sessId = b.dataset.session ?? "";
+      sessionLibrary.openSession(sessId);
+      showSessions = true;
+      selectedLesson = "";
+      smartSearchOpen = false;
+      renderSmartSearchHost();
+      switchView("lessons");
+      window.scrollTo(0, 0);
+      break;
+    }
+    case "sb-reset": {
+      soundBrowserState = { category: "All", query: "" };
+      render();
+      break;
+    }
+    case "sb-category": {
+      soundBrowserState = { ...soundBrowserState, category: b.dataset.category ?? "All" };
+      render();
+      break;
+    }
+    case "mel-play": {
+      if (melodyPlaying) {
+        stopAudition();
+        render();
+      } else {
+        await playMelodyWithChords();
+      }
+      break;
+    }
+    case "mel-stop": {
+      stopAudition();
+      melodyState = { ...melodyState, selectedStep: 0 };
+      render();
+      break;
+    }
+    case "mel-loop": {
+      melodyState = { ...melodyState, loop: !melodyState.loop };
+      render();
+      break;
+    }
+    case "mel-chromatic": {
+      melodyState = { ...melodyState, showChromatic: !melodyState.showChromatic };
+      render();
+      break;
+    }
+    case "mel-oct-down": {
+      melodyState = { ...melodyState, octaveBase: clamp(melodyState.octaveBase - 1, 2, 5) };
+      render();
+      break;
+    }
+    case "mel-oct-up": {
+      melodyState = { ...melodyState, octaveBase: clamp(melodyState.octaveBase + 1, 2, 5) };
+      render();
+      break;
+    }
+    case "mel-audition-pitch": {
+      const pitch = Number(b.dataset.pitch);
+      if (Number.isFinite(pitch)) await auditionMelodyPitch(pitch);
+      break;
+    }
+    case "mel-cell": {
+      const pitch = Number(b.dataset.pitch);
+      const step = Number(b.dataset.step);
+      if (Number.isFinite(pitch) && Number.isFinite(step)) {
+        const beforeCount = melodyState.notes.length;
+        melodyState = toggleMelodyNoteAt(melodyState, pitch, step, 2);
+        if (melodyState.notes.length >= beforeCount) void auditionMelodyPitch(pitch);
+        render();
+      }
+      break;
+    }
+    case "mel-select-note": {
+      const noteId = b.dataset.note ?? b.dataset.noteId ?? "";
+      const found = melodyState.notes.find((n) => n.id === noteId);
+      if (found) {
+        melodyState = { ...melodyState, selectedNoteId: found.id, selectedStep: found.startStep };
+        void auditionMelodyPitch(found.pitch);
+        render();
+      }
+      break;
+    }
+    case "mel-select-chord": {
+      const step = Number(b.dataset.step);
+      if (Number.isFinite(step)) {
+        melodyState = { ...melodyState, selectedStep: step, selectedNoteId: null };
+        render();
+      }
+      break;
+    }
+    case "mel-note-pitch": {
+      const noteId = b.dataset.note ?? melodyState.selectedNoteId ?? "";
+      const delta = Number(b.dataset.delta);
+      if (noteId && Number.isFinite(delta)) {
+        melodyState = shiftMelodyNotePitch(melodyState, noteId, delta);
+        const updated = melodyState.notes.find((n) => n.id === noteId);
+        if (updated) void auditionMelodyPitch(updated.pitch);
+        render();
+      }
+      break;
+    }
+    case "mel-note-dur":
+    case "mel-note-longer":
+    case "mel-note-shorter": {
+      const noteId = b.dataset.note ?? melodyState.selectedNoteId ?? "";
+      const delta =
+        a === "mel-note-longer" ? 1 : a === "mel-note-shorter" ? -1 : Number(b.dataset.delta);
+      if (noteId && Number.isFinite(delta)) {
+        melodyState = resizeMelodyNote(melodyState, noteId, delta);
+        render();
+      }
+      break;
+    }
+    case "mel-note-del":
+    case "mel-note-delete": {
+      const noteId = b.dataset.note ?? melodyState.selectedNoteId ?? "";
+      if (noteId) {
+        melodyState = deleteMelodyNote(melodyState, noteId);
+        render();
+      }
+      break;
+    }
+    case "mel-undo": {
+      melodyState = undoMelody(melodyState);
+      render();
+      break;
+    }
+    case "mel-redo": {
+      melodyState = redoMelody(melodyState);
+      render();
+      break;
+    }
+    case "mel-clear": {
+      melodyState = clearMelodyNotes(melodyState);
+      render();
+      break;
+    }
+    case "mel-starter": {
+      const style = (b.dataset.style ?? "pop-hook") as MelodyStarterStyle;
+      const extracted = extractChordBlocksFromProject(project, trackId, clipId, melodyState.stepTicks);
+      const generated = generateMelodyStarter(
+        style,
+        melodyState.key,
+        melodyState.mode,
+        extracted.blocks,
+        Math.max(melodyState.totalSteps, extracted.totalSteps),
+        melodyState.octaveBase,
+      );
+      melodyState = {
+        ...melodyState,
+        undoStack: [...melodyState.undoStack.slice(-50), melodyState.notes],
+        redoStack: [],
+        notes: generated,
+        selectedNoteId: generated[0]?.id ?? null,
+        selectedStep: generated[0]?.startStep ?? 0,
+        showChromatic: style === "chromatic-blues" ? true : melodyState.showChromatic,
+      };
+      render();
+      status("Generated " + style + " melody over Studio chords");
+      break;
+    }
+    case "mel-load-example": {
+      const ex = MELODY_STUDY_EXAMPLES.find((item) => item.id === b.dataset.example);
+      if (!ex) break;
+      const parsed = parseProgression(ex.progression);
+      change((p) => {
+        p.key = ex.key;
+        p.mode = ex.mode === "minor" || ex.mode === "dorian" ? "minor" : "major";
+        p.tempoMap[0].bpm = clamp(ex.bpm, 40, 220);
+      }, "Loaded melody example: " + ex.title);
+      draft = ex.progression;
+      beats = 4;
+      addChords(parsed, true, ex.title);
+      melodyState = {
+        ...melodyState,
+        key: ex.key,
+        mode: ex.mode,
+        instrument: ex.instrument,
+        showChromatic: ex.showChromatic,
+        undoStack: [...melodyState.undoStack.slice(-50), melodyState.notes],
+        redoStack: [],
+        notes: ex.notes.map((n, idx) => ({
+          id: "ex_" + ex.id + "_" + idx,
+          startStep: n.startStep,
+          durationSteps: n.durationSteps,
+          pitch: n.pitch,
+          velocity: n.velocity,
+        })),
+        selectedNoteId: "ex_" + ex.id + "_0",
+        selectedStep: ex.notes[0]?.startStep ?? 0,
+      };
+      render();
+      status("Loaded example: " + ex.title);
+      break;
+    }
+    case "mel-vis-mode": {
+      const m = b.dataset.mode === "guitar" ? "guitar" : "piano";
+      melodyState = { ...melodyState, visualizer: m };
+      render();
+      break;
+    }
+    case "mel-vis-show": {
+      const sh = b.dataset.show;
+      if (sh === "melody" || sh === "chords" || sh === "both") {
+        melodyState = { ...melodyState, visualizerShow: sh };
+        render();
+      }
+      break;
+    }
+    case "mel-mod-mode": {
+      const m = b.dataset.mode === "pivot" ? "pivot" : "transpose";
+      melodyState = { ...melodyState, modulationTransform: m };
+      render();
+      break;
+    }
+    case "mel-apply-mod": {
+      const options = getCommonKeyChanges(melodyState.key, melodyState.mode);
+      const optItem = options.find((o) => o.id === b.dataset.mod);
+      if (!optItem) break;
+      const shouldTranspose = melodyState.modulationTransform === "transpose" && optItem.semitoneShift !== 0;
+      const nextNotes = shouldTranspose
+        ? transposeMidiNotes(melodyState.notes, optItem.semitoneShift)
+        : melodyState.notes;
+      change((p) => {
+        p.key = optItem.targetKey;
+        p.mode = optItem.targetMode === "minor" || optItem.targetMode === "dorian" || optItem.targetMode === "harmonic-minor" || optItem.targetMode === "phrygian" ? "minor" : "major";
+        if (shouldTranspose) {
+          for (const tr of p.tracks) {
+            for (const c of tr.clips) {
+              if (c.kind === "chord") {
+                for (const ch of c.chords) {
+                  ch.symbol = transposeChord(ch.symbol, optItem.semitoneShift);
+                  delete ch.frets;
+                }
+              }
+            }
+          }
+        }
+      }, "Key change: " + optItem.label);
+      const selectedClip = clip();
+      if (shouldTranspose && selectedClip?.kind === "chord") draft = chordDraft(selectedClip, beats);
+      melodyState = {
+        ...melodyState,
+        key: optItem.targetKey,
+        mode: optItem.targetMode,
+        undoStack: shouldTranspose ? [...melodyState.undoStack.slice(-50), melodyState.notes] : melodyState.undoStack,
+        redoStack: shouldTranspose ? [] : melodyState.redoStack,
+        notes: nextNotes,
+      };
+      render();
+      status(
+        (shouldTranspose ? "Transposed to " : "Pivoted analysis to ") +
+          optItem.targetKey +
+          " " +
+          optItem.targetMode +
+          " (" +
+          optItem.label +
+          ")",
+      );
+      break;
+    }
+    case "mel-commit-studio": {
+      if (melodyState.notes.length === 0) {
+        status("Add some notes to the Melody grid first.");
+        break;
+      }
+      const extracted = extractChordBlocksFromProject(project, trackId, clipId, melodyState.stepTicks);
+      const midiClip = melodyNotesToMidiClip(
+        melodyState.notes,
+        melodyState.stepTicks,
+        Math.max(melodyState.totalSteps, extracted.totalSteps),
+        "Melody (" + melodyState.key + " " + melodyState.mode + ")",
+      );
+      let targetTrackId = "";
+      change((p) => {
+        // Keep earlier takes and any independently edited Studio clips intact.
+        const names = new Set(p.tracks.map((tr) => tr.name));
+        let name = "Melody";
+        for (let i = 2; names.has(name); i++) name = "Melody " + i;
+        const melTrack = makeTrack("midi", p.tracks.length, undefined, {
+          name, instrument: melodyState.instrument,
+        });
+        p.tracks.push(melTrack);
+        melTrack.clips.push(midiClip);
+        targetTrackId = melTrack.id;
+      }, "Sent Melody to Studio track");
+      setSelection(targetTrackId, midiClip.id);
+      status("Sent " + melodyState.notes.length + " melody notes to Studio track!");
+      break;
+    }
+    case "mel-pull-studio": {
+      const activeTr = track();
+      const midiTr =
+        (activeTr?.kind === "midi" && activeTr.clips.length > 0 ? activeTr : null) ??
+        project.tracks.find((tr) => tr.kind === "midi" && /^melody/i.test(tr.name) && tr.clips.length > 0) ??
+        project.tracks.find((tr) => tr.kind === "midi" && tr.clips.length > 0);
+      const firstClip = midiTr?.clips.find((c) => c.kind === "midi");
+      if (!firstClip || firstClip.kind !== "midi") {
+        status("No MIDI melody clip found in Studio to pull.");
+        break;
+      }
+      const pulled = midiClipToMelodyNotes(firstClip, melodyState.stepTicks);
+      melodyState = {
+        ...melodyState,
+        instrument: midiTr!.instrument,
+        undoStack: [...melodyState.undoStack.slice(-50), melodyState.notes],
+        redoStack: [],
+        notes: pulled,
+        selectedNoteId: pulled[0]?.id ?? null,
+        selectedStep: pulled[0]?.startStep ?? 0,
+      };
+      render();
+      status("Pulled " + pulled.length + " notes from " + midiTr!.name);
+      break;
+    }
   }
 }
 document.addEventListener("click", (e) => {
   const target = e.target as HTMLElement;
+  if (smartSearchOpen && target.id === "smart-search-modal") {
+    smartSearchOpen = false;
+    stopAudition();
+    renderSmartSearchHost();
+    return;
+  }
   const v = target.closest<HTMLElement>("[data-view]");
   if (v) {
     switchView(v.dataset.view as typeof view);
@@ -2552,6 +3507,25 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("input", (e) => {
   const x = e.target as HTMLInputElement;
+  if (x.id === "smart-search-input") {
+    smartSearchQuery = x.value;
+    renderSmartSearchHost(false);
+    return;
+  }
+  if (x.id === "sound-browser-search") {
+    const selStart = x.selectionStart;
+    const selEnd = x.selectionEnd;
+    soundBrowserState = { ...soundBrowserState, query: x.value };
+    render();
+    const freshInp = document.getElementById("sound-browser-search") as HTMLInputElement | null;
+    if (freshInp) {
+      freshInp.focus({ preventScroll: true });
+      if (selStart !== null && selEnd !== null) {
+        try { freshInp.setSelectionRange(selStart, selEnd); } catch {}
+      }
+    }
+    return;
+  }
   if (x.id === "chord-draft") {
     draft = x.value;
     const fresh = document.createElement("div");
@@ -2601,6 +3575,35 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const x = e.target as HTMLInputElement;
   try {
+    if (x.id.startsWith("fet-")) stopAudition();
+    if (x.id === "fet-cadence") {
+      fetState = updateFetConfig(fetState, { cadenceId: x.value as FetCadenceId });
+      render();
+      return;
+    }
+    if (x.id === "fet-fixed-key") {
+      fetState = updateFetConfig(fetState, { fixedKey: x.value });
+      render();
+      return;
+    }
+    if (x.id === "mel-key") {
+      melodyState = { ...melodyState, key: x.value };
+      change((p) => { p.key = x.value; }, "Changed key to " + x.value);
+      render();
+      return;
+    }
+    if (x.id === "mel-mode") {
+      const m = x.value as MelodyMode;
+      melodyState = { ...melodyState, mode: m };
+      change((p) => { p.mode = (m === "minor" || m === "dorian" || m === "harmonic-minor" || m === "phrygian") ? "minor" : "major"; }, "Changed mode to " + m);
+      render();
+      return;
+    }
+    if (x.id === "mel-instrument") {
+      melodyState = { ...melodyState, instrument: x.value };
+      render();
+      return;
+    }
     if (x.id === "project-name")
       change((p) => {
         p.name = x.value.trim();
@@ -2900,6 +3903,13 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (smartSearchOpen) {
+      e.preventDefault();
+      smartSearchOpen = false;
+      stopAudition();
+      renderSmartSearchHost();
+      return;
+    }
     $("context").hidden = true;
     document.querySelector(".menu")?.removeAttribute("open");
   }
@@ -2907,6 +3917,25 @@ document.addEventListener("keydown", (e) => {
   const target = e.target as HTMLElement,
     mod = e.ctrlKey || e.metaKey,
     key = e.key.toLowerCase();
+  if (mod && key === "k") {
+    e.preventDefault();
+    smartSearchOpen = !smartSearchOpen;
+    if (!smartSearchOpen) stopAudition();
+    renderSmartSearchHost(smartSearchOpen);
+    return;
+  }
+  if (
+    !smartSearchOpen &&
+    !mod &&
+    !e.altKey &&
+    e.key === "/" &&
+    !target.matches("input,textarea,select,[contenteditable]")
+  ) {
+    e.preventDefault();
+    smartSearchOpen = true;
+    renderSmartSearchHost(true);
+    return;
+  }
   if (mod && key === "s") {
     e.preventDefault();
     if (target.matches("input:not([type=range]),textarea")) target.blur();

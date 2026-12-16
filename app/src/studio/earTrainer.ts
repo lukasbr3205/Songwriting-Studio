@@ -2,7 +2,7 @@
 // Pure-logic quiz & songwriting spark engine plus XSS-safe HTML panel renderer.
 import { parseChord, pitchClass, spellInterval, transpose } from "../theory/chords.ts";
 
-export type EarMode = "intervals" | "chords" | "progressions" | "sparks";
+export type EarMode = "functional" | "intervals" | "chords" | "progressions" | "sparks";
 export type IntervalDirection = "ascending" | "descending" | "harmonic";
 export type SparkCategory =
   | "Harmonic Twist"
@@ -836,6 +836,16 @@ export function generateEarQuestion(
 ): EarQuestion {
   const rng = createRng(seed);
   switch (mode) {
+    case "functional":
+      return {
+        id: "fet-host",
+        mode: "functional",
+        prompt: "Listen to the tonic progression, then identify the scale degree.",
+        hint: "Use the Functional Ear Trainer controls below.",
+        answer: "1",
+        choices: ["1"],
+        playback: [],
+      };
     case "intervals":
       return generateIntervalQuestion(rng, options?.direction);
     case "chords":
@@ -941,6 +951,7 @@ export function nextEarQuestion(state: EarLabState, seed?: number): EarLabState 
 }
 
 const MODE_TABS: readonly { id: EarMode; label: string; subtitle: string }[] = [
+  { id: "functional", label: "Functional Ear", subtitle: "15-Q scale degrees" },
   { id: "intervals", label: "Intervals", subtitle: "12 intervals" },
   { id: "chords", label: "Chords", subtitle: "9 qualities" },
   { id: "progressions", label: "Progressions", subtitle: "10 classics" },
@@ -1102,7 +1113,7 @@ function renderQuizCard(state: EarLabState): string {
   );
 }
 
-export function renderEarLabPanel(state: EarLabState): string {
+export function renderEarLabPanel(state: EarLabState, functionalPanelHtml?: string): string {
   const accuracy =
     state.total > 0 ? Math.round((state.correct / state.total) * 100) : 0;
 
@@ -1142,7 +1153,11 @@ export function renderEarLabPanel(state: EarLabState): string {
     `</div>`;
 
   const bodyHtml =
-    state.mode === "sparks" ? renderSparkCard(state) : renderQuizCard(state);
+    state.mode === "functional"
+      ? (functionalPanelHtml ?? "")
+      : state.mode === "sparks"
+        ? renderSparkCard(state)
+        : renderQuizCard(state);
 
   return (
     `<section class="panel ear-lab" data-ear-mode="${escapeHtml(state.mode)}" aria-label="Interactive Ear Training and Songwriting Lab">` +

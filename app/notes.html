@@ -7,6 +7,8 @@
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./notes.css" />
     <link rel="stylesheet" href="./lessons-enrich.css" />
+    <link rel="stylesheet" href="./lesson-quiz.css" />
+    <link rel="stylesheet" media="screen" href="./warm-studio-theme.css" />
   </head>
   <body>
     <header>
@@ -14,7 +16,8 @@
       ><label
         >Lesson
         <select id="lesson"></select></label
-      ><button id="print">Print / Save PDF</button>
+      ><button type="button" id="theme-toggle" class="theme-toggle-btn" aria-label="Light theme" aria-pressed="false">☀ Light</button>
+      <button id="print">Print / Save PDF</button>
     </header>
     <main id="book"></main>
     <script type="module" src="./assets/studio/reader.js"></script>

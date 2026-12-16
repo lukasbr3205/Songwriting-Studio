@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const browser = await chromium.launch({
-  channel: "chrome",
+  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }),
   args: ["--disable-audio-output"],
 });
 const base = "http://127.0.0.1:4173/";

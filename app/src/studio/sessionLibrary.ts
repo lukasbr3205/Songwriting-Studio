@@ -67,6 +67,13 @@ export class SessionLibrary {
       this.records.set(video.id, { watched, notes });
     }
   }
+  openSession(id: string) {
+    if (sessions.some((v) => v.id === id)) {
+      this.current = id;
+      this.filter = "All";
+      this.query = "";
+    }
+  }
   private save(id: string) {
     try {
       localStorage.setItem(

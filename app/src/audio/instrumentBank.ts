@@ -1,9 +1,16 @@
 // Categorized studio catalog and Web Audio synthesis bank.
 // Compatible with both AudioContext and OfflineAudioContext.
 
+import { GUITARS_PLUCKED_CATALOG, renderGuitarPluckedVoice } from "./catalog/guitarsPlucked.ts";
+import { KEYS_ORGANS_CATALOG, renderKeysOrganVoice } from "./catalog/keysOrgans.ts";
+import { SYNTHS_PADS_CATALOG, renderSynthPadVoice } from "./catalog/synthsPads.ts";
+import { BASS_ORCHESTRAL_CATALOG, renderBassOrchestralVoice } from "./catalog/bassOrchestralWorld.ts";
+
 export type InstrumentCategory =
   | "Guitars"
+  | "Plucked & World"
   | "Pianos & Keys"
+  | "Organs"
   | "Synths & Pads"
   | "Bass"
   | "Orchestral"
@@ -15,12 +22,15 @@ export interface InstrumentMeta {
   category: InstrumentCategory;
   gmProgram: number;
   description: string;
+  tags?: readonly string[];
   isDrum?: boolean;
 }
 
 const CATEGORY_ORDER: readonly InstrumentCategory[] = [
   "Guitars",
+  "Plucked & World",
   "Pianos & Keys",
+  "Organs",
   "Synths & Pads",
   "Bass",
   "Orchestral",
@@ -216,6 +226,12 @@ export const INSTRUMENT_CATALOG: readonly InstrumentMeta[] = [
     description: "General MIDI studio acoustic and electronic drum kit (Channel 10).",
     isDrum: true,
   },
+
+  // Wave 9 expanded studio catalog (66 additional playable instruments)
+  ...(GUITARS_PLUCKED_CATALOG as readonly InstrumentMeta[]),
+  ...(KEYS_ORGANS_CATALOG as readonly InstrumentMeta[]),
+  ...(SYNTHS_PADS_CATALOG as readonly InstrumentMeta[]),
+  ...(BASS_ORCHESTRAL_CATALOG as readonly InstrumentMeta[]),
 ];
 
 const CATALOG_BY_ID = new Map<string, InstrumentMeta>(
@@ -1329,10 +1345,6 @@ export function renderBankVoice(
   velocity: number,
   onEnded?: () => void,
 ): (() => void) | null {
-  if (!Object.hasOwn(BANK_VOICE_RENDERERS, instrument)) return null;
-  const renderer = BANK_VOICE_RENDERERS[instrument];
-  if (!renderer) return null;
-
   const vel = normalizeVelocity(velocity);
   if (vel <= 0) return () => {};
 
@@ -1345,5 +1357,33 @@ export function renderBankVoice(
   const dur = Number.isFinite(durationSec) ? Math.max(0.03, durationSec) : 0.03;
   const normVel = Math.min(1, vel);
 
-  return renderer({ ctx, dest, hz, nyquist, at, dur, vel, normVel, onEnded });
+  if (Object.hasOwn(BANK_VOICE_RENDERERS, instrument)) {
+    const renderer = BANK_VOICE_RENDERERS[instrument];
+    if (renderer) return renderer({ ctx, dest, hz, nyquist, at, dur, vel, normVel, onEnded });
+  }
+
+  const delegated =
+    renderGuitarPluckedVoice(ctx, dest, instrument, safePitch, at, dur, normVel)
+    ?? renderKeysOrganVoice(ctx, dest, instrument, safePitch, at, dur, normVel)
+    ?? renderSynthPadVoice(ctx, dest, instrument, safePitch, at, dur, normVel)
+    ?? renderBassOrchestralVoice(ctx, dest, instrument, safePitch, at, dur, normVel);
+
+  if (!delegated) return null;
+
+  let finished = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (timer !== undefined) clearTimeout(timer);
+    onEnded?.();
+  };
+  if (onEnded && typeof setTimeout === "function" && !("startRendering" in ctx)) {
+    const waitMs = Math.max(50, Math.round(((at - ctx.currentTime) + dur + 0.55) * 1000));
+    timer = setTimeout(finish, waitMs);
+  }
+  return () => {
+    delegated();
+    finish();
+  };
 }

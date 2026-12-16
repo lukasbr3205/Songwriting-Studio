@@ -9,7 +9,7 @@ const { chromium } = createRequire(import.meta.url)("playwright-core");
 
 const url = new URL(process.argv[2] ?? "http://127.0.0.1:4173");
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname), "Use a local preview.");
-const browser = await chromium.launch({ channel: "chrome", args: ["--disable-audio-output"] });
+const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }), args: ["--disable-audio-output"] });
 try {
   const errors = [];
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
@@ -48,7 +48,8 @@ try {
 
   // The sound picker, FX rack and their previews share track state and the audio clock.
   await click('[data-name="Editor"]');
-  assert.equal(await page.locator("#instrument option").count(), 24);
+  // The drum kit is available separately from the pitched instruments.
+  assert.equal(await page.locator("#instrument option").count(), 90);
   await page.selectOption("#instrument", "piano-felt");
   const signal = () => page.waitForFunction(() => document.querySelector("#master-meter").value > 0.001);
   await action("instrument-preview");
