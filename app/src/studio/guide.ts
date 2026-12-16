@@ -1,3 +1,4 @@
+import { initTheme } from "./theme.ts";
 export type GuideCategory =
   | "Dynamics"
   | "EQ & Tone"
@@ -1204,6 +1205,7 @@ export function initGuidePage(): void {
     return;
   }
 
+  initTheme();
   let activeCategory: GuideFilterCategory = "All";
   let searchQuery = "";
   let highlightedId: string | null = null;

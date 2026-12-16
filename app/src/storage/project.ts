@@ -62,7 +62,16 @@ export interface TempoChange { tick: number; bpm: number }
 export interface TimeSignature { tick: number; numerator: number; denominator: number }
 export type Mode = "major" | "minor";
 
+export interface MelodyDraft {
+  instrument: string;
+  mode: "major" | "minor" | "dorian" | "mixolydian" | "harmonic-minor" | "lydian" | "phrygian";
+  octaveBase: number;
+  showChromatic: boolean;
+  notes: { pitch: number; startStep: number; durationSteps: number; velocity: number }[];
+}
+
 export interface Project {
+  melodyDraft?: MelodyDraft;
   version: 2;
   id: string;
   name: string;
@@ -367,12 +376,37 @@ export function validateProject(input: unknown): ValidationResult {
     });
   });
 
+  let melodyDraft: MelodyDraft | undefined;
+  if (raw.melodyDraft !== undefined) {
+    const d = raw.melodyDraft;
+    if (!isObj(d) || !Array.isArray(d.notes) || d.notes.length > LIMITS.notesPerClip) {
+      e.add("melodyDraft", "invalid draft or too many notes");
+    } else {
+      const modes = ["major", "minor", "dorian", "mixolydian", "harmonic-minor", "lydian", "phrygian"];
+      if (typeof d.mode !== "string" || !modes.includes(d.mode)) e.add("melodyDraft.mode", "unknown scale");
+      e.str("melodyDraft.instrument", d.instrument, 64);
+      e.int("melodyDraft.octaveBase", d.octaveBase, 2, 5);
+      e.bool("melodyDraft.showChromatic", d.showChromatic);
+      const notes: MelodyDraft["notes"] = [];
+      for (const n of d.notes) {
+        if (!isObj(n)) { e.add("melodyDraft.notes", "invalid note"); break; }
+        if (e.int("melodyDraft.pitch", n.pitch, 36, 96) &&
+            e.int("melodyDraft.startStep", n.startStep, 0, LIMITS.maxTick / 240 - 1) &&
+            e.int("melodyDraft.durationSteps", n.durationSteps, 1, LIMITS.maxTick / 240) &&
+            e.int("melodyDraft.velocity", n.velocity, 1, 127)) {
+          notes.push({pitch:n.pitch, startStep:n.startStep, durationSteps:n.durationSteps, velocity:n.velocity});
+        }
+      }
+      melodyDraft = { instrument:d.instrument as string, mode:d.mode as MelodyDraft["mode"],
+        octaveBase:d.octaveBase as number, showChromatic:d.showChromatic as boolean, notes };
+    }
+  }
   if (e.list.length) return { ok: false, issues: e.list };
   return {
     ok: true,
     project: {
       version: 2, id: raw.id as string, name: raw.name as string, key: raw.key as string, mode: raw.mode as Mode,
-      ppq: PPQ, tempoMap, timeSignatures, tracks,
+      ppq: PPQ, tempoMap, timeSignatures, tracks, ...(melodyDraft ? {melodyDraft} : {}),
     },
   };
 }

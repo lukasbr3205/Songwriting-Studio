@@ -1,3 +1,4 @@
+import { useOfflineBuild } from "./offline-fixture.mjs";
 // Optional local integration test. Requires installed Chrome.
 // npm install --no-save --package-lock=false playwright-core
 // npm run build && npm run preview
@@ -13,6 +14,7 @@ const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { execut
 try {
   const errors = [];
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+  await useOfflineBuild(context);
   const open = async () => {
     const p = await context.newPage();
     p.setDefaultTimeout(7000);
@@ -49,7 +51,7 @@ try {
   // The sound picker, FX rack and their previews share track state and the audio clock.
   await click('[data-name="Editor"]');
   // The drum kit is available separately from the pitched instruments.
-  assert.equal(await page.locator("#instrument option").count(), 90);
+  assert.equal(await page.locator("#instrument option").count(), 107);
   await page.selectOption("#instrument", "piano-felt");
   const signal = () => page.waitForFunction(() => document.querySelector("#master-meter").value > 0.001);
   await action("instrument-preview");

@@ -263,6 +263,15 @@ export function extractChordBlocksFromProject(
   return { blocks, totalSteps, sourceLabel };
 }
 
+// Only musical content and working settings travel with the project. Session
+// selection and undo history stay transient. Drafts never double the audible mix.
+export function withMelodyDraft(project: Project, state: MelodyBuilderState): Project {
+  const { instrument, mode, octaveBase, showChromatic } = state;
+  return { ...project, melodyDraft: { instrument, mode, octaveBase, showChromatic,
+    notes: state.notes.map(({pitch,startStep,durationSteps,velocity}) =>
+      ({ pitch, startStep, durationSteps, velocity })) } };
+}
+
 export function createInitialMelodyState(project: Project): MelodyBuilderState {
   const { totalSteps } = extractChordBlocksFromProject(
     project,
@@ -270,21 +279,23 @@ export function createInitialMelodyState(project: Project): MelodyBuilderState {
     undefined,
     DEFAULT_STEP_TICKS,
   );
+  const draft = project.melodyDraft;
+  const notes = draft?.notes.map(n => ({ ...n, id:makeId() })) ?? [];
   return {
     key: project.key,
-    mode: project.mode,
-    showChromatic: false,
-    octaveBase: 4,
+    mode: draft?.mode ?? project.mode,
+    showChromatic: draft?.showChromatic ?? false,
+    octaveBase: draft?.octaveBase ?? 4,
     stepTicks: DEFAULT_STEP_TICKS,
-    totalSteps: totalSteps || DEFAULT_TOTAL_STEPS,
-    instrument: "piano",
+    totalSteps: notes.reduce((end,n)=>Math.max(end,n.startStep+n.durationSteps), totalSteps || DEFAULT_TOTAL_STEPS),
+    instrument: draft?.instrument ?? "piano",
     visualizer: "piano",
     visualizerShow: "both",
     modulationTransform: "transpose",
     loop: true,
     selectedNoteId: null,
     selectedStep: 0,
-    notes: [],
+    notes,
     undoStack: [],
     redoStack: [],
   };

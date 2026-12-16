@@ -1,3 +1,4 @@
+import { useOfflineBuild } from "./offline-fixture.mjs";
 // Run on the local build with Chrome and playwright-core. No third-party media requests.
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
@@ -11,6 +12,7 @@ try {
   const page = await browser.newPage({
     viewport: { width: 1360, height: 900 },
   });
+  await useOfflineBuild(page.context());
   page.setDefaultTimeout(5000);
   const errors = [],
     external = [];

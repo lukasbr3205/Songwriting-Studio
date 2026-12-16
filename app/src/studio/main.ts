@@ -61,7 +61,6 @@ import {
   formatGainDb,
   formatPan,
 } from "./mixerConsole.ts";
-import { isGuitarVoice } from "../audio/guitarVoices.ts";
 import { INSTRUMENT_CATALOG, renderInstrumentOptionsHtml, getInstrumentMeta } from "../audio/instrumentBank.ts";
 import { TONE_RECIPES } from "./smartSearch/toneRecipes.ts";
 import { runSmartSearch, type SearchCategoryFilter, type SmartSearchResponse } from "./smartSearch/engine.ts";
@@ -81,6 +80,7 @@ import {
   redoMelody,
   melodyNotesToMidiClip,
   midiClipToMelodyNotes,
+  withMelodyDraft,
   type MelodyBuilderState,
   type MelodyMode,
 } from "./melody/melodyState.ts";
@@ -229,6 +229,8 @@ function getQuizSession(lessonId: string): QuizSessionState {
   return quizSessions[lessonId];
 }
 initTheme();
+const shortcut = document.querySelector(".ss-trigger-btn kbd");
+if (shortcut && /Mac|iPhone|iPad/.test(navigator.platform)) shortcut.textContent = "⌘ K";
 async function playEarEvents(events: readonly PlaybackEvent[], label = "Playing Ear Lab…") {
   const token = auditionToken;
   if (transport?.state === "playing") transport.pause();
@@ -252,8 +254,13 @@ let smartSearchOpen = false;
 let smartSearchQuery = "";
 let smartSearchFilter: SearchCategoryFilter = "all";
 let lastSmartSearchResponse: SmartSearchResponse | null = null;
-let soundBrowserState: SoundBrowserState = { category: "All", query: "" };
+const savedStars = localGet<unknown>("pr-sound-stars", []);
+let soundBrowserState: SoundBrowserState = {
+  category: "All", query: "",
+  favorites: Array.isArray(savedStars) ? INSTRUMENT_CATALOG.map(i=>i.id).filter(id=>savedStars.includes(id)) : [],
+};
 let melodyState: MelodyBuilderState = createInitialMelodyState(project);
+let lastMelody = melodyState;
 let melodyPlaying = false;
 let melodyPlayTimer: ReturnType<typeof setTimeout> | null = null;
 let trackId = project.tracks[0].id,
@@ -464,6 +471,7 @@ function load(p: Project, existing = true) {
   customLoop = undefined;
   project = parseProject(p);
   melodyState = createInitialMelodyState(project);
+  lastMelody = melodyState;
   draft = "";
   beats = 4;
   dock = "Harmony";
@@ -925,7 +933,7 @@ function renderTimeline() {
             "<span>" +
             esc(t.name) +
             "<small>" +
-            esc(isGuitarVoice(t.instrument) ? getInstrumentMeta(t.instrument).label : t.instrument) +
+            esc(t.kind === "audio" ? "Audio" : getInstrumentMeta(t.instrument).label) +
             "</small></span>",
           attrs + ' title="Edit ' + esc(t.name) + '"',
         ) +
@@ -1526,10 +1534,19 @@ function renderJournal() {
   return songbook(project, journals[project.id] ?? "");
 }
 function render() {
+  if (view === "melody") {
+    const { totalSteps } = extractChordBlocksFromProject(project, trackId, clipId, melodyState.stepTicks);
+    const end = melodyState.notes.reduce((n,note)=>Math.max(n,note.startStep + note.durationSteps),totalSteps);
+    if (end !== melodyState.totalSteps) melodyState = { ...melodyState, totalSteps:end };
+    if (melodyState.notes !== lastMelody.notes || melodyState.instrument !== lastMelody.instrument) dirty = true;
+    lastMelody = melodyState;
+  }
   stopPitchCoach();
   $("main").className = view;
   const scroll = $("timeline-scroll")?.scrollLeft ?? 0,
     top = $("timeline-scroll")?.scrollTop ?? 0;
+  const sounds = document.querySelector(".sb-grid-scroll")?.scrollTop ?? 0;
+  const pills = document.querySelector(".sb-pills")?.scrollLeft ?? 0;
   const grid = document.querySelector(".mel-grid-scroll");
   const gridLeft = grid?.scrollLeft ?? 0, gridTop = grid?.scrollTop ?? 0;
   const mixerLeft = document.querySelector(".mixer-console")?.scrollLeft ?? 0;
@@ -1573,6 +1590,8 @@ function render() {
     $("timeline-scroll").scrollLeft = scroll;
     $("timeline-scroll").scrollTop = top;
   }
+  document.querySelector(".sb-pills")?.scrollTo(pills, 0);
+  document.querySelector(".sb-grid-scroll")?.scrollTo(0, sounds);
   if (grid) document.querySelector(".mel-grid-scroll")?.scrollTo(gridLeft, gridTop);
   const nav = document.querySelector(".dock .tabs");
   if (nav) nav.scrollLeft = navLeft;
@@ -1730,11 +1749,12 @@ async function save() {
   if (!db)
     throw Error("IndexedDB is unavailable. Use Export JSON to save a backup.");
   const p = project;
-  await db.save(p);
+  const melody = melodyState;
+  await db.save(withMelodyDraft(p, melody));
   if (project.id !== p.id) return;
   stored = true;
   localSet("pr-last-project", p.id);
-  if (p === project) dirty = false;
+  if (p === project && melody === melodyState) dirty = false;
   setHeader();
   status("Saved locally: " + p.name);
 }
@@ -1984,7 +2004,7 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "backup": {
-      const snapshot = structuredClone(project);
+      const snapshot = structuredClone(withMelodyDraft(project, melodyState));
       const btn = b as HTMLButtonElement;
       btn.disabled = true;
       status("Packing project, songbook and original recordings…");
@@ -2007,7 +2027,7 @@ async function action(a: string, b: HTMLElement) {
     case "export":
       download(
         fileName(project.name) + ".json",
-        JSON.stringify(project, null, 2),
+        JSON.stringify(withMelodyDraft(project, melodyState), null, 2),
       );
       status(
         "Exported project JSON (audio blobs and songbook notes not included)",
@@ -3115,12 +3135,23 @@ async function action(a: string, b: HTMLElement) {
       window.scrollTo(0, 0);
       break;
     }
+    case "sb-star": {
+      const id = b.dataset.instrument;
+      if (!id || !INSTRUMENT_CATALOG.some(i=>i.id === id)) break;
+      const stars = new Set(soundBrowserState.favorites);
+      if (stars.has(id)) stars.delete(id); else stars.add(id);
+      soundBrowserState = { ...soundBrowserState, favorites: Array.from(stars) };
+      localSet("pr-sound-stars", soundBrowserState.favorites);
+      render();
+      break;
+    }
     case "sb-reset": {
-      soundBrowserState = { category: "All", query: "" };
+      soundBrowserState = { ...soundBrowserState, category: "All", query: "" };
       render();
       break;
     }
     case "sb-category": {
+      document.querySelector(".sb-grid-scroll")?.scrollTo(0,0);
       soundBrowserState = { ...soundBrowserState, category: b.dataset.category ?? "All" };
       render();
       break;
@@ -3515,6 +3546,7 @@ document.addEventListener("input", (e) => {
   if (x.id === "sound-browser-search") {
     const selStart = x.selectionStart;
     const selEnd = x.selectionEnd;
+    document.querySelector(".sb-grid-scroll")?.scrollTo(0,0);
     soundBrowserState = { ...soundBrowserState, query: x.value };
     render();
     const freshInp = document.getElementById("sound-browser-search") as HTMLInputElement | null;

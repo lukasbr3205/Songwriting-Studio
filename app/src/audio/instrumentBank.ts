@@ -1,6 +1,7 @@
 // Categorized studio catalog and Web Audio synthesis bank.
 // Compatible with both AudioContext and OfflineAudioContext.
 
+import { SESSION_VOICES, renderSessionVoice } from "./catalog/sessionVoices.ts";
 import { GUITARS_PLUCKED_CATALOG, renderGuitarPluckedVoice } from "./catalog/guitarsPlucked.ts";
 import { KEYS_ORGANS_CATALOG, renderKeysOrganVoice } from "./catalog/keysOrgans.ts";
 import { SYNTHS_PADS_CATALOG, renderSynthPadVoice } from "./catalog/synthsPads.ts";
@@ -232,6 +233,7 @@ export const INSTRUMENT_CATALOG: readonly InstrumentMeta[] = [
   ...(KEYS_ORGANS_CATALOG as readonly InstrumentMeta[]),
   ...(SYNTHS_PADS_CATALOG as readonly InstrumentMeta[]),
   ...(BASS_ORCHESTRAL_CATALOG as readonly InstrumentMeta[]),
+  ...SESSION_VOICES,
 ];
 
 const CATALOG_BY_ID = new Map<string, InstrumentMeta>(
@@ -1363,7 +1365,8 @@ export function renderBankVoice(
   }
 
   const delegated =
-    renderGuitarPluckedVoice(ctx, dest, instrument, safePitch, at, dur, normVel)
+    renderSessionVoice(ctx, dest, instrument, safePitch, at, dur, normVel)
+    ?? renderGuitarPluckedVoice(ctx, dest, instrument, safePitch, at, dur, normVel)
     ?? renderKeysOrganVoice(ctx, dest, instrument, safePitch, at, dur, normVel)
     ?? renderSynthPadVoice(ctx, dest, instrument, safePitch, at, dur, normVel)
     ?? renderBassOrchestralVoice(ctx, dest, instrument, safePitch, at, dur, normVel);

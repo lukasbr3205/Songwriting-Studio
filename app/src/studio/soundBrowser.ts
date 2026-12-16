@@ -1,3 +1,5 @@
+import { SESSION_VOICES } from "../audio/catalog/sessionVoices.ts";
+const additions = new Set(SESSION_VOICES.map(v => v.id));
 // Studio Sound Library Browser UI for the Sounds dock tab.
 // Pure, XSS-safe HTML renderer and filter for browsing 90+ studio instruments.
 
@@ -14,10 +16,13 @@ export interface SoundBrowserItem {
 export interface SoundBrowserState {
   category: string;
   query: string;
+  favorites?: readonly string[];
 }
 
 export const SOUND_BROWSER_CATEGORIES: readonly string[] = [
   "All",
+  "Favorites",
+  "New",
   "Guitars",
   "Plucked & World",
   "Pianos & Keys",
@@ -55,7 +60,11 @@ export function filterSounds(
     .filter((token) => token.length > 0);
 
   return items.filter((item) => {
-    if (filterByCategory && item.category.trim().toLowerCase() !== activeCat) {
+    if (activeCat === "favorites") {
+      if (!state.favorites?.includes(item.id)) return false;
+    } else if (activeCat === "new") {
+      if (!additions.has(item.id)) return false;
+    } else if (filterByCategory && item.category.trim().toLowerCase() !== activeCat) {
       return false;
     }
     if (tokens.length === 0) {
@@ -90,6 +99,7 @@ function countByCategory(items: readonly SoundBrowserItem[]): Map<string, number
 function renderCard(
   item: SoundBrowserItem,
   isActive: boolean,
+  favorite: boolean,
   activeTrackName?: string,
 ): string {
   const safeId = escapeHtml(item.id);
@@ -122,6 +132,7 @@ function renderCard(
     <div class="sb-card-title-row">
       <h4 class="sb-card-title" title="${safeLabel}">${safeLabel}</h4>
       ${activeBadgeHtml}
+      <button type="button" data-act="sb-star" data-instrument="${safeId}" class="sb-star" aria-label="Favorite ${safeLabel}" aria-pressed="${favorite}" title="${favorite ? "Remove from favorites" : "Add to favorites"}">${favorite ? "★" : "☆"}</button>
     </div>
     <span class="sb-cat-badge">${safeCategory}</span>
   </div>
@@ -145,6 +156,8 @@ export function renderSoundBrowser(
   const activeCategoryLower = activeCategory.toLowerCase();
   const filtered = filterSounds(items, state);
   const counts = countByCategory(items);
+  counts.set("favorites", items.filter(i=>state.favorites?.includes(i.id)).length);
+  counts.set("new", items.filter(i=>additions.has(i.id)).length);
 
   const totalCount = items.length;
   const totalLabel = `${totalCount} Studio Sound${totalCount === 1 ? "" : "s"}`;
@@ -176,15 +189,16 @@ export function renderSoundBrowser(
             renderCard(
               item,
               activeInstrumentId !== undefined && item.id === activeInstrumentId,
+              state.favorites?.includes(item.id) ?? false,
               activeTrackName,
             ),
           )
           .join("")}</div>`
       : `<div class="sb-empty" role="status">
-  <p class="sb-empty-title">No studio sounds match${state.query.trim() ? ` &ldquo;${escapeHtml(state.query.trim())}&rdquo;` : " this filter"}.</p>
+  <p class="sb-empty-title">${activeCategory === "Favorites" && !counts.get("favorites") ? "Star a sound to keep it here." : `No studio sounds match${state.query.trim() ? ` &ldquo;${escapeHtml(state.query.trim())}&rdquo;` : " this filter"}.`}</p>
   <div class="sb-empty-actions">
     <button type="button" class="sb-btn sb-btn-reset" data-act="sb-reset" data-category="All">Show All Sounds</button>
-    <button type="button" class="sb-btn sb-btn-ai" data-act="ss-open">✨ Ask AI Smart Search</button>
+    <button type="button" class="sb-btn sb-btn-ai" data-act="ss-open">Search tone rigs</button>
   </div>
 </div>`;
 
@@ -210,7 +224,7 @@ export function renderSoundBrowser(
             spellcheck="false"
           />
         </label>
-        <button type="button" class="sb-ai-btn" data-act="ss-open">✨ Ask AI Smart Search</button>
+        <button type="button" class="sb-ai-btn" data-act="ss-open">Search tone rigs</button>
       </div>
     </div>
     <div class="sb-pills" role="group" aria-label="Instrument categories">

@@ -1,3 +1,4 @@
+import { useOfflineBuild } from "./offline-fixture.mjs";
 // Optional local integration test. Requires installed Chrome.
 // npm install --no-save --package-lock=false playwright-core
 // npm run build && npm run preview
@@ -55,6 +56,7 @@ async function quiz(page, name) {
 
 async function run(width) {
   const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 960 } });
+  await useOfflineBuild(ctx);
   const page = await ctx.newPage();
   monitor(page);
   const click = selector => page.locator(selector).first().click();
@@ -64,6 +66,24 @@ async function run(width) {
   const signal = () => page.waitForFunction(() => document.querySelector("#master-meter").value > 0.001);
   await page.goto(url.href);
   await page.waitForSelector(".timeline");
+  if (width === 1440 && process.env.STUDIO_OFFLINE === "1") {
+    const peaks = await page.evaluate(async () => {
+      const { SESSION_VOICES } = await import("/assets/audio/catalog/sessionVoices.js");
+      const { renderBankVoice } = await import("/assets/audio/instrumentBank.js");
+      const result = {};
+      for (const {id} of SESSION_VOICES) {
+        const audio = new OfflineAudioContext(1, 48000, 48000);
+        const cancel = renderBankVoice(audio, audio.destination, id, 60, .02, .45, 96);
+        if (!cancel) throw Error("Missing renderer " + id);
+        const data = (await audio.startRendering()).getChannelData(0);
+        result[id] = data.reduce((max,x) => Math.max(max,Math.abs(x)),0);
+      }
+      return result;
+    });
+    assert.equal(Object.keys(peaks).length,17);
+    for (const [id,peak] of Object.entries(peaks)) assert.ok(peak > .005 && peak < 1, id);
+    console.log("17 new voices rendered non-silent, unclipped test notes");
+  }
   for (const name of ["studio","journal","lessons","ear","melody"]) {
     await view(name);
     await shot(name + "Dark");
@@ -100,16 +120,23 @@ async function run(width) {
   }
   await click('[data-name="Sounds"]');
   const cards = page.locator("[data-instrument-card]");
-  assert.equal(new Set(await cards.evaluateAll(els => els.map(e => e.dataset.instrumentCard))).size, 91);
+  assert.equal(new Set(await cards.evaluateAll(els => els.map(e => e.dataset.instrumentCard))).size, 108);
+  await click('[data-category="New"]');
+  assert.equal(await cards.count(),17);
+  await click('[data-act="sb-star"][data-instrument="guitar-pedal-steel"]');
+  await click('[data-category="Favorites"]');
+  assert.equal(await cards.count(),1);
+  assert.match(await cards.innerText(),/Pedal Steel/);
+  await click('[data-category="All"]');
   await page.fill("#sound-browser-search","Strat Neck");
-  assert.ok(await cards.count() > 0 && await cards.count() < 91);
+  assert.ok(await cards.count() > 0 && await cards.count() < 108);
   await shot("filtered", ".sb-card");
   await action("ss-audition");
   await signal();
   await action("stop");
   await page.fill("#sound-browser-search","zzzzmissing");
   await click(".sb-btn-reset");
-  assert.equal(await cards.count(),91);
+  assert.equal(await cards.count(),108);
   await click('[data-name="Editor"]');
   await page.selectOption("#key","C");
   await page.fill("#chord-draft","Dm7 G7 Cmaj7");
@@ -152,6 +179,15 @@ async function run(width) {
   await action("mel-play");
   await signal();
   await action("mel-stop");
+  await action("save");
+  await page.waitForFunction(() => document.querySelector("#status").textContent.includes("Saved locally"));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#status").textContent.includes("Opened"));
+  await click('[data-name="Sounds"]');
+  await click('[data-category="Favorites"]');
+  assert.equal(await cards.count(),1);
+  await view("melody");
+  assert.equal(await page.locator(".mel-note-body").count(),2);
   await action("mel-commit-studio");
   await action("mel-commit-studio");
   await view("studio");
