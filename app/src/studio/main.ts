@@ -1,3 +1,4 @@
+import { openBuilder } from "./builderDialog.ts";
 import { initTheme } from "./theme.ts";
 import type { Effects } from "../storage/project.ts";
 const pitchName = (p: number) =>
@@ -7,7 +8,7 @@ import { rehearse } from "./rehearsal.ts";
 import { showStems } from "./stemDialog.ts";
 import { createBackup, restoreBackup } from "../storage/backup.ts";
 import { mountPitchCoach, stopPitchCoach } from "./pitchCoach.ts";
-import { songbook, saveAssignment, songbookSnapshot, lyricPages } from "./songbook.ts";
+import { seedBuilderBook, songbook, saveAssignment, songbookSnapshot, lyricPages } from "./songbook.ts";
 import { icon } from "./icons.ts";
 import { demo, parts, backing, guitarTrackFromClip } from "./parts.ts";
 import { midi } from "./midi.ts";
@@ -1324,6 +1325,7 @@ function renderStudio() {
     '<div class="workspace ' +
     (sidebar ? "" : "wide") +
     '"><div class="stack"><section class="panel arrangement"><div class="heading"><h1>Arrangement</h1><div class="actions">' +
+    button("song-builder", "Song Builder", 'class="builder-launch" aria-haspopup="dialog"') +
     button("live-rig", "+ Guitar / Mic", 'class="daw-rig-launch" title="Plug in Guitar or Mic &amp; Record (R)"') +
     button("add-track", "+ Guitar", dat("kind", "midi") + dat("instrument", "guitar") + dat("label", "Acoustic Guitar")) +
     button("add-track", "+ Piano", dat("kind", "midi") + dat("instrument", "piano") + dat("label", "Piano")) +
@@ -2490,6 +2492,37 @@ async function action(a: string, b: HTMLElement) {
       } else if (nextBpm === null) {
         status("Keep tapping to set tempo…");
       }
+      break;
+    }
+    case "song-builder": {
+      if (starting || document.querySelector("dialog[open]")) break;
+      if (transport?.state === "playing") transport.pause();
+      stopAudition();
+      renderTransport();
+      let chords = draft.trim();
+      try {
+        chords = parseProgression(chords).map(token =>
+          parseChordToken(token).beats ? token : token + ":" + beats).join(" ");
+      } catch { /* The editor reports invalid tokens if imported. */ }
+      openBuilder({
+        chords, dirty, sink: ensureSink,
+        exportMidi: p => download(fileName(p.name) + ".mid", midi(p), "audio/midi"),
+        create: async (p, sketch) => {
+          if (!db) throw Error("Enable browser storage to create a project, or use Export MIDI.");
+          if (dirty) await save();
+          if (dirty) throw Error("Current project changed during saving. Try again.");
+          await db.save(p);
+          let pages = true;
+          try { seedBuilderBook(p, sketch.sections); }
+          catch { pages = false; }
+          sidebar = true;
+          loop = false;
+          load(p);
+          localSet("pr-last-project", p.id);
+          status(pages ? "Created " + p.name + " · Lyrics and cues are in Songbook." :
+            "Song saved, but Songbook storage is full. Copy your lyrics from the builder draft.");
+        },
+      });
       break;
     }
     case "live-rig": {

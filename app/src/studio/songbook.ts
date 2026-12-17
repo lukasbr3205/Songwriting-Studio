@@ -432,3 +432,12 @@ function handle(ev: Event) {
 if (typeof document !== "undefined")
   for (const name of ["input", "click", "change"])
     document.addEventListener(name, handle);
+
+// Only called for a newly saved Song Builder project.
+export function seedBuilderBook(p:Project, sections:readonly {name:string;lyric:string}[]) {
+  const entries=sections.map((s,i)=>blank(
+    /chorus/i.test(s.name)?"Chorus":/verse/i.test(s.name)?"Verse":/bridge/i.test(s.name)?"Bridge":"Lyrics",
+    s.name.trim() || "Section "+(i+1),s.lyric));
+  const cursor=Math.max(0,entries.findIndex(e=>e.body.trim()));
+  localStorage.setItem(key(p.id),JSON.stringify({entries,cursor}));
+}

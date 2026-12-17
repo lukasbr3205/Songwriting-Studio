@@ -1,0 +1,123 @@
+.arrangement .actions button.builder-launch, .builder button.builder-primary, .builder #build-play {
+  background:var(--accent); color:var(--accent-ink); border:1px solid transparent; font-weight:700;
+}
+.arrangement .actions button.builder-launch:hover:not(:disabled), .builder .builder-primary:hover,
+.builder #build-play:hover { background:var(--accent-hover); color:var(--accent-ink) }
+dialog.builder {
+  width:min(1040px,96vw); max-width:96vw; max-height:94dvh; padding:0; margin:auto;
+  overflow:hidden; border-radius:16px; font-size:14px; line-height:1.4;
+}
+dialog.builder[open] {display:flex; flex-direction:column}
+.builder * { box-sizing:border-box; min-width:0 }
+.builder :is(h2,h3) { color:var(--text); letter-spacing:-.02em; text-transform:none; margin:0 auto 0 0; font-size:16px }
+.builder h2 { font-size:21px; margin:0 }
+.builder button { font-size:13px; line-height:1.25; min-height:32px; padding:6px 10px; border:1px solid var(--border-strong); border-radius:7px; background:var(--panel2); color:var(--text); height:auto }
+.builder button:disabled { opacity:.45 }
+.builder button:hover:not(:disabled) {background:var(--accent-soft); border-color:var(--accent)}
+.builder :focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+.builder label { display:grid; gap:4px; color:var(--body); font-size:12px; font-weight:600; letter-spacing:0; text-transform:none }
+.builder :is(input,select,textarea) {width:100%; font:inherit; font-size:14px; font-weight:400; padding:7px 8px; height:auto; max-width:none; border-radius:7px; background:var(--panel3); border:1px solid var(--border-strong); color:var(--text)}
+.builder textarea {resize:vertical; min-height:60px}
+.builder small, #build-draft, #build-meter {font-size:12px; color:var(--muted); font-weight:400; line-height:1.4}
+.builder-head,.builder-actions,.builder-row,.builder-foot,.builder-transport,.builder-layers,.builder-palette,#build-strip {
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+}
+.builder-head,.builder-foot {flex:none; padding:12px 20px; gap:12px }
+.builder-head {border-bottom:1px solid var(--border)}
+.builder-actions,#build-total,#build-meter {margin-left:auto}
+.builder-actions button:last-child {font-size:21px; padding:0 9px}
+.builder-content {overflow:auto; padding:14px 20px; overscroll-behavior:contain; scrollbar-width:thin}
+.builder-config,.builder-fields,.builder-body {display:grid; gap:10px}
+.builder-config {grid-template-columns:1.5fr 1.25fr .8fr .85fr .68fr 1.25fr}
+.builder-fields {grid-template-columns:1.6fr 1fr .7fr}
+.builder-transport {margin:16px 0 9px}
+.builder-transport button {min-width:106px}
+.builder-transport [aria-pressed=true],.builder #build-play[aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+#build-total {font-variant-numeric:tabular-nums; color:var(--body)}
+#build-time {color:var(--accent); margin-left:6px; overflow-wrap:anywhere}
+.builder-timeline { position:relative; overflow:hidden; border-radius:7px; background:var(--panel3) }
+#build-map {display:flex; gap:2px}
+#build-map button { overflow:hidden; padding:0; border-radius:4px; text-align:left; border:0; border-top:3px solid var(--tone); background:color-mix(in srgb,var(--tone) 16%,var(--panel3)) }
+#build-map button[aria-pressed=true],#build-map button:hover { background:color-mix(in srgb,var(--tone) 36%,var(--panel3)); box-shadow:inset 0 0 0 1px var(--tone) }
+#build-map button.sounding { background:var(--tone); color:#161819 }
+#build-map span,#build-parts :is(strong,small) { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#build-map span {padding:6px 7px; font-weight:700; font-size:12px}
+#build-map svg {display:block; width:100%; height:25px; fill:color-mix(in srgb,var(--tone) 70%,var(--text)); padding:0 3px 3px}
+#build-map .sounding svg { fill:#17191d }
+#build-cursor {position:absolute; top:0;bottom:0; width:2px; background:white; box-shadow:0 0 3px #101010; pointer-events:none}
+.builder-layers {margin:9px 0 15px}
+.builder-layers button {font-size:12px; color:var(--muted); text-decoration:line-through}
+.builder-layers [aria-pressed=true] { background:var(--accent-soft); color:var(--text); text-decoration:none; border-color:var(--accent-border) }
+.builder-layers [aria-pressed=true]::before {content:""; display:inline-block; width:6px; height:6px; margin-right:6px; border-radius:50%; background:var(--accent); vertical-align:2px }
+.builder-body {grid-template-columns: minmax(220px,29%) 1fr; gap:20px; border-top:1px solid var(--border); padding-top:12px}
+.builder-row {margin-bottom:8px}
+.builder-row label {margin-right:auto}
+.builder-fields + .builder-row {margin:6px 0 3px}
+#build-parts {position:relative;display:grid;gap:6px;max-height:440px;overflow:auto;scrollbar-width:thin;padding:2px}
+#build-parts button {display:flex; align-items:center; text-align:left; border-left:4px solid var(--tone); gap:8px; padding:11px 9px}
+#build-parts button span:last-child { flex:none; margin-left:auto; font-size:12px; color:var(--body) }
+#build-parts button[aria-pressed=true] {background:color-mix(in srgb,var(--tone) 14%,var(--panel));border-color:color-mix(in srgb,var(--tone) 68%,var(--text))}
+#build-parts small {margin-top:4px}
+#build-chords {font-size:16px}
+.builder-editor small {display:block; margin-top:4px}
+#build-strip {margin:9px 0 12px}
+#build-strip button {display:flex; gap:6px;align-items:center;padding:6px 8px}
+#build-strip span {color:var(--accent);font-size:12px}
+#build-strip .sounding {background:var(--accent);color:var(--accent-ink)}
+#build-strip .sounding span {color:inherit}
+.builder-palette { margin-top:5px }
+.builder-palette span {width:50px; font-size:12px; color:var(--body)}
+.builder-palette button {min-width:50px; background:var(--panel3)}
+.builder-palette.colors button {border-color:var(--accent-border);color:var(--accent)}
+#build-hint {margin:6px 0 10px}
+.builder-foot { border-top:1px solid var(--border); background:var(--panel3) }
+.builder-foot div {flex:1}
+.builder-foot button {min-height:38px}
+#build-notice {display:block; max-height:4em; overflow:auto; overflow-wrap:anywhere; color:var(--accent); font-weight:600}
+@media(max-width:830px) {
+  .builder-config {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .builder-body {grid-template-columns:1fr; gap:12px}
+  #build-parts {max-height:134px;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:580px) {
+  dialog.builder {max-height:98dvh;border-radius:12px}
+  .builder-head,.builder-foot,.builder-content {padding:9px 10px;gap:6px}
+  .builder h2 {font-size:17px}
+  #build-draft {order:3; width:100%}
+  .builder-config {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .builder-fields {grid-template-columns:1.2fr 1fr .7fr;gap:6px}
+  .builder :is(input,textarea,select) {font-size:16px;padding:7px 5px}
+  .builder button {min-height:36px;padding:6px 7px}
+  .builder-transport {margin-top:10px}
+  .builder-transport button {min-width:90px}
+  #build-total,#build-time {font-size:12px}
+  #build-time {order:4}
+  #build-time:empty {display:none}
+  #build-meter {margin-left:0}
+  .builder-layers {gap:4px;margin-bottom:8px}
+  #build-parts {grid-template-columns:1fr;max-height:120px}
+  #build-parts button {padding:7px 9px}
+  .builder-editor h3 {width:100%}
+  .builder-palette {gap:5px}
+  .builder-palette span {width:100%}
+  .builder-palette button {min-width:38px}
+  .builder-foot div {flex:0 0 100%}
+  .builder-foot button {flex:1}
+}
+@media(max-height:520px) {
+  #build-draft,.builder-foot small {display:none}
+  .builder-head,.builder-foot {padding-block:5px}
+  .builder-foot div {flex:1}
+}
+#build-map button {display:block;container-type:inline-size}
+#build-map span {width:100%}
+@container (max-width:58px) {
+  #build-map span {visibility:hidden}
+}
+.builder-transport {position:sticky; top:-1px; z-index:2; background:var(--panel); padding-block:7px; margin-block:8px 2px}
+#build-time {white-space:nowrap; text-overflow:ellipsis; overflow:hidden; max-width:50%}
+@media(max-width:580px) {
+  #build-time {max-width:100%;margin-left:0}
+  .builder-content {scroll-padding-top:82px}
+  #build-parts {max-height:164px}
+}
