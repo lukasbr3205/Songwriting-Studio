@@ -1,3 +1,4 @@
+import { inputPedals, drivePedals } from "./pedals.ts";
 import { applyExtendedStudioChain, hasExtendedCompressor, type ExtendedStudioFx } from "./ampRack.ts";
 // Pure Web Audio API channel-strip plugins, presets, and shared DSP chain builder.
 // Zero DOM dependencies — usable by both Track Channels (mix.ts) and Live Input Monitoring (liveInput.ts).
@@ -238,8 +239,9 @@ export function makeDriveCurve(amount: number): Float32Array<ArrayBuffer> {
 
 /**
  * Builds the complete channel-strip DSP graph between `input` and `output`:
- *   input -> [HPF] -> [Low/Mid/High EQ] -> [Drive + 4.5 kHz Cab LPF + Makeup] ->
- *   [Compressor] -> [Modulated Chorus] -> output (+ parallel Delay & Reverb sends)
+ *   input -> [HPF] -> [Gate/Wah] -> [EQ] -> [Boost/Fuzz] -> [Drive + Cab] ->
+ *   [Compressor] -> [Chorus] -> [Extended rack] (+ parallel Delay & Reverb sends)
+ *   -> [Limiter] -> output
  *
  * Calling `disconnect()` stops all internal LFO oscillators and disconnects every
  * created node plus targeted connections from `input`, leaving zero leaked resources.
@@ -277,6 +279,9 @@ export function buildPluginChain(
     filter.Q.value = Math.SQRT1_2;
     last = connect(last, filter);
   }
+
+  const graph = {ctx, track, connect, oscillators};
+  last = inputPedals(graph, last, fx as ExtendedStudioFx);
 
   // 2. 3-Band EQ (Low Shelf 200 Hz, Mid Bell 1200 Hz, High Shelf 4000 Hz)
   const low = readParam(fx, "low");
@@ -317,6 +322,8 @@ export function buildPluginChain(
     presence.Q.value = 1.2;
     last = connect(last, presence);
   }
+
+  last = drivePedals(graph, last, fx as ExtendedStudioFx);
 
   // 3. Amp / Tube Drive (asymmetric soft-clipper + 4.5 kHz cabinet LPF + auto makeup attenuation)
   const drive = readParam(fx, "drive");
@@ -429,6 +436,8 @@ export function buildPluginChain(
     (typeof fx.amp === "string" && fx.amp !== "off") ||
     (proComp && fx.compression !== 0) ||
     (typeof fx.tape === "number" && fx.tape > 0) ||
+    (typeof fx.flanger === "number" && fx.flanger > 0) ||
+    (typeof fx.tremolo === "number" && fx.tremolo > 0) ||
     (typeof fx.phaser === "number" && fx.phaser > 0) ||
     (typeof fx.delayMix === "number" && fx.delayMix > 0) ||
     (typeof fx.lpf === "number" && fx.lpf < 20000),

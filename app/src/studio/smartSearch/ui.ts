@@ -1,3 +1,4 @@
+import {fxDetails,gearMatches,savedTones,slotOf} from "../toneBoard.ts";
 import type { Effects } from "../../storage/project.ts";
 
 // Pure, 100% XSS-safe HTML renderers for the Universal AI Smart Search Bar
@@ -87,6 +88,7 @@ export interface SearchResultItem {
 }
 
 export interface SmartSearchResponse {
+  matchedSong?:string;
   query: string;
   filter?: SearchCategoryFilter;
   activeFilter?: SearchCategoryFilter;
@@ -104,10 +106,10 @@ export interface QuickPromptChip {
 
 export const QUICK_SEARCH_PROMPTS: readonly QuickPromptChip[] = [
   { label: "John Mayer Gravity", query: "John Mayer Gravity", tag: "Tone Rig" },
-  { label: "Fleetwood Mac Dreams", query: "Fleetwood Mac Dreams", tag: "Tone Rig" },
-  { label: "Billie Eilish Ocean Eyes", query: "Billie Eilish Ocean Eyes", tag: "Tone Rig" },
+  { label: "Falling · Harry Styles", query: "Falling by Harry Styles", tag: "Piano + voice" },
+  { label: "Clean Tele + slapback", query: "clean Telecaster slapback delay 95ms", tag: "Guitar" },
   { label: "Radiohead Creep", query: "Radiohead Creep", tag: "Tone Rig" },
-  { label: "Lo-Fi Tape Piano", query: "Lo-Fi Tape Piano", tag: "Sound" },
+  { label: "Tube Screamer", query: "Tube Screamer", tag: "Sound" },
   { label: "How does a compressor work?", query: "How does a compressor work?", tag: "Gear Guide" },
 ];
 
@@ -218,6 +220,7 @@ function buildSignalChain(
 ): SignalBadge[] {
   const badges: SignalBadge[] = [];
 
+  if(instrumentId==="audio") instrumentLabel="Vocal audio";
   if (instrumentId || instrumentLabel) {
     badges.push({
       role: "inst",
@@ -226,6 +229,9 @@ function buildSignalChain(
   }
 
   if (!fx) return badges;
+  for(const k of ["gate","wah","boost","fuzz","drive","flanger","tremolo"] as const){
+    if(fx[k])badges.push({role:"fx",label:k[0].toUpperCase()+k.slice(1)+" "+fx[k]+"%"});
+  }
 
   if (fx.amp && fx.amp !== "off") {
     const ampName = AMP_LABELS[fx.amp] ?? fx.amp;
@@ -285,11 +291,11 @@ function buildSignalChain(
 
 function renderSignalChain(badges: readonly SignalBadge[], withArrows: boolean): string {
   if (badges.length === 0) return "";
-  return `<div class="ss-chain" aria-label="Signal chain">${badges
+  return `<div class="ss-chain" aria-label="Sound and effects">${badges
     .map((badge, idx) => {
       const arrow =
         withArrows && idx > 0
-          ? '<span class="ss-chain-arrow" aria-hidden="true">→</span>'
+          ? '<span class="ss-chain-arrow" aria-hidden="true">·</span>'
           : "";
       return `${arrow}<span class="ss-chip ss-chip--${badge.role}">${esc(badge.label)}</span>`;
     })
@@ -335,6 +341,30 @@ function computeCounts(response: SmartSearchResponse): Record<SearchCategoryFilt
   };
 }
 
+function settings(fx?:Effects){
+  if(!fx)return "";
+  const list=fxDetails(fx);
+  return list.length?`<details class="ss-dials"><summary>View settings</summary>${list.map(([k,v])=>`<div><strong>${esc(k)}</strong> ${esc(v)}</div>`).join("")}</details>`:"";
+}
+function gearStrip(query:string,matched:boolean,results:readonly SearchResultItem[]){
+  const parts=matched?results.filter(r=>r.recipe):[];
+  const jump=parts.length<2?"":`<div class="ss-parts">${parts.map((r,i)=>`<button data-act="ss-jump" data-index="${i}">${esc(r.domain)}</button>`).join("")}<button data-act="ss-arrange">+ Add all ${parts.length} tracks</button></div>`;
+  const gearQuery=query.replace(/\b(?:no|without) (?:any )?(?:fuzz|overdrive|drive|distortion|crunch|delay|echo|chorus|phaser|flanger|tremolo|wah|boost|reverb|tape|compression|compressor|amp)\b/gi,"").replace(/\b(?:gain|bass|mids?|treble) [0-9.]+\b/gi,"").trim();
+  const found=gearQuery && !matched?gearMatches(gearQuery).slice(0,3):[];
+  const saved=savedTones().filter(r=>r.name.toLowerCase().includes(query.toLowerCase())).slice(0,4);
+  return `<section class="ss-gear">
+    <div class="ss-gear-line"><b>${matched?"Song-inspired starting points":found.length?"Matching gear":"Guitar tones"}</b>
+    <button type="button" class="tone-launch" data-act="rig-open">Amps &amp; Pedals</button></div>
+    ${jump}
+    ${saved.length?`<div class="ss-my-rigs">Saved ${saved.map(r=>`<button data-act="rig-open" data-saved="${esc(r.id)}">${esc(r.name)}</button>`).join("")}</div>`:""}
+    ${found.length?`<div class="ss-equipment">${found.map(g=>`<div>
+    <small>${slotOf(g)}</small><strong>${esc(g.name)}</strong>
+    ${found.length===1?`<p>${esc(g.about)}</p>${settings(g.fx)}`:""}
+    <div><button data-act="ss-gear-preview" data-gear="${g.id}" aria-label="Hear ${esc(g.name)}">Hear</button>
+    <button data-act="rig-open" data-gear="${g.id}" aria-label="Edit ${esc(g.name)}">Edit rig</button></div></div>`).join("")}</div>`:""}
+  </section>`;
+}
+
 function renderAiSuggestionCard(rig: SynthesizedRig, activeTrackName?: string): string {
   const title = rig.title?.trim() || rig.name?.trim() || "Custom Studio Rig";
   const reasoning = rig.reasoning?.trim() || rig.summary?.trim() || "";
@@ -347,11 +377,11 @@ function renderAiSuggestionCard(rig: SynthesizedRig, activeTrackName?: string): 
   if (typeof rig.bpm === "number" && rig.bpm > 0) metaPills.push(`${Math.round(rig.bpm)} BPM`);
   if (rig.key && rig.key.trim()) metaPills.push(`Key of ${rig.key.trim()}`);
 
-  return `<section class="ss-ai-card" aria-label="AI Studio Rig Match">
+  return `<section class="ss-ai-card" aria-label="Suggested setup">
   <div class="ss-ai-head">
     <span class="ss-ai-badge">
       <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
-      AI Studio Rig Match
+      Suggested setup
     </span>
     ${
       metaPills.length > 0
@@ -362,10 +392,13 @@ function renderAiSuggestionCard(rig: SynthesizedRig, activeTrackName?: string): 
   <h3 class="ss-ai-title">${esc(title)}</h3>
   ${renderSignalChain(badges, true)}
   ${reasoning ? `<p class="ss-ai-reason">${esc(reasoning)}</p>` : ""}
+  ${rig.confidence===0?`<div class="ss-parts">${["warm piano","vocal compressor","glassy guitar","crunch guitar"].map(sound=>`<button data-act="ss-prompt" data-query="${sound}">${sound}</button>`).join("")}</div>`:""}
+  ${settings(rig.fx)}
   <div class="ss-actions">
+    <button type="button" class="ss-btn ss-btn--accent" data-act="rig-open" data-custom-rig="true">Edit rig</button>
     <button type="button" class="ss-btn ss-btn--primary" data-act="ss-apply-custom" title="${esc(trackHint)}">Apply to Track</button>
     <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-new-track-custom">+ New Track</button>
-    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-custom-rig="true" data-instrument="${esc(rig.instrument)}">Audition</button>
+    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-custom-rig="true" data-instrument="${esc(rig.instrument)}">${rig.instrument==="audio"?"Hear on choir":"Audition"}</button>
   </div>
 </section>`;
 }
@@ -413,15 +446,17 @@ function renderRecipeCard(item: SearchResultItem, activeTrackName?: string): str
       ? `<p class="ss-playing-tip"><strong>Playing tip:</strong> ${esc(tip)}</p>`
       : ""
   }
+  ${settings(fx)}
   <div class="ss-actions">
-    <button type="button" class="ss-btn ss-btn--primary" data-act="ss-apply-recipe" data-recipe="${esc(recipeId)}" title="${esc(trackHint)}">Apply to Track</button>
+    <button type="button" class="ss-btn ss-btn--accent" data-act="rig-open" data-recipe="${esc(recipeId)}">Edit rig</button>
+    <button type="button" class="ss-btn ss-btn--primary" data-act="ss-apply-recipe" data-recipe="${esc(recipeId)}" title="${esc(trackHint)}">${instrumentId==="audio"?"Use vocal FX":"Apply to Track"}</button>
     <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-new-track-recipe" data-recipe="${esc(recipeId)}">+ New Track</button>
     ${
       progression
         ? `<button type="button" class="ss-btn ss-btn--accent" data-act="ss-load-chords" data-recipe="${esc(recipeId)}" title="${esc(progression)}">Load Chords</button>`
         : ""
     }
-    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-recipe="${esc(recipeId)}" data-instrument="${esc(instrumentId)}">Audition</button>
+    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-recipe="${esc(recipeId)}" data-instrument="${esc(instrumentId)}">${instrumentId==="audio"?"Hear on choir":"Audition"}</button>
   </div>
 </article>`;
 }
@@ -564,11 +599,16 @@ export function renderSmartSearchModal(
       ? response.results
       : response.results.filter((item) => item.kind === activeFilter);
 
-  const showAiCard =
+  // A specific piece of gear is already actionable. Avoid placing a generic
+  // fallback rig between it and the results, especially for model numbers.
+  const specificGear=trimmedQuery && activeFilter==="all" && !response.matchedSong &&
+    !/\b(?:vocal|piano|without|no|off|gain|mix|ms|bpm|with)\b|\b\d+\s*(?:ms|%|$)/i.test(trimmedQuery) &&
+    gearMatches(trimmedQuery).length===1;
+  const showAiCard = !specificGear &&
     Boolean(response.aiSuggestion) &&
-    (activeFilter === "all" || activeFilter === "recipe");
+    (activeFilter === "all" || activeFilter === "recipe" || activeFilter === "instrument");
 
-  const hasContent = showAiCard || visibleResults.length > 0;
+  const hasContent = specificGear || showAiCard || visibleResults.length > 0;
 
   const bodyHtml = !trimmedQuery
     ? `${renderQuickPrompts()}${
@@ -611,11 +651,11 @@ export function renderSmartSearchModal(
           type="text"
           role="searchbox"
           inputmode="search"
-          autocomplete="off"
+          maxlength="240" autocomplete="off"
           autocorrect="off"
           spellcheck="false"
           aria-label="Search tones, instruments, lessons, sessions, and studio gear guide"
-          placeholder='Try "John Mayer Gravity", "warm felt piano", "compressor", or "fingerstyle"...'
+          placeholder='Search a song, artist, amp, pedal or sound…'
           value="${esc(query)}"
         />
         ${
@@ -637,10 +677,11 @@ export function renderSmartSearchModal(
       </div>
     </div>
     <div class="ss-body">
+      ${activeFilter==="all"||activeFilter==="recipe"?gearStrip(trimmedQuery,Boolean(response.matchedSong),visibleResults):""}
       ${bodyHtml}
     </div>
     <div class="ss-footer">
-      <span class="ss-footer-hint">ToneCloud-style AI Rig Search · Instant Audition &amp; One-Click Track Apply</span>
+      <span class="ss-footer-hint">Local suggestions · Original settings inspired by the sound</span>
       <span class="ss-footer-keys"><kbd class="ss-kbd">Esc</kbd> to close</span>
     </div>
   </div>

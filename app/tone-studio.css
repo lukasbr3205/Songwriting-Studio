@@ -1,0 +1,139 @@
+/* Guitar rig and search share Studio colors. The hardware face stays dark in daylight. */
+.arrangement .actions button.tone-launch,.tone-bar .tone-launch,.ss-gear .tone-launch {
+  color:var(--text); border:1px solid var(--accent-border); background:var(--accent-soft); font-weight:700;
+}
+button.tone-launch:before {content:"";display:inline-block;width:7px;height:7px;margin-right:6px;background:var(--accent);border-radius:50%;box-shadow:0 0 8px var(--accent-border)}
+.tone-bar {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;color:var(--muted);font-size:13px;border-bottom:1px solid var(--border)}
+dialog.rb {margin:auto;padding:0;width:min(1030px,96vw);max-width:96vw;max-height:94dvh;border-radius:16px;overflow:hidden;font-size:14px;color:var(--text);background:var(--panel)}
+dialog.rb[open] {display:flex;flex-direction:column}
+dialog.rb::backdrop {background:#07090fc9;backdrop-filter:blur(5px)}
+.rb * {min-width:0;box-sizing:border-box}
+.rb :is(h2,h3) {margin:0;letter-spacing:-.02em;text-transform:none;font-weight:700;color:inherit}
+.rb h2 {font-size:21px}
+.rb h3 {font-size:16px}
+.rb button,.ss-gear button {height:auto;line-height:1.25;min-height:34px;font-size:13px;font-weight:600;padding:7px 11px;color:var(--text);background:var(--panel2);border:1px solid var(--border-strong);border-radius:7px;white-space:normal;overflow-wrap:anywhere}
+.rb button:hover:not(:disabled),.ss-gear button:hover {background:var(--accent-soft);border-color:var(--accent)}
+.rb button[aria-pressed=true] {border-color:var(--accent);background:var(--accent-soft)}
+.rb button:disabled {opacity:.46}
+.rb button.rb-hot {background:var(--accent);border-color:transparent;color:var(--accent-ink)}
+.rb button.rb-hot:hover:not(:disabled) {background:var(--accent-hover)}
+.rb :is(input:not([type=range]),select) {padding:7px 9px;height:36px;font-size:14px;color:var(--text);background:var(--panel3);border:1px solid var(--border-strong);border-radius:7px}
+.rb small,.rb-strip-title span,.rb-audition span {color:var(--muted);font-size:12px;line-height:1.4}
+.rb :focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+.rb-head,.rb-row,.rb-audition,.rb-foot,.rb-save,.rb-tabs,.rb-racktop,.rb-strip-title,.rb-strip,.rb-sync,.rb-saved,.ss-gear-line,.ss-my-rigs {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rb-head,.rb-audition,.rb-foot {flex:none;padding:12px 18px;border-bottom:1px solid var(--border)}
+.rb-head,.rb-foot,.rb-strip-title,.ss-gear-line {justify-content:space-between}
+.rb-head button:last-child {padding:1px 10px;font-size:22px}
+.rb-audition {background:var(--panel3)}
+.rb-audition select {max-width:238px;width:100%}
+.rb-audition span {margin-left:auto}
+.rb-layout {display:grid;grid-template-columns:272px 1fr;overflow:auto;min-height:0;overscroll-behavior:contain}
+.rb-library {display:flex;flex-direction:column;gap:9px;padding:16px 12px 12px 16px;border-right:1px solid var(--border);height:min(56dvh,510px);min-height:390px;position:sticky;top:0}
+.rb-tabs button {flex:1}
+#rb-items {overflow:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:5px;padding:2px 3px 4px 2px}
+#rb-items button {flex:none;display:flex;justify-content:space-between;gap:5px;align-items:center;text-align:left;font-size:13px;min-height:43px;padding:9px}
+#rb-items button[data-id] {border-left:3px solid var(--t,var(--accent))}
+#rb-items small {font-weight:400}
+#rb-items .rb-saved {flex-wrap:nowrap}
+#rb-items [data-rb=recall] {flex:1}
+.rb-work {padding:16px 18px}
+.rb-rack {position:relative;overflow:hidden;min-height:245px;padding:18px 20px 36px;border-radius:12px;border:1px solid #111417;color:#fbf5e9;background:linear-gradient(123deg,#444342 0%,#262525 32%,#191919 90%);box-shadow:inset 0 2px 2px #ffffff38,inset 0 -1px #111,0 6px 12px #0002}
+.rb-rack::after {content:"";position:absolute;bottom:0;left:0;right:0;height:22px;border-top:2px solid var(--t);background:repeating-linear-gradient(70deg,transparent 0 2px,#c3ae9166 2px 3px),repeating-linear-gradient(-70deg,#181817 0 2px,#6c5f4b 2px 3px);box-shadow:inset 0 5px 6px #0008}
+.rb-racktop>div {margin-right:auto}
+.rb-racktop small {color:var(--t);font-size:11px;text-transform:uppercase;letter-spacing:.14em;font-weight:700}
+.rb-racktop h3 {font-size:25px;font-weight:650;letter-spacing:-1px;margin-top:1px}
+.rb-rack p {font-size:13px;line-height:1.45;color:#dcd7cc;margin:8px 0 16px}
+.rb-rack button {color:#eee9e2;background:#141517;border-color:#575555}
+.rb-rack button:hover:not(:disabled),.rb-rack button[aria-pressed=true]{color:var(--t);background:#242323;border-color:var(--t)}
+.rb-knobs {display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:12px 9px}
+.rb-dial {display:grid;justify-items:center;gap:6px;font-size:12px;color:#f4eee5;font-weight:600;max-width:142px}
+.rb-dial i {position:relative;display:block;width:46px;height:46px;border-radius:50%;background:radial-gradient(circle at 44% 42%,#414243 0%,#222224 52%,#070709 64%,#777 67%,#101010 70%);box-shadow:0 4px 5px #0009;border:1px solid #96918a}
+.rb-dial i:after {content:"";position:absolute;left:calc(50% - 1.5px);top:4px;transform-origin:50% 18px;width:3px;height:13px;border-radius:3px;background:var(--t);transform:rotate(var(--angle))}
+.rb-dial input[type=range] {width:100%;height:17px;margin:0;padding:0;accent-color:var(--t);cursor:ew-resize}
+.rb-dial output {font:12px ui-monospace,monospace;color:var(--t)}
+.rb-sync {margin-top:14px;font-size:12px}
+.rb-strip-title {margin:20px 0 10px}
+.rb-strip {align-items:stretch;margin-bottom:9px}
+.rb-stage {display:flex;flex-direction:column;flex:1 0 98px;max-width:150px;border-radius:9px;padding:4px;background:#1c1c1e;border:1px solid #44464c;box-shadow:0 3px 5px #0002}
+.rb-stage button[data-rb=edit] {display:grid;width:100%;gap:3px;flex:1;padding:7px 3px;color:#f8f6ef;background:#29292d;border:1px solid transparent;border-top:3px solid var(--t)}
+.rb-stage button[data-rb=edit]:is(:hover,[aria-pressed=true]) {border-color:var(--t);background:color-mix(in srgb,var(--t) 18%,#19191c)}
+.rb-stage small {color:var(--t);font-size:11px}
+.rb-stage button[data-rb=power] {background:transparent;border:0;color:#bdbec4;min-height:30px;font-size:12px}
+.rb-stage button[data-rb=power]::before {content:"";display:inline-block;border-radius:50%;background:#636467;width:7px;height:7px;margin-right:5px}
+.rb-stage button[aria-pressed=true][data-rb=power]::before {background:var(--t);box-shadow:0 0 7px var(--t)}
+.rb button.rb-add {border-style:dashed}
+.rb-foot {border-top:1px solid var(--border);border-bottom:0}
+.rb-save {flex:1}
+.rb-save input {flex:1;max-width:250px}
+#rb-notice {flex-basis:100%}
+.ss-dialog .ss-body>* {flex-shrink:0}
+.ss-gear-line b {font-size:14px;color:var(--text)}
+.ss-equipment {display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.ss-equipment>div {background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:9px}
+.ss-equipment :is(strong,small){display:block;color:var(--text);font-size:14px}
+.ss-equipment small {color:var(--muted);font-size:12px}
+.ss-equipment button,.ss-my-rigs button {min-height:30px;margin:7px 5px 0 0;padding:4px 8px;font-size:12px}
+.ss-dials {color:var(--body);font-size:13px;line-height:1.6;position:static;background:none;padding:0}
+.ss-dials summary {cursor:pointer;font-size:13px;font-weight:600;color:var(--accent);display:list-item}
+.ss-dials strong {color:var(--text);margin-right:6px}
+.ss-dialog .ss-card,.ss-dialog .ss-ai-card {background:var(--panel2);border:1px solid var(--border-strong)}
+.ss-dialog .ss-ai-card {border-color:var(--accent-border)}
+.ss-backdrop .ss-dialog,.ss-dialog .ss-header,.ss-dialog .ss-footer {background:var(--panel)}
+.ss-dialog .ss-actions button[data-act=ss-audition] {order:-1}
+@media(max-width:900px) {
+ .rb-layout {grid-template-columns:235px 1fr}
+ .rb-audition span {display:none}
+ .rb-knobs {grid-template-columns:repeat(auto-fit,minmax(70px,1fr))}
+}
+@media(max-width:720px) {
+ dialog.rb {max-height:98dvh}
+ .rb-head,.rb-audition,.rb-foot {padding:8px 10px;gap:6px}
+ .rb h2 {font-size:17px}
+ .rb .rb-row {gap:4px}
+ .rb button {padding:7px;font-size:12px}
+ .rb-layout {display:block}
+ .rb-library {position:static;height:auto;min-height:0;border:0;padding:9px 10px 0;gap:6px}
+ #rb-items {max-height:108px;display:grid;grid-template-columns:1fr 1fr}
+ #rb-items .rb-saved,#rb-items p {grid-column:1/-1}
+ #rb-items button {padding:6px;display:grid;gap:1px}
+ .rb-work {padding:10px}
+ .rb-rack {padding:12px 12px 32px;min-height:0}
+ .rb-racktop h3 {font-size:20px}
+ .rb-audition select {flex:1;font-size:13px}
+ .rb-save,.rb-foot .rb-row {flex:0 0 100%}
+ .rb-foot .rb-row button {flex:1}
+ .rb .rb-save input {max-width:none}
+ .rb-strip-title {margin-top:12px}
+ .rb-knobs {grid-template-columns:repeat(auto-fit,minmax(61px,1fr))}
+ .rb-dial {font-size:11px}
+ .rb-dial input[type=range] {height:23px}
+ .rb-dial output {font-size:11px}
+ .ss-gear-line b {font-size:12px}
+ .ss-equipment {display:flex;overflow:auto;scroll-snap-type:x mandatory}
+ .ss-equipment>div {flex:0 0 152px;scroll-snap-align:start}
+}
+@media(max-height:520px) {
+ .rb-head,.rb-audition,.rb-foot {padding-block:4px}
+ #rb-notice {display:none}
+ .rb-foot {display:grid;grid-template-columns:1fr 1fr}
+}
+.rb-dial i {cursor:ns-resize;touch-action:none;user-select:none}
+.rb-dial i:active {outline:2px solid var(--t)}
+.ss-parts {display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ss-parts button {font-size:12px;min-height:32px;padding:5px 8px}
+.ss-gear .ss-parts button:last-child {margin-left:auto;border-color:var(--accent-border);background:var(--accent-soft)}
+:root[data-theme="light"] .ss-dialog :is(.ss-chip,.ss-btn,.ss-domain-pill,.ss-ai-badge,.ss-meta-pill,.ss-prompt-chip) {color:var(--text);background:var(--panel);border-color:var(--border-strong)}
+:root[data-theme="light"] .ss-dialog .ss-btn--primary {color:#fff;background:#87470c}
+:root[data-theme="light"] .ss-dialog .ss-btn--accent {background:#f2e6d6}
+:root[data-theme="light"] .ss-dialog .ss-chip--comp {color:#155241;background:#e1f3e8}
+:root[data-theme="light"] .rb .rb-stage button[data-rb=edit][aria-pressed=true] {background:#3d3832;color:#fff}
+.rb .rb-stage button[data-rb=power]:hover:not(:disabled) {color:#fff;background:#343335}
+@media(max-width:580px){
+ .ss-gear .ss-parts button:last-child {margin-left:0}
+ .ss-dialog .ss-actions .ss-btn {font-size:12px;min-height:36px;padding-inline:9px}
+ .ss-gear-line .tone-launch {font-size:12px}
+}
+
+.ss-equipment>div:only-child {grid-column:1/-1;flex-basis:100%}
+.ss-equipment p {font-size:13px;color:var(--body);margin:5px 0}
+.ss-gear button[data-act=ss-arrange] {color:var(--text)}

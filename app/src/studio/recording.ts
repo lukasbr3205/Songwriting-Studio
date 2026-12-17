@@ -30,6 +30,7 @@ import { detectPitch } from "../audio/tuner.ts";
 import { trimLatencyOffset } from "./dawTools.ts";
 import { renderPluginRack, applyPresetToTrack } from "./pluginRack.ts";
 import { PRO_FX_PRESETS } from "./ampRackUi.ts";
+import { savedTones } from "./toneBoard.ts";
 
 interface Host {
   project(): Project;
@@ -60,7 +61,11 @@ const effects = Object.keys(effectRanges) as (keyof Effects)[];
 const expanded = new Set<string>();
 
 // Scope IDs by bank because some studio and legacy presets share a name.
-const rigBanks = [
+interface RigBank {
+  label: string;
+  presets: { id: string; label: string; values: Readonly<Effects> }[];
+}
+const rigBanks: RigBank[] = [
   {
     label: "Live essentials",
     presets: (Object.keys(FX_PRESETS) as FxPresetId[]).map((id) => ({
@@ -74,9 +79,34 @@ const rigBanks = [
     })),
   },
 ];
-export function monitorEffects(mode: MonitorMode, preset: string): Effects | undefined {
+
+// Take one snapshot per session so the kept take uses the same FX as monitoring,
+// even when a saved tone is edited in another tab while recording.
+export function liveToneBanks(track?: Track): RigBank[] {
+  const banks: RigBank[] = [];
+  if (track?.fx && Object.keys(track.fx).length) {
+    banks.push({
+      label: "Selected track",
+      presets: [{ id: "track:" + track.id, label: track.name + " · Track FX", values: { ...track.fx } }],
+    });
+  }
+  const saved = savedTones();
+  if (saved.length) {
+    banks.push({
+      label: "Saved rigs",
+      presets: saved.map(({ id, name, fx }) => ({ id: "saved:" + id, label: name, values: { ...fx } })),
+    });
+  }
+  return [...banks, ...rigBanks];
+}
+
+export function monitorEffects(
+  mode: MonitorMode,
+  preset: string,
+  banks: readonly RigBank[] = rigBanks,
+): Effects | undefined {
   if (mode !== "fx") return undefined;
-  for (const bank of rigBanks) {
+  for (const bank of banks) {
     const match = bank.presets.find((p) => p.id === preset);
     if (match) return { ...match.values };
   }
@@ -348,7 +378,11 @@ async function record(host: Host) {
   host.stop();
   host.seek(startTick);
 
-  const presetOptions = rigBanks.map(({ label, presets }) =>
+  const banks = liveToneBanks(selectedTrack);
+  if (!banks.some(bank => bank.presets.some(tone => tone.id === rigPrefs.preset))) {
+    rigPrefs.preset = "clean-guitar";
+  }
+  const presetOptions = banks.map(({ label, presets }) =>
     `<optgroup label="${escape(label)}">` +
     presets.map(({ id, label }) =>
       `<option value="${escape(id)}"${rigPrefs.preset === id ? " selected" : ""}>${escape(label)}</option>`,
@@ -442,7 +476,7 @@ async function record(host: Host) {
           </label>
         </div>
 
-        <small id="rig-tone-help">Live FX saves the preset on new tracks. Audio stays dry. Overdubs keep the existing track’s effects.</small>
+        <small id="rig-tone-help">Save a rig in Amps &amp; Pedals to use it here. Live FX applies your choice to new tracks. Audio stays dry and overdubs keep their track’s effects.</small>
         <div class="rig-sliders">
           <label class="rig-slider-row">
             <span class="rig-slider-top"><span>Input Gain</span><output class="rig-readout" id="rig-gain-out">${rigPrefs.gainDb >= 0 ? "+" : ""}${rigPrefs.gainDb} dB</output></span>
@@ -596,7 +630,7 @@ async function record(host: Host) {
     host.status(error instanceof Error ? error.message : String(error), true);
   };
 
-  const activeFx = () => monitorEffects(rigPrefs.monitor, rigPrefs.preset);
+  const activeFx = () => monitorEffects(rigPrefs.monitor, rigPrefs.preset, banks);
 
   const openPreview = async () => {
     if (complete || released || recording) return false;
@@ -617,7 +651,7 @@ async function record(host: Host) {
       buildFxChain: (ctx, opts) => {
         const input = ctx.createGain();
         const output = ctx.createGain();
-        const chain = buildPluginChain(ctx, input, output, opts.fx ?? {}, impulse);
+        const chain = buildPluginChain(ctx, input, output, { ...opts.fx, limiter: true }, impulse);
         return {
           input,
           output,

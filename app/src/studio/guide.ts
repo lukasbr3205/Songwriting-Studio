@@ -55,65 +55,72 @@ export const GUIDE_CATEGORIES: readonly GuideFilterCategory[] = [
 export const SIGNAL_CHAIN_STEPS: readonly SignalChainStep[] = [
   {
     step: 1,
-    label: "Gate (external)",
-    targetId: "gate",
-    role: "Reduces noise between notes when available on your input device.",
-    color: "#f5b963",
-  },
-  {
-    step: 2,
-    label: "HPF / EQ",
+    label: "Low cut",
     targetId: "hpf-lpf",
-    role: "Cleans up rumble and shapes tone before distortion.",
+    role: "Clear out low rumble before adding gain.",
     color: "#8fc6ff",
   },
   {
-    step: 3,
-    label: "Amp",
-    targetId: "amps",
-    role: "Builds core guitar or bass character, crunch, and cabinet body.",
-    color: "#ff9478",
-  },
-  {
-    step: 4,
-    label: "Compressor",
-    targetId: "compressor",
-    role: "Evens out loud and quiet notes so the part sits steadily.",
+    step: 2,
+    label: "Gate",
+    targetId: "gate",
+    role: "Quiet the gaps without cutting off soft notes.",
     color: "#f5b963",
   },
   {
+    step: 3,
+    label: "Auto-wah",
+    targetId: "auto-wah",
+    role: "Let your picking move the filter.",
+    color: "#5fd6b6",
+  },
+  {
+    step: 4,
+    label: "Boost & Fuzz",
+    targetId: "boost-fuzz",
+    role: "Push the amp harder or roughen a riff.",
+    color: "#ff9478",
+  },
+  {
     step: 5,
-    label: "Saturation",
-    targetId: "saturation",
-    role: "Adds analog warmth, harmonic glue, and subtle edge.",
+    label: "Amp",
+    targetId: "amps",
+    role: "Choose an amp and speaker sound.",
     color: "#ff9478",
   },
   {
     step: 6,
-    label: "Chorus / Phaser",
-    targetId: "chorus-phaser",
-    role: "Widens and swirls the tone with rhythmic movement.",
-    color: "#5fd6b6",
+    label: "Tape",
+    targetId: "saturation",
+    role: "Round off the loudest peaks.",
+    color: "#ff9478",
   },
   {
     step: 7,
-    label: "Delay",
-    targetId: "delay",
-    role: "Creates clean echoes before they wash into the room.",
-    color: "#5fd6b6",
+    label: "Pro compressor",
+    targetId: "compressor",
+    role: "Even out the level across a phrase.",
+    color: "#f5b963",
   },
   {
     step: 8,
-    label: "Reverb",
-    targetId: "reverb",
-    role: "Places the finished sound (and its echoes) in a real space.",
+    label: "Flanger & Tremolo",
+    targetId: "flanger-tremolo",
+    role: "Add a slow sweep or a rhythmic pulse.",
     color: "#5fd6b6",
   },
   {
     step: 9,
+    label: "Delay",
+    targetId: "delay",
+    role: "Repeat a phrase in the gaps.",
+    color: "#5fd6b6",
+  },
+  {
+    step: 10,
     label: "Limiter",
     targetId: "limiter",
-    role: "Catches peaks on this track. Watch the combined mix separately.",
+    role: "Catch peaks on this track. Watch the combined mix separately.",
     color: "#c0a9ff",
   },
 ] as const;
@@ -244,28 +251,24 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   },
   {
     id: "gate",
-    title: "Noise gate (external)",
+    title: "Noise gate",
     category: "Dynamics",
-    plainEnglish: "An optional external tool for quieting gaps between notes.",
+    plainEnglish: "Quiet the hiss between guitar phrases.",
     whatItDoes:
-      "A gate turns down the input when it falls below a chosen level. Pocket Rehearsal has no built-in gate. If your interface or pedal has one, check it before recording.",
+      "The Gate pedal turns down audio below a chosen level. It opens when you play, so any noise underneath a loud note still comes through.",
     controls: [
       {
         name: "Threshold",
         description:
-          "Raise this just above the idle noise. Play the softest note you intend to keep.",
-      },
-      {
-        name: "Release",
-        description: "Lengthen this if a note disappears abruptly as it fades.",
+          "Raise it until the idle noise fades. Lower it if a gentle pick or the end of a chord disappears.",
       },
     ],
     whenToUse:
-      "A noisy guitar rig with gaps between riffs. A gate cannot remove noise while the guitar is playing.",
+      "Try it before fuzz or heavy drive when the rests in a riff sound noisy.",
     safeStartingSettings:
-      "Begin with the gate bypassed. Switch it on and compare your quietest picked notes and longest chord tails.",
+      "Start with Quiet Room at 24%. Mute the strings, play your quietest note and let a chord fade.",
     proTip:
-      "If you want to keep a delicate vocal ending, try trimming a noisy gap in the recorded clip instead.",
+      "Listen through the entire fade with the gate on and bypassed. A lower threshold usually suits fingerpicking better.",
   },
   {
     id: "eq",
@@ -361,6 +364,64 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
       "Try Clean Twin at 25% Drive or Tweed Crunch at 45%. Play the same soft verse and loud chorus through both.",
     proTip:
       "Compare two strums at different velocities. Choose a model that lets the chorus open up without obscuring the individual chord tones.",
+  },
+  {
+    id: "boost-fuzz",
+    title: "Boost & Fuzz",
+    category: "Amps & Color",
+    plainEnglish: "Push a clean tone toward breakup or give a lead note a thick, ragged edge.",
+    whatItDoes:
+      "Boost raises the level going into the pedals and amp that follow. Fuzz flattens the peaks of the waveform, adding harmonics and making held notes sound denser.",
+    controls: [
+      {
+        name: "Boost",
+        description: "Turn up gradually. A clean amp may get louder, while an amp already breaking up may mainly get dirtier.",
+      },
+      {
+        name: "Fuzz",
+        description: "Higher settings add distortion and soften the top end. Back it down if the pitches in a chord blur together.",
+      },
+    ],
+    whenToUse: "Try boost for a chorus lift or fuzz for a riff that answers the vocal.",
+    safeStartingSettings:
+      "Start with Coast Clean. Play two notes together with Small Lift at 22%, then bypass it and compare Fine Grain at 19%.",
+    proTip:
+      "Let one string ring while you bend a second one. Listen for the point where the two pitches become hard to separate.",
+  },
+  {
+    id: "auto-wah",
+    title: "Auto-wah",
+    category: "EQ & Tone",
+    plainEnglish: "Make accented notes speak with a vowel-like sound.",
+    whatItDoes:
+      "The Wah pedal follows your picking strength. A strong attack moves a narrow boost up through the mids. As the note fades, the boost sweeps back down.",
+    controls: [
+      {
+        name: "Wah",
+        description: "Raise the amount for a stronger peak. Vary how hard you pick to change where the peak lands.",
+      },
+    ],
+    whenToUse: "For muted funk chords, bass lines or a short melodic answer between sung phrases.",
+    safeStartingSettings: "Choose Lazy Sweep at 25% and alternate a soft muted strum with a firm accent.",
+    proTip: "Keep the fretting hand still and move the accent one eighth note later. Hear how the groove changes.",
+  },
+  {
+    id: "flanger-tremolo",
+    title: "Flanger & Tremolo",
+    category: "Time & Space",
+    plainEnglish: "A flanger sweeps through the tone. Tremolo pulses the volume.",
+    whatItDoes:
+      "Flanger mixes in a copy delayed by a few milliseconds. The delay keeps changing, so different frequencies cancel as the chord rings. Tremolo repeatedly turns the level down and back up.",
+    controls: [
+      { name: "Flanger mix", description: "Blend in more of the delayed sound for a deeper sweep." },
+      { name: "Tremolo depth", description: "Raise the depth to make the quiet parts of each pulse softer." },
+      { name: "Speed", description: "Each pedal has its own speed in Hz. At 4 Hz you hear four cycles per second." },
+    ],
+    whenToUse: "Try flanger on slow open chords or tremolo underneath a sustained vocal note.",
+    safeStartingSettings:
+      "At 90 BPM, try tremolo at 35% depth and 3 Hz for two pulses per beat. Bypass it and try flanger at 30% mix and 0.2 Hz.",
+    proTip:
+      "For an eighth-note tremolo rate, divide the tempo by 30. To hear quarter notes instead, halve that rate.",
   },
   {
     id: "saturation",
@@ -617,6 +678,52 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
       "Keep one note common between two chords and let the other move by step.",
   },
   {
+    id: "smart-search",
+    title: "Smart Search · Find a tone by song, artist or sound",
+    category: "Studio Tools",
+    plainEnglish: "Turn a reference into a starting point you can hear and edit.",
+    whatItDoes:
+      "Open Smart Search with ⌘K on Mac or Ctrl+K on Windows. It checks the local catalog for songs, gear and lessons. For an unfamiliar title, it can suggest a rig from your description. Each rig is an original interpretation of the sound.",
+    controls: [
+      {
+        name: "Song or artist",
+        description: "Search for “Falling” by Harry Styles. Compare the intimate piano, vocal compressor and warm electric guitar ideas.",
+      },
+      {
+        name: "Gear or mood",
+        description: "Try “warm clean guitar with delay” or “fuzz 40”. Audition the sound before applying it.",
+      },
+    ],
+    whenToUse: "When you know how you want a part to feel but have no amp or pedal in mind.",
+    safeStartingSettings: "Try a new track to compare the suggestion with your existing part.",
+    proTip: "For a less familiar song, add the instrument, the way you play it and one effect you can hear.",
+  },
+  {
+    id: "amps-pedals",
+    title: "Amps & Pedals · Build your own guitar rig",
+    category: "Studio Tools",
+    plainEnglish: "Choose an amp, add individual pedals and save the combination for your next session.",
+    whatItDoes:
+      "Open Amps & Pedals above the arrangement or in Guitar. Each amp voicing pairs a studio amp model with tone settings. The signal order is fixed, so you can change a pedal without rewiring the chain.",
+    controls: [
+      {
+        name: "Amp and pedals",
+        description: "Choose an amp first. Add one pedal, adjust its controls and play the same phrase again.",
+      },
+      {
+        name: "Bypass and dry comparison",
+        description: "Bypass a single pedal to hear what it contributes. Compare the whole rig with the dry sound to hear the combined change.",
+      },
+      {
+        name: "Save a rig",
+        description: "Give the rig a name and save it in this browser. In Live Guitar & Mic, select it under Live Tone Preset and use headphones with Live FX.",
+      },
+    ],
+    whenToUse: "When a preset is close but one effect covers up your picking or competes with the vocal.",
+    safeStartingSettings: "Choose Velvet Clean and play a seventh chord. Add a little reverb and check that each string stays distinct.",
+    proTip: "Save your verse sound, add a boost or tremolo and save the chorus version under a different name.",
+  },
+  {
     id: "guitar-workbench",
     title: "Guitar Workbench",
     category: "Studio Tools",
@@ -670,6 +777,11 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         name: "Monitor",
         description:
           "Off leaves browser monitoring silent. Dry lets you hear the input. Live FX previews the chosen tone preset. Use headphones when monitoring.",
+      },
+      {
+        name: "Live Tone Preset",
+        description:
+          "Choose a saved rig or the selected track’s effects when available. Live FX sets the sound of a new track while the recording stays dry. Overdubs keep the existing track’s effects.",
       },
       {
         name: "Count-in and Latency Trim",

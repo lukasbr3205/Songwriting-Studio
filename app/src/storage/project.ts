@@ -32,6 +32,8 @@ export type TrackKind = "midi" | "drum" | "audio" | "chord";
 export const effectRanges = {
   hpf: [0, 400], low: [-12, 12], mid: [-12, 12], high: [-12, 12],
   drive: [0, 100], compression: [0, 100], chorus: [0, 100], delay: [0, 100], reverb: [0, 100],
+  gate: [0, 100], wah: [0, 100], boost: [0, 100], fuzz: [0, 100],
+  tremolo: [0, 100], tremoloRate: [0.5, 12], flanger: [0, 100], flangerRate: [0.1, 5],
   presence: [-12, 12], presenceHz: [1000, 8000],
   ampGain: [0, 100], compThreshold: [-48, 0], compRatio: [1, 20],
   compAttack: [0.001, 0.1], compRelease: [0.05, 0.8], compMakeup: [0, 12],

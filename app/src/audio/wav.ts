@@ -35,6 +35,18 @@ export function encodeWav(channels: Float32Array[], rate: number): ArrayBuffer {
   return data;
 }
 
+// Keep stems aligned. Allow the same feedback decay time for the entire project.
+export function effectTail(p: Project): number {
+  let seconds=2;
+  for (const {fx} of p.tracks){
+    if (!fx?.delayMix) continue;
+    const fb=Math.min(.75,fx.delayFeedback??.3);
+    const repeats=fb>0?1+Math.ceil(Math.log(.003)/Math.log(fb)):1;
+    seconds=Math.max(seconds,(fx.delayTime??.32)*repeats+.3);
+  }
+  return seconds;
+}
+
 /** Drive the exact live synth, effects, sample and mix graph from an offline audio clock. */
 export async function mixdown(p: Project): Promise<ArrayBuffer> {
   const tempo = new TempoMap(p.tempoMap);
@@ -45,7 +57,7 @@ export async function mixdown(p: Project): Promise<ArrayBuffer> {
   if (!events.length) throw new Error("No audible clips. Check mute and solo.");
   if (events.length > 30000) throw new Error("Mixdown supports up to 30,000 simultaneous and scheduled voices.");
   const sampleRate = 44100;
-  const context = new OfflineAudioContext(2,Math.ceil((seconds + 2) * sampleRate),sampleRate);
+  const context = new OfflineAudioContext(2,Math.ceil((seconds + effectTail(p)) * sampleRate),sampleRate);
   const sink = new WebAudioSink(context);
   for (const event of events) if (event.kind !== "click") {
     sink.schedule(event,tempo.tickToSeconds(event.tick),tempo.secondsBetween(event.tick,event.tick + event.durationTicks));

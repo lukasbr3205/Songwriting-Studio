@@ -4,7 +4,7 @@ import {
   projectEventProvider,
 } from "./events.ts";
 import { TempoMap } from "./tempo.ts";
-import { mixdown } from "./wav.ts";
+import { effectTail, mixdown } from "./wav.ts";
 import type { Project, Track } from "../storage/project.ts";
 
 // Store uncompressed stereo PCM in a standard ZIP. Blobs let the browser retain
@@ -103,7 +103,7 @@ export function stemSize(project: Project) {
   const seconds = new TempoMap(project.tempoMap).tickToSeconds(
     projectEndTick(project),
   );
-  return Math.ceil((seconds + 2) * 44100) * 4 + 44;
+  return Math.ceil((seconds + effectTail(project)) * 44100) * 4 + 44;
 }
 
 export async function renderStems(

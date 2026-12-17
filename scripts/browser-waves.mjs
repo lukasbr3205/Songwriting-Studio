@@ -105,8 +105,10 @@ async function run(width) {
     assert.match(results, /Clean Twin/);
     await shot("gravity");
     if (!shortcut) {
+      await page.fill("#smart-search-input", "clean ambient guitar delay 380ms");
       await click('[data-act="ss-audition"][data-custom-rig]');
       await signal();
+      await page.fill("#smart-search-input","John Mayer Gravity");
       await click('[data-act="ss-audition"][data-recipe]');
       await signal();
       await action("ss-apply-recipe");

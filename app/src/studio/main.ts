@@ -1,3 +1,6 @@
+import {openRig, type Tone} from "./rigStudio.ts";
+import {GEAR} from "./gear.ts";
+import {savedTones, board, output, install} from "./toneBoard.ts";
 import { openBuilder } from "./builderDialog.ts";
 import { initTheme } from "./theme.ts";
 import type { Effects } from "../storage/project.ts";
@@ -1325,6 +1328,7 @@ function renderStudio() {
     '<div class="workspace ' +
     (sidebar ? "" : "wide") +
     '"><div class="stack"><section class="panel arrangement"><div class="heading"><h1>Arrangement</h1><div class="actions">' +
+    toneLaunch() +
     button("song-builder", "Song Builder", 'class="builder-launch" aria-haspopup="dialog"') +
     button("live-rig", "+ Guitar / Mic", 'class="daw-rig-launch" title="Plug in Guitar or Mic &amp; Record (R)"') +
     button("add-track", "+ Guitar", dat("kind", "midi") + dat("instrument", "guitar") + dat("label", "Acoustic Guitar")) +
@@ -1365,11 +1369,11 @@ function renderStudio() {
           : dock === "Mixer"
             ? renderMixer()
             : dock === "FX Rack"
-              ? (track() ? renderProFxRack(track()!.id, track()!.name, { ...track()!.fx }, track()!.kind !== "audio" && track()!.kind !== "drum") : '<section class="panel"><p>Select a track to open its Pro Amp &amp; FX Rack.</p></section>')
+              ? toneBar() + (track() ? renderProFxRack(track()!.id, track()!.name, { ...track()!.fx }, track()!.kind !== "audio" && track()!.kind !== "drum") : '<section class="panel"><p>Select a track to open its Pro Amp &amp; FX Rack.</p></section>')
               : dock === "Takes"
                 ? renderTakeCompPanel(track(), starredTakes, clipId, project)
             : dock === "Guitar"
-              ? (syncGuitarFromClip(selected?.kind === "chord" ? selected : undefined), guitarPanel(draft, project.key, project.mode, { clip: selected?.kind === "chord" ? selected : undefined, trackInstrument: track()?.instrument }))
+              ? toneBar() + (syncGuitarFromClip(selected?.kind === "chord" ? selected : undefined), guitarPanel(draft, project.key, project.mode, { clip: selected?.kind === "chord" ? selected : undefined, trackInstrument: track()?.instrument }))
               : dock === "Backing"
                 ? backingTools
                 : "") +
@@ -1864,6 +1868,44 @@ function moveRegion(
   change((p) => moveClip(p, source, target, id, startTick), "Moved clip");
   setSelection(target, id);
   render();
+}
+function toneLaunch(){return button("rig-open","Amps &amp; Pedals",'class="tone-launch" aria-haspopup="dialog"');
+}
+function toneBar(){
+  return '<div class="tone-bar">'+toneLaunch()+'<span>Choose an amp, build a pedalboard or load a saved rig.</span></div>';
+}
+function selectedTone(b:HTMLElement):Tone|undefined{
+  const rec=TONE_RECIPES.find(r=>r.id===b.dataset.recipe);
+  if(rec)return {name:rec.title,instrument:rec.instrument,fx:rec.fx};
+  const rig=lastSmartSearchResponse?.aiSuggestion;
+  if((b.dataset.customRig || b.dataset.act?.endsWith("-custom"))&&rig)
+    return {name:rig.title,instrument:rig.instrument,fx:rig.fx};
+}
+function toneTrack(tone:Tone,index:number):Track {
+  const name=tone.name.trim().slice(0,80)||"Studio rig",fx={...tone.fx};
+  if(tone.instrument==="audio")return {id:makeId(),name,kind:"audio",instrument:"audio",gainDb:0,pan:0,
+    mute:false,solo:false,clips:[],fx};
+  const meta=getInstrumentMeta(tone.instrument);
+  return {...makeTrack(meta.isDrum?"drum":"midi",index,undefined,{name,instrument:meta.id}),fx};
+}
+function placeTone(tone:Tone, create:boolean){
+  const cur=track(),vocal=tone.instrument==="audio";
+  const meta=getInstrumentMeta(tone.instrument);
+  const name=tone.name.trim().slice(0,80)||(vocal?"Voice":meta.label);
+  const fx={...tone.fx};
+  if(!create && cur && cur.kind!=="drum" && !meta.isDrum && (cur.kind==="audio" || !vocal)){
+    editTrack(cur.id,t=>{
+      if(t.kind!=="audio")t.instrument=meta.id;
+      t.fx=fx;
+    },"Applied "+name);
+  }else{
+    const nt=toneTrack(tone,project.tracks.length);
+    change(p=>p.tracks.push(nt),"Added "+name);
+    setSelection(nt.id);
+  }
+  dock="FX Rack";smartSearchOpen=false;
+  renderSmartSearchHost();switchView("studio");
+  status("Loaded "+name+" · "+track()?.name+" · Unsaved");
 }
 async function action(a: string, b: HTMLElement) {
   const tid = b.dataset.track ?? trackId;
@@ -3020,64 +3062,71 @@ async function action(a: string, b: HTMLElement) {
       status("Created " + meta.label + " track");
       break;
     }
-    case "ss-apply-recipe": {
-      const rec = TONE_RECIPES.find((r) => r.id === b.dataset.recipe);
-      if (!rec) break;
-      const meta = getInstrumentMeta(rec.instrument);
-      const cur = track();
-      if (cur && cur.kind !== "drum") {
-        change((p) => {
-          const t = p.tracks.find((tr) => tr.id === cur.id);
-          if (t) {
-            if (t.kind !== "audio") t.instrument = meta.id;
-            t.fx = { ...t.fx, ...rec.fx };
-          }
-        }, "Applied tone recipe: " + rec.title);
-      } else {
-        const nt = makeTrack("midi", project.tracks.length, undefined, {
-          name: (rec.artist + " - " + rec.title).slice(0, 32),
-          instrument: meta.id,
-        });
-        nt.fx = { ...nt.fx, ...rec.fx };
-        change((p) => p.tracks.push(nt), "Added tone recipe: " + rec.title);
-        setSelection(nt.id);
-      }
-      dock = "FX Rack";
-      smartSearchOpen = false;
-      renderSmartSearchHost();
-      switchView("studio");
-      status("Applied " + rec.artist + " — " + rec.title + " (" + meta.label + ")");
+    case "ss-jump": {
+      const card=document.querySelectorAll<HTMLElement>("#smart-search-modal .ss-card--recipe")[Number(b.dataset.index)];
+      card?.scrollIntoView({block:"start"});
+      card?.querySelector<HTMLButtonElement>('[data-act="ss-audition"]')?.focus({preventScroll:true});
       break;
     }
-    case "ss-new-track-recipe": {
-      const rec = TONE_RECIPES.find((r) => r.id === b.dataset.recipe);
-      if (!rec) break;
-      const isAudio = rec.instrument === "audio";
-      const meta = getInstrumentMeta(isAudio ? "choir-aah" : rec.instrument);
-      const nt: Track = isAudio
-        ? {
-            id: makeId(),
-            name: (rec.artist + " - " + rec.title).slice(0, 32),
-            kind: "audio",
-            instrument: "audio",
-            gainDb: 0,
-            pan: 0,
-            mute: false,
-            solo: false,
-            clips: [],
-          }
-        : makeTrack(meta.isDrum ? "drum" : "midi", project.tracks.length, undefined, {
-            name: (rec.artist + " - " + rec.title).slice(0, 32),
-            instrument: meta.id,
-          });
-      nt.fx = { ...nt.fx, ...rec.fx };
-      change((p) => p.tracks.push(nt), "Added " + rec.title + " track");
-      setSelection(nt.id);
-      dock = "FX Rack";
-      smartSearchOpen = false;
+    case "ss-arrange": {
+      const result=lastSmartSearchResponse;
+      if(!result?.matchedSong)break;
+      const parts=result.results.flatMap(r=>r.recipe?[r.recipe]:[]);
+      if(parts.length<2)break;
+      const tracks=parts.map((r,i)=>toneTrack({name:r.title,instrument:r.instrument,fx:r.fx},project.tracks.length+i));
+      change(p=>p.tracks.push(...tracks),"Added "+tracks.length+" tones");
+      setSelection(tracks[0].id);
+      smartSearchOpen=false;renderSmartSearchHost();dock="FX Rack";switchView("studio");
+      status(result.matchedSong+" · "+tracks.length+" empty tracks ready to play or record · Unsaved");
+      break;
+    }
+    case "rig-open": {
+      if (starting || document.querySelector("dialog[open]")) break;
+      const cur=track(), fromSearch=smartSearchOpen, tone=selectedTone(b);
+      const fresh=!tone && !b.dataset.saved && !b.dataset.gear && !Object.keys(cur?.fx??{}).length;
+      const gear=GEAR.find(g=>g.id===(fresh?"coast-clean":b.dataset.gear));
+      const saved=savedTones().find(r=>r.id===b.dataset.saved);
+      if(transport?.state==="playing")transport.pause();
+      stopAudition();
+      smartSearchOpen=false;
       renderSmartSearchHost();
-      switchView("studio");
-      status("Created " + rec.artist + " — " + rec.title + " track");
+      const source=cur && getInstrumentMeta(cur.instrument).category==="Guitars" ? cur.instrument : "guitar-strat-neck";
+      const initial = saved ?? tone ?? {
+        fx:cur && cur.kind!=="drum"?{...cur.fx}:{},
+        name:"",instrument:source,
+      };
+      const compatible=cur && cur.kind!=="drum";
+      let applied=false;
+      openRig({
+        target:compatible?cur.name:undefined,targetAudio:cur?.kind==="audio",
+        bpm:project.tempoMap[0].bpm,tone:initial,gear,saved:saved?.board,
+        preview:auditionInstrument,stop:stopAudition,
+        apply:(next,newTrack)=>{
+          placeTone(next,newTrack);
+          applied=true;
+        },
+      });
+      if(fromSearch) document.querySelector("dialog.rb")?.addEventListener("close",()=>{
+        if(!applied){smartSearchOpen=true;renderSmartSearchHost(true)}
+      },{once:true});
+      break;
+    }
+    case "ss-gear-preview": {
+      const g=GEAR.find(g=>g.id===b.dataset.gear);
+      if(g){
+        const draft=board(track()?.kind==="drum"?{}:track()?.fx);
+        install(draft,g);
+        const source=track()?.instrument;
+        await auditionInstrument(source && getInstrumentMeta(source).category==="Guitars"?source:"guitar-strat-neck",output(draft));
+      }
+      break;
+    }
+    case "ss-apply-custom":
+    case "ss-new-track-custom":
+    case "ss-apply-recipe":
+    case "ss-new-track-recipe": {
+      const tone=selectedTone(b);
+      if(tone)placeTone(tone,a.includes("new-track"));
       break;
     }
     case "ss-load-chords": {
@@ -3098,53 +3147,6 @@ async function action(a: string, b: HTMLElement) {
       renderSmartSearchHost();
       switchView("studio");
       status("Loaded " + rec.title + " progression: " + rec.progression);
-      break;
-    }
-    case "ss-apply-custom": {
-      const rig = lastSmartSearchResponse?.aiSuggestion;
-      if (!rig) break;
-      const meta = getInstrumentMeta(rig.instrument);
-      const cur = track();
-      if (cur && cur.kind !== "drum") {
-        change((p) => {
-          const t = p.tracks.find((tr) => tr.id === cur.id);
-          if (t) {
-            if (t.kind !== "audio") t.instrument = meta.id;
-            t.fx = { ...t.fx, ...rig.fx };
-          }
-        }, "Applied AI rig: " + rig.title);
-      } else {
-        const nt = makeTrack("midi", project.tracks.length, undefined, {
-          name: rig.title.slice(0, 32),
-          instrument: meta.id,
-        });
-        nt.fx = { ...nt.fx, ...rig.fx };
-        change((p) => p.tracks.push(nt), "Added AI rig: " + rig.title);
-        setSelection(nt.id);
-      }
-      dock = "FX Rack";
-      smartSearchOpen = false;
-      renderSmartSearchHost();
-      switchView("studio");
-      status("Applied AI Rig: " + rig.title);
-      break;
-    }
-    case "ss-new-track-custom": {
-      const rig = lastSmartSearchResponse?.aiSuggestion;
-      if (!rig) break;
-      const meta = getInstrumentMeta(rig.instrument);
-      const nt = makeTrack(meta.isDrum ? "drum" : "midi", project.tracks.length, undefined, {
-        name: rig.title.slice(0, 32),
-        instrument: meta.id,
-      });
-      nt.fx = { ...nt.fx, ...rig.fx };
-      change((p) => p.tracks.push(nt), "Added AI rig: " + rig.title);
-      setSelection(nt.id);
-      dock = "FX Rack";
-      smartSearchOpen = false;
-      renderSmartSearchHost();
-      switchView("studio");
-      status("Created AI Rig track: " + rig.title);
       break;
     }
     case "ss-open-lesson": {
@@ -4001,6 +4003,7 @@ document.addEventListener("keydown", (e) => {
     renderSmartSearchHost(true);
     return;
   }
+  if (smartSearchOpen) return;
   if (mod && key === "s") {
     e.preventDefault();
     if (target.matches("input:not([type=range]),textarea")) target.blur();

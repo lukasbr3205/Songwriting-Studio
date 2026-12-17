@@ -1,3 +1,4 @@
+import { modulationPedals } from "./pedals.ts";
 // Pro Amp, Compressor, EQ & Studio FX DSP Engine.
 // Pure Web Audio API signal-processing chains with zero DOM dependencies.
 // 100% backward-compatible extension of `Effects` from `../storage/project.ts`.
@@ -692,6 +693,7 @@ export function hasExtendedCompressor(fx: ExtendedStudioFx): boolean {
  *     -> [Low-Pass Filter (1200..20000 Hz)]
  *     -> [Tape Saturation (Pre-Emphasis -> Soft Shaper -> Head Bump -> Roll-off -> Level Comp)]
  *     -> [Pro Compressor (VCA / Opto / FET + Makeup Gain)]
+ *     -> [Flanger] -> [Tremolo]
  *     -> [4-Stage Modulated All-Pass Phaser]
  *     -> [Studio Feedback Delay with Damping Filter]
  *     -> [Brickwall Limiter (-1 dB ceiling)]
@@ -870,6 +872,8 @@ export function applyExtendedStudioChain(
       last = connect(last, makeup);
     }
   }
+
+  last = modulationPedals({ctx, track, connect, oscillators}, last, fx);
 
   // 5. 4-Stage Modulated All-Pass Phaser (0..1)
   const phaser = clamp(fx.phaser, 0, 100, 0) / 100;
