@@ -91,21 +91,30 @@ export function fxDetails(f:Effects) {
   const b=board(f);
   return order.filter(s=>hasSlot(b,s)).map(s=>{
     const model=s==="Amp"?AMP_MODELS.find(a=>a.id===f.amp)?.label:s==="Compressor"?f.compModel?.toUpperCase():undefined;
-    const controls=dials(f,s).map(k=>(dials(f,s).length>1?dialTitle(k)+" ":"")+valueText(k,dialValue(f,k)));
+    const keys=dials(f,s);
+    const controls=keys.map(k=>(keys.length>1?dialTitle(k)+" ":"")+valueText(k,dialValue(f,k)));
     return [model?model+" · "+s:s,controls.join(" · ")||"On"];
   });
 }
 const clean=(v:string)=>v.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ").trim();
+// Tokenize the fixed model catalog only once, outside the search path.
+const normalizeGear=(v:string)=>clean(v)
+  .replace(/\b(ts|ds|sd|bd|ce|dd|od|tr|mt|cs|ns|ac|jc|jcm|jtm|la|rat) (\d+[a-z]?)\b/g,"$1$2")
+  .replace(/\b(amps|pedals|compressors|delays|reverbs|effects|boosters|fuzzes|drives|overdrives|gates|flangers|phasers|tremolos|vocals|wahs)\b/g,m=>m==="fuzzes"?"fuzz":m.slice(0,-1))
+  .replace(/\bamplifiers?\b/g,"amp").replace(/\bstomp ?box(?:es)?\b/g,"pedal")
+  .replace(/\b(?:comp|compression)\b/g,"compressor").replace(/\bover drive\b/g,"overdrive")
+  .replace(/\bac dc\b/g,"acdc");
+const gearIndex=GEAR.map(g=>{
+  const title=normalizeGear(g.name),group=clean(g.group),slot=clean(slotOf(g));
+  const tags=normalizeGear(g.tags), tokens=(title+" "+group+" "+slot+" "+tags).split(" ");
+  return {g,title,group,slot,tags,tokens};
+});
+const vocabulary=[...new Set(gearIndex.flatMap(r=>r.tokens))];
+
 export function gearMatches(query:string) {
   // Treat compact, spaced and hyphenated part numbers as one cue, e.g. DS-1 / DS1.
-  const normalize=(v:string)=>clean(v)
-    .replace(/\b(ts|ds|sd|bd|ce|dd|od|tr|mt|cs|ns|ac|jc|jcm|jtm|la|rat) (\d+[a-z]?)\b/g,"$1$2")
-    .replace(/\b(amps|pedals|compressors|delays|reverbs|effects|boosters|fuzzes|drives|overdrives|gates|flangers|phasers|tremolos|vocals|wahs)\b/g,m=>m==="fuzzes"?"fuzz":m.slice(0,-1))
-    .replace(/\bamplifiers?\b/g,"amp").replace(/\bstomp ?box(?:es)?\b/g,"pedal")
-    .replace(/\b(?:comp|compression)\b/g,"compressor").replace(/\bover drive\b/g,"overdrive")
-    .replace(/\bac dc\b/g,"acdc");
   if(!query.trim())return GEAR;
-  const q=normalize(query.slice(0,240));
+  const q=normalizeGear(query.slice(0,240));
   // Separate instruments from descriptive words so "warm piano" doesn't select an amp.
   const guitar=/\b(guitar|amp|pedal|electric|strat|telecaster|overdrive|distortion|fuzz)\b/.test(q);
   const source=!guitar && q.match(/\b(piano|vocal|singing|voice|keyboard)\b/)?.[1];
@@ -113,12 +122,6 @@ export function gearMatches(query:string) {
   const amps=/\bamp\b/.test(q), pedals=/\b(pedal|effect|fx)\b/.test(q);
   const matchesKind=(g:Gear)=>amps===pedals || (g.group==="Amp")===amps;
   if(!terms.length)return amps||pedals||/\bgear\b/.test(q)?GEAR.filter(matchesKind):[];
-  const rows=GEAR.map(g=>{
-    const title=normalize(g.name),group=clean(g.group),slot=clean(slotOf(g));
-    const tags=normalize(g.tags), tokens=(title+" "+group+" "+slot+" "+tags).split(" ");
-    return {g,title,group,slot,tags,tokens};
-  });
-  const vocabulary=[...new Set(rows.flatMap(r=>r.tokens))];
   // Correct a single missed, extra, substituted or swapped letter on an unknown word.
   // Don't fuzzy-match numbers, short model identifiers or valid partial input.
   const near=(a:string,b:string)=>{
@@ -131,7 +134,7 @@ export function gearMatches(query:string) {
   };
   const words=terms.map(t=>/^[a-z]{4,16}$/.test(t)&&!vocabulary.some(w=>w.startsWith(t))
     ? vocabulary.find(w=>near(t,w))??t : t);
-  const scored=rows.map(({g,title,group,slot,tags,tokens})=>{
+  const scored=gearIndex.map(({g,title,group,slot,tags,tokens})=>{
     let score=(" "+q+" ").includes(" "+title+" ")?100:0;
     for(const [i,t] of words.entries()){
       if(group===t||slot===t)score+=12;

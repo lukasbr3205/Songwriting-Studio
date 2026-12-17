@@ -68,7 +68,7 @@ import {
 import { INSTRUMENT_CATALOG, renderInstrumentOptionsHtml, getInstrumentMeta } from "../audio/instrumentBank.ts";
 import { TONE_RECIPES } from "./smartSearch/toneRecipes.ts";
 import { runSmartSearch, type SearchCategoryFilter, type SmartSearchResponse } from "./smartSearch/engine.ts";
-import { renderSmartSearchModal } from "./smartSearch/ui.ts";
+import { renderResultCard, renderSmartSearchBody, renderSmartSearchModal } from "./smartSearch/ui.ts";
 import { renderSoundBrowser, type SoundBrowserState } from "./soundBrowser.ts";
 import { voiceChord } from "../theory/voicing.ts";
 import { transposeChord } from "../theory/chords.ts";
@@ -554,28 +554,49 @@ function stopAudition() {
   // preview so changed amp and EQ settings are audible on the same track.
   if (transport?.state !== "playing") sink?.resetTracks();
 }
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleSmartSearch(input: HTMLInputElement, composing: boolean) {
+  clearTimeout(searchTimer);
+  smartSearchQuery = input.value;
+  const body = document.querySelector<HTMLElement>("#smart-search-modal .ss-body");
+  if (!body) return;
+  // Keep the native editor, selection, IME and virtual keyboard intact. Block
+  // stale result actions while the next search is waiting to run.
+  body.inert = body.dataset.query !== input.value.trim();
+  body.setAttribute("aria-busy", String(body.inert));
+  if (body.inert && !composing) searchTimer = setTimeout(renderSmartSearchHost, 90);
+}
+
 function renderSmartSearchHost(focusInput = false) {
+  clearTimeout(searchTimer);
   const host = document.getElementById("smart-search-host");
   if (!host) return;
-  const activeEl = document.activeElement as HTMLInputElement | null;
-  const hadFocus = activeEl?.id === "smart-search-input";
-  const selStart = hadFocus ? activeEl.selectionStart : null;
-  const selEnd = hadFocus ? activeEl.selectionEnd : null;
   if (!smartSearchOpen) {
-    host.innerHTML = "";
+    host.replaceChildren();
     return;
   }
   const resp = runSmartSearch(smartSearchQuery, smartSearchFilter);
   lastSmartSearchResponse = resp;
-  host.innerHTML = renderSmartSearchModal(resp, true, track()?.name);
-  if (focusInput || hadFocus) {
-    const inp = document.getElementById("smart-search-input") as HTMLInputElement | null;
-    if (inp) {
-      inp.focus({ preventScroll: true });
-      if (hadFocus && selStart !== null && selEnd !== null) {
-        try { inp.setSelectionRange(selStart, selEnd); } catch {}
-      }
+  const body = host.querySelector<HTMLElement>(".ss-body");
+  if (!body) {
+    host.innerHTML = renderSmartSearchModal(resp, true, track()?.name);
+  } else {
+    body.innerHTML = renderSmartSearchBody(resp, track()?.name);
+    body.dataset.query = resp.query;
+    body.inert = false;
+    body.setAttribute("aria-busy", "false");
+    body.scrollTop = 0;
+    for (const pill of host.querySelectorAll<HTMLButtonElement>(".ss-filter-pill")) {
+      const id = pill.dataset.filter as SearchCategoryFilter;
+      pill.classList.toggle("is-active", id === resp.filter);
+      pill.setAttribute("aria-pressed", String(id === resp.filter));
+      pill.querySelector(".ss-pill-count")!.textContent = String(resp.counts[id]);
     }
+  }
+  if (focusInput) {
+    const input = host.querySelector<HTMLInputElement>("#smart-search-input")!;
+    if (input.value !== smartSearchQuery) input.value = smartSearchQuery;
+    input.focus({ preventScroll: true });
   }
 }
 async function auditionInstrument(instrumentId: string, fxOverride?: Effects) {
@@ -3016,6 +3037,17 @@ async function action(a: string, b: HTMLElement) {
       renderSmartSearchHost(true);
       break;
     }
+    case "ss-more": {
+      const list = b.parentElement?.querySelector(".ss-results-list");
+      if (!list || !lastSmartSearchResponse) break;
+      const start = list.childElementCount;
+      const name = track()?.name;
+      list.insertAdjacentHTML("beforeend", lastSmartSearchResponse.results.slice(start)
+        .map(item => renderResultCard(item, name)).join(""));
+      b.remove();
+      list.children[start]?.querySelector("button")?.focus({preventScroll:true});
+      break;
+    }
     case "ss-audition": {
       const inst = b.dataset.instrument ?? "piano";
       const recId = b.dataset.recipe ?? "";
@@ -3571,11 +3603,14 @@ document.addEventListener("click", (e) => {
     render();
   }
 });
+document.addEventListener("compositionend", (e) => {
+  const input = e.target as HTMLInputElement;
+  if (input.id === "smart-search-input") scheduleSmartSearch(input, false);
+});
 document.addEventListener("input", (e) => {
   const x = e.target as HTMLInputElement;
   if (x.id === "smart-search-input") {
-    smartSearchQuery = x.value;
-    renderSmartSearchHost(false);
+    scheduleSmartSearch(x, (e as InputEvent).isComposing);
     return;
   }
   if (x.id === "sound-browser-search") {
@@ -3969,6 +4004,12 @@ document.addEventListener("click", (e) => {
     document.querySelector(".menu")?.removeAttribute("open");
 });
 document.addEventListener("keydown", (e) => {
+  if (e.isComposing) return;
+  if (smartSearchOpen && e.key === "Enter" && (e.target as HTMLElement).id === "smart-search-input") {
+    e.preventDefault();
+    if (document.querySelector(".ss-body[inert]")) renderSmartSearchHost();
+    return;
+  }
   if (e.key === "Escape") {
     if (smartSearchOpen) {
       e.preventDefault();

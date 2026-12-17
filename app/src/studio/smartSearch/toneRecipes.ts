@@ -1,3 +1,4 @@
+import { GUITAR_PRESETS } from "./guitarPresets.ts";
 import { SONG_PRESETS } from "./songPresets.ts";
 import { ROCK_PRESETS } from "./rockPresets.ts";
 import type { Effects } from "../../storage/project.ts";
@@ -2450,5 +2451,5 @@ export const TONE_RECIPES: readonly ToneRecipe[] = [
     ],
     lessonIds: ["breath", "held", "guide"],
   },
-  ...SONG_PRESETS, ...ROCK_PRESETS,
+  ...SONG_PRESETS, ...ROCK_PRESETS, ...GUITAR_PRESETS,
 ];

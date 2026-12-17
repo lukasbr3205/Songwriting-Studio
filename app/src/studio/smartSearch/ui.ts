@@ -1,3 +1,4 @@
+import { GUITAR_PRESETS } from "./guitarPresets.ts";
 import {fxDetails,gearMatches,savedTones,slotOf} from "../toneBoard.ts";
 import type { Effects } from "../../storage/project.ts";
 
@@ -346,14 +347,14 @@ function settings(fx?:Effects){
   const list=fxDetails(fx);
   return list.length?`<details class="ss-dials"><summary>View settings</summary>${list.map(([k,v])=>`<div><strong>${esc(k)}</strong> ${esc(v)}</div>`).join("")}</details>`:"";
 }
-function gearStrip(query:string,matched:boolean,results:readonly SearchResultItem[]){
+function gearStrip(query:string,matched:boolean,results:readonly SearchResultItem[],style=false){
   const parts=matched?results.filter(r=>r.recipe):[];
   const jump=parts.length<2?"":`<div class="ss-parts">${parts.map((r,i)=>`<button data-act="ss-jump" data-index="${i}">${esc(r.domain)}</button>`).join("")}<button data-act="ss-arrange">+ Add all ${parts.length} tracks</button></div>`;
   const gearQuery=query.replace(/\b(?:no|without) (?:any )?(?:fuzz|overdrive|drive|distortion|crunch|delay|echo|chorus|phaser|flanger|tremolo|wah|boost|reverb|tape|compression|compressor|amp)\b/gi,"").replace(/\b(?:gain|bass|mids?|treble) [0-9.]+\b/gi,"").trim();
-  const found=gearQuery && !matched?gearMatches(gearQuery).slice(0,3):[];
+  const found=gearQuery && !matched && !style?gearMatches(gearQuery).slice(0,3):[];
   const saved=savedTones().filter(r=>r.name.toLowerCase().includes(query.toLowerCase())).slice(0,4);
   return `<section class="ss-gear">
-    <div class="ss-gear-line"><b>${matched?"Song-inspired starting points":found.length?"Matching gear":"Guitar tones"}</b>
+    <div class="ss-gear-line"><b>${matched?"Song-inspired starting points":found.length?"Matching gear":!query?"Guitar presets":"Guitar tones"}</b>
     <button type="button" class="tone-launch" data-act="rig-open">Amps &amp; Pedals</button></div>
     ${jump}
     ${saved.length?`<div class="ss-my-rigs">Saved ${saved.map(r=>`<button data-act="rig-open" data-saved="${esc(r.id)}">${esc(r.name)}</button>`).join("")}</div>`:""}
@@ -546,7 +547,7 @@ function renderGuideCard(item: SearchResultItem): string {
 </article>`;
 }
 
-function renderResultCard(item: SearchResultItem, activeTrackName?: string): string {
+export function renderResultCard(item: SearchResultItem, activeTrackName?: string): string {
   switch (item.kind) {
     case "recipe":
       return renderRecipeCard(item, activeTrackName);
@@ -583,17 +584,22 @@ export function renderSmartSearchTrigger(): string {
 </button>`;
 }
 
-export function renderSmartSearchModal(
-  response: SmartSearchResponse,
-  isOpen: boolean,
-  activeTrackName?: string,
-): string {
-  const query = response.query ?? "";
-  const trimmedQuery = query.trim();
-  const activeFilter: SearchCategoryFilter =
-    response.filter ?? response.activeFilter ?? "all";
-  const counts = computeCounts(response);
+function guitarPicker(): string {
+  const chips = GUITAR_PRESETS.map(p =>
+    `<button type="button" data-act="ss-prompt" data-query="${esc(p.title)}">${esc(p.title)}</button>`);
+  return `<section class="ss-styles" aria-label="Guitar presets">
+    <div class="ss-style-grid">${chips.slice(0, 8).join("")}</div>
+    <details><summary>More guitar presets (${chips.length - 8})</summary>
+      <div class="ss-style-grid">${chips.slice(8).join("")}</div>
+    </details>
+  </section>`;
+}
 
+export function renderSmartSearchBody(response: SmartSearchResponse, activeTrackName?: string): string {
+  const trimmedQuery = response.query?.trim() ?? "";
+  const activeFilter = response.filter ?? response.activeFilter ?? "all";
+  const showGear = activeFilter === "all" || activeFilter === "recipe";
+  const style = response.results[0]?.recipe?.id?.startsWith("style-") && !response.aiSuggestion;
   const visibleResults =
     activeFilter === "all"
       ? response.results
@@ -601,7 +607,7 @@ export function renderSmartSearchModal(
 
   // A specific piece of gear is already actionable. Avoid placing a generic
   // fallback rig between it and the results, especially for model numbers.
-  const specificGear=trimmedQuery && activeFilter==="all" && !response.matchedSong &&
+  const specificGear=!style && trimmedQuery && activeFilter==="all" && !response.matchedSong &&
     !/\b(?:vocal|piano|without|no|off|gain|mix|ms|bpm|with)\b|\b\d+\s*(?:ms|%|$)/i.test(trimmedQuery) &&
     gearMatches(trimmedQuery).length===1;
   const showAiCard = !specificGear &&
@@ -610,12 +616,20 @@ export function renderSmartSearchModal(
 
   const hasContent = specificGear || showAiCard || visibleResults.length > 0;
 
+  // Only build the first screen of cards and their detailed settings while
+  // typing. Multi-part songs need every card present for their jump buttons.
+  const pageSize = response.matchedSong ? visibleResults.length : 6;
+  const cards = `<div class="ss-results-list">${visibleResults.slice(0, pageSize)
+    .map(item => renderResultCard(item, activeTrackName)).join("")}</div>${
+    visibleResults.length > pageSize
+      ? `<button type="button" class="ss-btn ss-btn--secondary ss-more" data-act="ss-more">Show ${visibleResults.length - pageSize} more results</button>`
+      : ""}`;
   const bodyHtml = !trimmedQuery
     ? `${renderQuickPrompts()}${
         hasContent
           ? `<section class="ss-results-section" aria-label="Featured studio results">
               <div class="ss-section-label">Featured in Studio</div>
-              <div class="ss-results-list">${visibleResults.map((item) => renderResultCard(item, activeTrackName)).join("")}</div>
+              ${cards}
             </section>`
           : ""
       }`
@@ -623,7 +637,7 @@ export function renderSmartSearchModal(
       ? `${showAiCard && response.aiSuggestion ? renderAiSuggestionCard(response.aiSuggestion, activeTrackName) : ""}${
           visibleResults.length > 0
             ? `<section class="ss-results-section" aria-label="Search results">
-                <div class="ss-results-list">${visibleResults.map((item) => renderResultCard(item, activeTrackName)).join("")}</div>
+                ${cards}
               </section>`
             : ""
         }`
@@ -632,6 +646,20 @@ export function renderSmartSearchModal(
           <p class="ss-empty-hint">Try an artist or song (&ldquo;John Mayer Gravity&rdquo;), a sound texture (&ldquo;warm felt piano&rdquo;), or a studio topic (&ldquo;compressor&rdquo;).</p>
           ${renderQuickPrompts()}
         </div>`;
+
+  const strip = showGear ? gearStrip(trimmedQuery, Boolean(response.matchedSong), visibleResults, style) : "";
+  return strip + (showGear && !trimmedQuery ? guitarPicker() : "") + bodyHtml;
+}
+
+export function renderSmartSearchModal(
+  response: SmartSearchResponse,
+  isOpen: boolean,
+  activeTrackName?: string,
+): string {
+  const query = response.query ?? "";
+  const activeFilter: SearchCategoryFilter =
+    response.filter ?? response.activeFilter ?? "all";
+  const counts = computeCounts(response);
 
   const trackBadge = activeTrackName?.trim()
     ? `<span class="ss-target-track" title="Active target track">Target: <strong>${esc(activeTrackName.trim())}</strong></span>`
@@ -655,14 +683,10 @@ export function renderSmartSearchModal(
           autocorrect="off"
           spellcheck="false"
           aria-label="Search tones, instruments, lessons, sessions, and studio gear guide"
-          placeholder='Search a song, artist, amp, pedal or sound…'
+          placeholder='Song, tone, amp or pedal…'
           value="${esc(query)}"
         />
-        ${
-          trimmedQuery
-            ? `<button type="button" class="ss-icon-btn ss-clear-btn" data-act="ss-clear" aria-label="Clear search" title="Clear search">Clear</button>`
-            : ""
-        }
+        <button type="button" class="ss-icon-btn ss-clear-btn" data-act="ss-clear" aria-label="Clear search" title="Clear search">Clear</button>
         <button type="button" class="ss-icon-btn ss-close-btn" data-act="ss-close" aria-label="Close Smart Search" title="Close (Esc)">Esc</button>
       </div>
       <div class="ss-filter-bar" role="group" aria-label="Filter results by category">
@@ -676,10 +700,7 @@ export function renderSmartSearchModal(
         ${trackBadge}
       </div>
     </div>
-    <div class="ss-body">
-      ${activeFilter==="all"||activeFilter==="recipe"?gearStrip(trimmedQuery,Boolean(response.matchedSong),visibleResults):""}
-      ${bodyHtml}
-    </div>
+    <div class="ss-body" data-query="${esc(query.trim())}">${renderSmartSearchBody(response, activeTrackName)}</div>
     <div class="ss-footer">
       <span class="ss-footer-hint">Local suggestions · Original settings inspired by the sound</span>
       <span class="ss-footer-keys"><kbd class="ss-kbd">Esc</kbd> to close</span>

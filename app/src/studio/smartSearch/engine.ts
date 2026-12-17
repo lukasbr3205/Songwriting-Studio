@@ -2,6 +2,7 @@
 // 100% local-first, zero-API-key, zero-DOM-dependency search across all studio
 // Tone & Rig Recipes, Instruments, Guided Lessons, Session Videos, and Gear Guide sections.
 
+import { GUITAR_PRESETS } from "./guitarPresets.ts";
 import { TONE_RECIPES, type ToneRecipe } from "./toneRecipes.ts";
 import { lessons } from "../lessons.ts";
 import { sessions, type SessionVideo } from "../curriculum/sessions.ts";
@@ -1560,6 +1561,26 @@ function buildCorpus(input?: SearchIndexInput): SearchDocument[] {
 
 const DEFAULT_CORPUS: readonly SearchDocument[] = buildCorpus();
 
+// Match whole style requests only. Extra instructions like "no delay" or
+// "gain 5" must still go through the custom rig synthesizer.
+const guitarStyles = new Map<string, string>();
+for (const preset of GUITAR_PRESETS) {
+  for (const tag of preset.tags) guitarStyles.set(normalizeText(tag), preset.id);
+}
+function requestedStyle(q: string): string | undefined {
+  if (/^(?:electric )?guitars?(?: (?:tones?|presets?|rigs?|sounds?))?$/.test(q)) return "all";
+  const words = q.split(" ").filter(w => !/^(?:give|me|a|an|some|please|show|want|i|for|electric|guitars?|tones?|presets?|rigs?|sounds?|settings?)$/.test(w));
+  const name = words.join(" ");
+  const exact = guitarStyles.get(name);
+  if (exact || !q.includes("guitar") || name.length < 5) return exact;
+  // Only correct a typo when the user explicitly asked for guitar.
+  const matches = new Set<string>();
+  for (const [alias, id] of guitarStyles) {
+    if (closeWord(name, alias)) matches.add(id);
+  }
+  return matches.size === 1 ? [...matches][0] : undefined;
+}
+
 // A song request is stronger than keyword overlap. In particular a word
 // like “Falling” should not match a similar song by a different artist.
 const qualifiers = new Set([
@@ -1673,13 +1694,22 @@ export function smartSearch(
 
   const qa = analyzeQuery(trimmed);
   const scored: SearchResultItem[] = [];
-  const song = matchSong(qa,corpus);
+  const style = !hasCustomData
+    ? requestedStyle(qa.normalized) : undefined;
+  const song = style ? undefined : matchSong(qa,corpus);
   const showSong = song && (filter==="all" || filter==="recipe");
   const domain = requestedDomain(qa.allTokens);
   const artistOnly = corpus.some(d=>d.item.artist && normalizeText(d.item.artist)===qa.normalized);
   let songRank=0;
 
   for (const doc of corpus) {
+    if (style && doc.item.recipe) {
+      const id = doc.item.recipe.id;
+      if (style === id || (style === "all" && id.startsWith("style-"))) {
+        scored.push({ ...doc.item, score: 2000 - songRank++, matchedTerms: qa.meaningfulTokens });
+      }
+      continue;
+    }
     if (song && doc.item.recipe) {
       if (song.docs.has(doc)) {
         // Preserve the author's part order unless the user asks for a specific part.
@@ -1721,7 +1751,7 @@ export function smartSearch(
 
   const needsPart = domain && !filtered.some(item=>item.domain===domain);
   const shouldSynthesize =
-    opts.includeAiSuggestion !== false &&
+    (!style || filter === "instrument") && opts.includeAiSuggestion !== false &&
     (!showSong || needsPart) &&
     (!artistOnly || !filtered.length) &&
     (!qa.isPureQuestion || !filtered.length || Boolean(domain)) &&

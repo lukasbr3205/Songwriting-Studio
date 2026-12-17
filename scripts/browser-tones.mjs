@@ -1,3 +1,4 @@
+import { search } from "./search-fixture.mjs";
 // Build first. Run with a local preview or STUDIO_OFFLINE=1 for isolated CI.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -117,7 +118,7 @@ async function run(width) {
 
     await page.keyboard.press("Control+k");
     for (const query of ["falling", '"Falling" by Harry Styles']) {
-      await page.fill("#smart-search-input", query);
+      await search(page, query);
       for (const part of ["piano", "vocal", "guitar"]) {
         const recipe = '[data-act="ss-apply-recipe"][data-recipe="harry-styles-falling-' + part + '"]';
         await page.waitForSelector(recipe);
@@ -132,21 +133,21 @@ async function run(width) {
     assert.equal(await page.locator('[data-fx-key="compModel"]').first().inputValue(), "opto");
     await check("toneVocal");
     await page.keyboard.press("Control+k");
-    await page.fill("#smart-search-input", "Falling by Harry Styles");
+    await search(page, "Falling by Harry Styles");
     await page.click('[data-act="ss-arrange"]');
     assert.equal(await tracks.count(),count+5);
     await page.click('[data-act="undo"]');
     assert.equal(await tracks.count(),count+2);
     await page.keyboard.press("Control+k");
-    await page.fill("#smart-search-input","TS-808");
+    await search(page, "TS-808");
     await check("toneGear");
     await page.click('[data-act="rig-open"][data-gear="green-drive"]');
     assert.match(await page.innerText(".rb-rack"),/Green Drive/);
     await click("close");
     await page.waitForSelector("#smart-search-input");
-    await page.fill("#smart-search-input","zzxqb112-unfamiliar");
+    await search(page, "zzxqb112-unfamiliar");
     await page.waitForSelector('[data-act="ss-audition"][data-custom-rig]');
-    await page.fill("#smart-search-input","Falling");
+    await search(page, "Falling");
     await page.click('[data-act="rig-open"][data-recipe="harry-styles-falling-vocal"]');
     assert.equal(await page.inputValue('[data-dial="compAttack"]'),"0.024");
     await click("close");

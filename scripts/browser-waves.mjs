@@ -1,3 +1,4 @@
+import { search } from "./search-fixture.mjs";
 import { useOfflineBuild } from "./offline-fixture.mjs";
 // Optional local integration test. Requires installed Chrome.
 // npm install --no-save --package-lock=false playwright-core
@@ -98,17 +99,17 @@ async function run(width) {
   for (const shortcut of ["Control+k","Meta+k",null]) {
     if (shortcut) await page.keyboard.press(shortcut);
     else await click(".ss-trigger-btn");
-    await page.fill("#smart-search-input", "John Mayer Gravity");
+    await search(page, "John Mayer Gravity");
     const results = await page.innerText("#smart-search-modal");
     assert.match(results, /John Mayer.*Gravity/i);
     assert.match(results, /Strat Neck Clean/);
     assert.match(results, /Clean Twin/);
     await shot("gravity");
     if (!shortcut) {
-      await page.fill("#smart-search-input", "clean ambient guitar delay 380ms");
+      await search(page, "clean ambient guitar delay 380ms");
       await click('[data-act="ss-audition"][data-custom-rig]');
       await signal();
-      await page.fill("#smart-search-input","John Mayer Gravity");
+      await search(page, "John Mayer Gravity");
       await click('[data-act="ss-audition"][data-recipe]');
       await signal();
       await action("ss-apply-recipe");
