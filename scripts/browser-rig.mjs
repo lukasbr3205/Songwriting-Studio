@@ -1,9 +1,11 @@
+import { readFile } from "node:fs/promises";
+import { useOfflineBuild } from "./offline-fixture.mjs";
 // Only use the synthetic Chrome input with a local preview.
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 import assert from "node:assert/strict";
 const b = await chromium.launch({
-  channel: "chrome",
+  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }),
   args: [
     "--disable-audio-output",
     "--use-fake-device-for-media-stream",
@@ -31,6 +33,22 @@ try {
       return stream;
     };
   });
+  await useOfflineBuild(ctx);
+  // Chromium worklets bypass Playwright routing. In isolated runs, load
+  // the same compiled capture module via a local blob instead.
+  if (process.env.STUDIO_OFFLINE === "1") {
+    const source = await readFile(new URL("../dist/assets/audio/capture.js", import.meta.url), "utf8");
+    await ctx.addInitScript(code => {
+      const load = Worklet.prototype.addModule;
+      Worklet.prototype.addModule = async function(url, options) {
+        if (new URL(url, location.href).pathname !== "/assets/audio/capture.js")
+          return load.call(this, url, options);
+        const local = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+        try { return await load.call(this, local, options); }
+        finally { URL.revokeObjectURL(local); }
+      };
+    }, source);
+  }
   await p.goto("http://127.0.0.1:4173");
   const wait = async (query) => p.waitForSelector(query, { state: "attached" });
   const live = async (n) =>

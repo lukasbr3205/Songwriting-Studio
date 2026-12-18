@@ -132,6 +132,20 @@ const AMP_LABELS: Record<string, string> = {
   "brit-stack": "Brit Stack",
   "acoustic-preamp": "Acoustic Preamp",
   "bass-svt": "Bass SVT",
+  "vox-chime": "British Chime",
+  "recto-modern": "Modern High-Gain",
+  "dumble-smooth": "Boutique OD",
+  "jazz-chorus": "Solid-State 2x12",
+};
+
+const CAB_LABELS: Record<string, string> = {
+  "1x12-open": "1x12 Open",
+  "2x12-open": "2x12 Open",
+  "4x12-closed": "4x12 Brit",
+  "4x12-v30": "4x12 V30",
+  "1x15-vintage": "1x15",
+  "8x10-sealed": "8x10 Bass",
+  "direct-ir": "Direct DI",
 };
 
 const COMP_LABELS: Record<string, string> = {
@@ -237,7 +251,8 @@ function buildSignalChain(
   if (fx.amp && fx.amp !== "off") {
     const ampName = AMP_LABELS[fx.amp] ?? fx.amp;
     const gain = typeof fx.ampGain === "number" && fx.ampGain > 0 ? ` ${Math.round(fx.ampGain)}%` : "";
-    badges.push({ role: "amp", label: `${ampName}${gain}` });
+    const cab = fx.cabModel && CAB_LABELS[fx.cabModel] ? ` · ${CAB_LABELS[fx.cabModel]}` : "";
+    badges.push({ role: "amp", label: `${ampName}${gain}${cab}` });
   }
 
   const compAmount = typeof fx.compression === "number" ? fx.compression : 0;

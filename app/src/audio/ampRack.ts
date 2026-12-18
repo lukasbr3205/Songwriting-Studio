@@ -11,7 +11,48 @@ export type AmpModel =
   | "tweed-crunch"
   | "brit-stack"
   | "acoustic-preamp"
-  | "bass-svt";
+  | "bass-svt"
+  | "vox-chime"
+  | "recto-modern"
+  | "dumble-smooth"
+  | "jazz-chorus";
+
+export type CabModel =
+  | "auto"
+  | "1x12-open"
+  | "2x12-open"
+  | "4x12-closed"
+  | "4x12-v30"
+  | "1x15-vintage"
+  | "8x10-sealed"
+  | "direct-ir";
+
+export interface CabModelSpec {
+  readonly id: CabModel;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly description: string;
+  readonly cabLpfHz: number;
+  readonly cabLpfQ: number;
+  readonly cabMidHz: number;
+  readonly cabMidQ: number;
+  readonly cabMidGain: number;
+  readonly cabLowHz?: number;
+  readonly cabLowQ?: number;
+  readonly cabLowGain?: number;
+  readonly fizzNotchHz?: number;
+}
+
+export const CAB_MODELS: readonly CabModelSpec[] = [
+  { id: "auto", label: "Matched Cab (Auto)", shortLabel: "Auto", description: "Uses the amp's matched speaker cabinet.", cabLpfHz: 20000, cabLpfQ: Math.SQRT1_2, cabMidHz: 1000, cabMidQ: 1, cabMidGain: 0 },
+  { id: "1x12-open", label: "1x12 Open-Back Alnico", shortLabel: "1x12 Open", description: "Woody vintage 1x12 open-back combo cabinet with warm midrange focus.", cabLpfHz: 4600, cabLpfQ: 1.25, cabMidHz: 1150, cabMidQ: 1.15, cabMidGain: 2.2, cabLowHz: 145, cabLowQ: 1.1, cabLowGain: 1.0, fizzNotchHz: 5600 },
+  { id: "2x12-open", label: "2x12 Open-Back Chime", shortLabel: "2x12 Open", description: "Spacious 2x12 twin/AC30 cabinet with sparkling upper-mid presence.", cabLpfHz: 5600, cabLpfQ: 1.15, cabMidHz: 2300, cabMidQ: 1.2, cabMidGain: 1.8, cabLowHz: 120, cabLowQ: 1.0, cabLowGain: 0.8, fizzNotchHz: 6500 },
+  { id: "4x12-closed", label: "4x12 Closed Greenback", shortLabel: "4x12 Brit", description: "Classic British 4x12 closed-back cabinet with woody midrange punch.", cabLpfHz: 4000, cabLpfQ: 1.45, cabMidHz: 2100, cabMidQ: 1.3, cabMidGain: 2.6, cabLowHz: 135, cabLowQ: 1.3, cabLowGain: 2.0, fizzNotchHz: 4900 },
+  { id: "4x12-v30", label: "4x12 Modern V30", shortLabel: "4x12 V30", description: "Tight, aggressive modern 4x12 V30 cabinet built for high-gain definition.", cabLpfHz: 4300, cabLpfQ: 1.55, cabMidHz: 2650, cabMidQ: 1.4, cabMidGain: 3.0, cabLowHz: 112, cabLowQ: 1.4, cabLowGain: 2.2, fizzNotchHz: 5200 },
+  { id: "1x15-vintage", label: "1x15 Vintage Tweed", shortLabel: "1x15", description: "Deep, smooth 15-inch speaker for warm blues, jazz, and soulful chords.", cabLpfHz: 3600, cabLpfQ: 1.1, cabMidHz: 880, cabMidQ: 1.0, cabMidGain: 1.6, cabLowHz: 105, cabLowQ: 1.0, cabLowGain: 2.4, fizzNotchHz: 4400 },
+  { id: "8x10-sealed", label: "8x10 Sealed Bass Cab", shortLabel: "8x10 Bass", description: "Classic sealed fridge bass cabinet with tight sub punch and rolled highs.", cabLpfHz: 3100, cabLpfQ: 1.2, cabMidHz: 220, cabMidQ: 1.0, cabMidGain: 2.2, cabLowHz: 80, cabLowQ: 1.1, cabLowGain: 2.5 },
+  { id: "direct-ir", label: "Full-Range Direct / DI", shortLabel: "Direct", description: "Transparent full-range cabinet bypass for acoustic DI and studio synth lines.", cabLpfHz: 15500, cabLpfQ: Math.SQRT1_2, cabMidHz: 1000, cabMidQ: 1, cabMidGain: 0 },
+] as const;
 
 export type CompModel = "vca" | "opto" | "fet";
 
@@ -181,6 +222,99 @@ export const AMP_MODELS: readonly AmpModelSpec[] = [
     cabMidGain: 2.0,
     baseTrim: 0.76,
     gainCompSlope: 0.8,
+  },
+  {
+    id: "vox-chime",
+    label: "British Chime 2x12",
+    shortLabel: "Chime",
+    description: "Class-A EL84 Top Boost combo with sparkling upper-mid chime, touch-sensitive breakup, and open Alnico 2x12 bloom.",
+    defaultGain: 0.36,
+    asymmetric: true,
+    driveScale: 0.68,
+    baseDrive: 0.12,
+    preHpfHz: 100,
+    preEq: [
+      { type: "peaking", frequency: 520, Q: 1.0, gain: -2.0 },
+      { type: "peaking", frequency: 2600, Q: 1.15, gain: 3.5 },
+      { type: "highshelf", frequency: 4500, gain: 2.0 },
+    ],
+    cabLpfHz: 5100,
+    cabLpfQ: 1.25,
+    cabMidHz: 1950,
+    cabMidQ: 1.2,
+    cabMidGain: 2.2,
+    baseTrim: 0.84,
+    gainCompSlope: 0.78,
+  },
+  {
+    id: "recto-modern",
+    label: "Modern High-Gain 4x12",
+    shortLabel: "Recto",
+    description: "Cascaded 6L6 high-gain stack with tight sub-cut, aggressive modern attack, and closed-back V30 4x12 punch.",
+    defaultGain: 0.78,
+    asymmetric: false,
+    driveScale: 0.92,
+    baseDrive: 0.3,
+    preHpfHz: 125,
+    preEq: [
+      { type: "peaking", frequency: 520, Q: 1.1, gain: -3.2 },
+      { type: "peaking", frequency: 2400, Q: 1.25, gain: 4.5 },
+      { type: "lowshelf", frequency: 140, gain: -2.0 },
+    ],
+    cabLpfHz: 4200,
+    cabLpfQ: 1.55,
+    cabMidHz: 2600,
+    cabMidQ: 1.35,
+    cabMidGain: 2.8,
+    cabLowHz: 115,
+    cabLowQ: 1.35,
+    cabLowGain: 2.2,
+    baseTrim: 0.68,
+    gainCompSlope: 1.25,
+  },
+  {
+    id: "dumble-smooth",
+    label: "Boutique Overdrive 1x12",
+    shortLabel: "Boutique",
+    description: "Vocal, touch-sensitive boutique overdrive amp with creamy 820 Hz midrange bloom and silky sustaining breakup.",
+    defaultGain: 0.42,
+    asymmetric: true,
+    driveScale: 0.64,
+    baseDrive: 0.15,
+    preHpfHz: 85,
+    preEq: [
+      { type: "peaking", frequency: 820, Q: 0.95, gain: 3.8 },
+      { type: "highshelf", frequency: 4800, gain: -0.8 },
+    ],
+    cabLpfHz: 4900,
+    cabLpfQ: 1.2,
+    cabMidHz: 1400,
+    cabMidQ: 1.1,
+    cabMidGain: 2.0,
+    baseTrim: 0.85,
+    gainCompSlope: 0.75,
+  },
+  {
+    id: "jazz-chorus",
+    label: "Solid-State Stereo 2x12",
+    shortLabel: "JC-120",
+    description: "Ultra-high-headroom solid-state clean combo with crystalline clarity, studio-flat mids, and shimmering 2x12 sparkle.",
+    defaultGain: 0.14,
+    asymmetric: false,
+    driveScale: 0.1,
+    baseDrive: 0.01,
+    preHpfHz: 70,
+    preEq: [
+      { type: "peaking", frequency: 400, Q: 1.0, gain: -1.5 },
+      { type: "highshelf", frequency: 4200, gain: 2.2 },
+    ],
+    cabLpfHz: 6800,
+    cabLpfQ: 0.9,
+    cabMidHz: 2800,
+    cabMidQ: 1.1,
+    cabMidGain: 1.2,
+    baseTrim: 0.95,
+    gainCompSlope: 0.2,
   },
 ] as const;
 
@@ -600,6 +734,10 @@ const AMP_MODEL_MAP: ReadonlyMap<AmpModel, AmpModelSpec> = new Map(
   AMP_MODELS.map((spec) => [spec.id, spec]),
 );
 
+const CAB_MODEL_MAP: ReadonlyMap<CabModel, CabModelSpec> = new Map(
+  CAB_MODELS.map((spec) => [spec.id, spec]),
+);
+
 const COMP_MODEL_MAP: ReadonlyMap<CompModel, CompModelSpec> = new Map(
   COMP_MODELS.map((spec) => [spec.id, spec]),
 );
@@ -749,41 +887,90 @@ export function applyExtendedStudioChain(
       last = connect(last, filter);
     }
 
-    // Tube waveshaper stage
+    // Dual-stage tube preamp + inter-stage coupling + power-amp sag
     const effectiveDrive = clamp(ampSpec.baseDrive + ampGain * ampSpec.driveScale, 0, 1, 0);
+    const isTubeAmp = ampSpec.id !== "jazz-chorus" && ampSpec.id !== "acoustic-preamp";
     if (effectiveDrive > 0) {
-      const shaper = track(ctx.createWaveShaper());
-      shaper.curve = makeTubeCurve(effectiveDrive, ampSpec.asymmetric);
-      shaper.oversample = "2x";
-      last = connect(last, shaper);
+      const preamp = track(ctx.createWaveShaper());
+      const stage1Drive = isTubeAmp && effectiveDrive > 0.35 ? effectiveDrive * 0.72 : effectiveDrive;
+      preamp.curve = makeTubeCurve(stage1Drive, ampSpec.asymmetric);
+      preamp.oversample = "2x";
+      last = connect(last, preamp);
+
+      // Inter-stage coupling HPF + push-pull power-tube stage for driven tube amps
+      if (isTubeAmp && effectiveDrive > 0.35) {
+        const coupling = track(ctx.createBiquadFilter());
+        coupling.type = "highpass";
+        coupling.frequency.value = safeFreq(ctx, ampSpec.id === "bass-svt" ? 45 : 130);
+        coupling.Q.value = Math.SQRT1_2;
+        last = connect(last, coupling);
+
+        const powerTube = track(ctx.createWaveShaper());
+        powerTube.curve = makeTubeCurve(clamp((effectiveDrive - 0.2) * 0.55, 0.08, 0.75, 0.2), false);
+        powerTube.oversample = "2x";
+        last = connect(last, powerTube);
+
+        // Subtle power-amp rectifier sag on cranked tube amps
+        if (ampGain > 0.45) {
+          const sag = track(ctx.createDynamicsCompressor());
+          sag.threshold.value = -16;
+          sag.knee.value = 18;
+          sag.ratio.value = 2.2;
+          sag.attack.value = 0.018;
+          sag.release.value = 0.14;
+          last = connect(last, sag);
+        }
+      }
     }
 
+    // Speaker cabinet & mic voicing (optional cabModel overrides matched amp cab)
+    const customCab = fx.cabModel && fx.cabModel !== "auto" ? CAB_MODEL_MAP.get(fx.cabModel) : undefined;
+    const cabLowHz = customCab ? customCab.cabLowHz : ampSpec.cabLowHz;
+    const cabLowQ = customCab ? customCab.cabLowQ : ampSpec.cabLowQ;
+    const cabLowGain = customCab ? customCab.cabLowGain : ampSpec.cabLowGain;
+    const cabMidHz = customCab ? customCab.cabMidHz : ampSpec.cabMidHz;
+    const cabMidQ = customCab ? customCab.cabMidQ : ampSpec.cabMidQ;
+    const cabMidGain = customCab ? customCab.cabMidGain : ampSpec.cabMidGain;
+    const cabLpfHz = customCab ? customCab.cabLpfHz : ampSpec.cabLpfHz;
+    const cabLpfQ = customCab ? customCab.cabLpfQ : ampSpec.cabLpfQ;
+
     // Optional cabinet low-mid body resonance
-    if (ampSpec.cabLowHz !== undefined && ampSpec.cabLowGain) {
+    if (cabLowHz !== undefined && cabLowGain) {
       const cabLow = track(ctx.createBiquadFilter());
       cabLow.type = "peaking";
-      cabLow.frequency.value = safeFreq(ctx, ampSpec.cabLowHz);
-      cabLow.Q.value = clamp(ampSpec.cabLowQ, 0.2, 10, 1.0);
-      cabLow.gain.value = clamp(ampSpec.cabLowGain, -12, 12, 0);
+      cabLow.frequency.value = safeFreq(ctx, cabLowHz);
+      cabLow.Q.value = clamp(cabLowQ, 0.2, 10, 1.0);
+      cabLow.gain.value = clamp(cabLowGain, -12, 12, 0);
       last = connect(last, cabLow);
     }
 
     // Speaker cabinet mid voicing
-    if (ampSpec.cabMidGain !== 0) {
+    if (cabMidGain !== 0) {
       const cabMid = track(ctx.createBiquadFilter());
       cabMid.type = "peaking";
-      cabMid.frequency.value = safeFreq(ctx, ampSpec.cabMidHz);
-      cabMid.Q.value = clamp(ampSpec.cabMidQ, 0.2, 10, 1.0);
-      cabMid.gain.value = clamp(ampSpec.cabMidGain, -12, 12, 0);
+      cabMid.frequency.value = safeFreq(ctx, cabMidHz);
+      cabMid.Q.value = clamp(cabMidQ, 0.2, 10, 1.0);
+      cabMid.gain.value = clamp(cabMidGain, -12, 12, 0);
       last = connect(last, cabMid);
     }
 
+    // Speaker cone fizz notch for driven guitar cabinets
+    const fizzHz = customCab?.fizzNotchHz ?? (cabLpfHz <= 5800 && effectiveDrive > 0.3 ? cabLpfHz * 1.18 : undefined);
+    if (fizzHz !== undefined) {
+      const fizzNotch = track(ctx.createBiquadFilter());
+      fizzNotch.type = "peaking";
+      fizzNotch.frequency.value = safeFreq(ctx, fizzHz, 1200);
+      fizzNotch.Q.value = 1.6;
+      fizzNotch.gain.value = -3.0;
+      last = connect(last, fizzNotch);
+    }
+
     // Speaker cabinet resonant low-pass roll-off
-    if (ampSpec.cabLpfHz < 20000) {
+    if (cabLpfHz < 20000) {
       const cabLpf = track(ctx.createBiquadFilter());
       cabLpf.type = "lowpass";
-      cabLpf.frequency.value = safeFreq(ctx, ampSpec.cabLpfHz, 400);
-      cabLpf.Q.value = clamp(ampSpec.cabLpfQ, 0.5, 4, Math.SQRT1_2);
+      cabLpf.frequency.value = safeFreq(ctx, cabLpfHz, 400);
+      cabLpf.Q.value = clamp(cabLpfQ, 0.5, 4, Math.SQRT1_2);
       last = connect(last, cabLpf);
     }
 
@@ -937,11 +1124,25 @@ export function applyExtendedStudioChain(
     const delayNode = track(ctx.createDelay(1.0));
     delayNode.delayTime.value = delayTime;
 
-    // Gentle high-frequency damping in the feedback loop for warm studio echoes
+    // Voiced feedback loop damping: Analog BBD (warm), Tape Echo (flutter + warmth), Digital (crisp)
+    const delayMode = fx.delayModel ?? "analog";
     const feedbackDamp = track(ctx.createBiquadFilter());
     feedbackDamp.type = "lowpass";
-    feedbackDamp.frequency.value = safeFreq(ctx, 4200, 1200);
+    const dampHz = delayMode === "digital" ? 9500 : delayMode === "tape" ? 3800 : 3400;
+    feedbackDamp.frequency.value = safeFreq(ctx, dampHz, 1200);
     feedbackDamp.Q.value = Math.SQRT1_2;
+
+    if (delayMode === "tape") {
+      const flutter = track(ctx.createOscillator());
+      flutter.type = "sine";
+      flutter.frequency.value = 0.65;
+      const flutterDepth = track(ctx.createGain());
+      flutterDepth.gain.value = 0.0016;
+      flutter.connect(flutterDepth);
+      flutterDepth.connect(delayNode.delayTime);
+      oscillators.push(flutter);
+      flutter.start(0);
+    }
 
     const feedbackGain = track(ctx.createGain());
     feedbackGain.gain.value = delayFeedback;

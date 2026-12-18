@@ -325,25 +325,138 @@ export function buildPluginChain(
 
   last = drivePedals(graph, last, fx as ExtendedStudioFx);
 
-  // 3. Amp / Tube Drive (asymmetric soft-clipper + 4.5 kHz cabinet LPF + auto makeup attenuation)
+  // 3. Stompbox Overdrive / Distortion (voiced by optional driveModel: tube-od / klon-clean / rat-hard / metal-high)
   const drive = readParam(fx, "drive");
   if (drive > 0) {
-    const shaper = track(ctx.createWaveShaper());
-    shaper.curve = makeDriveCurve(drive);
-    shaper.oversample = "2x";
+    const driveMode = typeof fx.driveModel === "string" ? fx.driveModel : undefined;
+    if (driveMode === "klon-clean") {
+      // Transparent clean-blend overdrive with 1 kHz upper-mid push
+      const sum = track(ctx.createGain());
+      const cleanBlend = track(ctx.createGain());
+      cleanBlend.gain.value = 0.42;
+      connect(last, cleanBlend);
+      cleanBlend.connect(sum);
 
-    const cab = track(ctx.createBiquadFilter());
-    cab.type = "lowpass";
-    cab.frequency.value = 4500;
-    cab.Q.value = Math.SQRT1_2;
+      const midPush = track(ctx.createBiquadFilter());
+      midPush.type = "peaking";
+      midPush.frequency.value = 1000;
+      midPush.Q.value = 1.0;
+      midPush.gain.value = 2.5;
+      connect(last, midPush);
 
-    const makeup = track(ctx.createGain());
-    // Compensate for RMS gain rise from soft-clipping so headroom stays controlled
-    makeup.gain.value = 1 / (1 + (drive / 100) * 1.4);
+      const shaper = track(ctx.createWaveShaper());
+      shaper.curve = makeDriveCurve(Math.round(drive * 0.85));
+      shaper.oversample = "2x";
+      midPush.connect(shaper);
 
-    last = connect(last, shaper);
-    last = connect(last, cab);
-    last = connect(last, makeup);
+      const cab = track(ctx.createBiquadFilter());
+      cab.type = "lowpass";
+      cab.frequency.value = 5400;
+      cab.Q.value = Math.SQRT1_2;
+      shaper.connect(cab);
+
+      const wetTrim = track(ctx.createGain());
+      wetTrim.gain.value = 0.65 / (1 + (drive / 100) * 1.15);
+      cab.connect(wetTrim);
+      wetTrim.connect(sum);
+      last = sum;
+    } else if (driveMode === "rat-hard") {
+      // Hard-clipping diode distortion with classic 3.8 kHz filter rolloff
+      const preCut = track(ctx.createBiquadFilter());
+      preCut.type = "highpass";
+      preCut.frequency.value = 110;
+      last = connect(last, preCut);
+
+      const shaper = track(ctx.createWaveShaper());
+      const k = 1 + (drive / 100) * 26;
+      const curve = new Float32Array(new ArrayBuffer(DRIVE_CURVE_SAMPLES * 4));
+      for (let i = 0; i < DRIVE_CURVE_SAMPLES; i++) {
+        const x = (i * 2) / (DRIVE_CURVE_SAMPLES - 1) - 1;
+        curve[i] = clamp(Math.tanh(k * x * 1.15), -0.68, 0.68) / 0.68;
+      }
+      shaper.curve = curve;
+      shaper.oversample = "2x";
+
+      const cab = track(ctx.createBiquadFilter());
+      cab.type = "lowpass";
+      cab.frequency.value = 3900;
+      cab.Q.value = 0.9;
+
+      const makeup = track(ctx.createGain());
+      makeup.gain.value = 1 / (1 + (drive / 100) * 1.55);
+
+      last = connect(last, shaper);
+      last = connect(last, cab);
+      last = connect(last, makeup);
+    } else if (driveMode === "metal-high") {
+      // Tight high-gain distortion with pre-cut, mid scoop, and 3.2 kHz bite
+      const preCut = track(ctx.createBiquadFilter());
+      preCut.type = "highpass";
+      preCut.frequency.value = 155;
+      last = connect(last, preCut);
+
+      const shaper = track(ctx.createWaveShaper());
+      shaper.curve = makeDriveCurve(Math.min(100, Math.round(drive * 1.15)));
+      shaper.oversample = "2x";
+
+      const scoop = track(ctx.createBiquadFilter());
+      scoop.type = "peaking";
+      scoop.frequency.value = 750;
+      scoop.Q.value = 1.1;
+      scoop.gain.value = -3.2;
+
+      const bite = track(ctx.createBiquadFilter());
+      bite.type = "peaking";
+      bite.frequency.value = 3200;
+      bite.Q.value = 1.2;
+      bite.gain.value = 2.4;
+
+      const cab = track(ctx.createBiquadFilter());
+      cab.type = "lowpass";
+      cab.frequency.value = 4300;
+      cab.Q.value = 1.0;
+
+      const makeup = track(ctx.createGain());
+      makeup.gain.value = 1 / (1 + (drive / 100) * 1.65);
+
+      last = connect(last, shaper);
+      last = connect(last, scoop);
+      last = connect(last, bite);
+      last = connect(last, cab);
+      last = connect(last, makeup);
+    } else {
+      if (driveMode === "tube-od") {
+        // Classic Tube Screamer 140 Hz pre-cut + 720 Hz vocal mid-hump
+        const preCut = track(ctx.createBiquadFilter());
+        preCut.type = "highpass";
+        preCut.frequency.value = 140;
+        last = connect(last, preCut);
+
+        const midHump = track(ctx.createBiquadFilter());
+        midHump.type = "peaking";
+        midHump.frequency.value = 720;
+        midHump.Q.value = 1.1;
+        midHump.gain.value = 3.2;
+        last = connect(last, midHump);
+      }
+
+      const shaper = track(ctx.createWaveShaper());
+      shaper.curve = makeDriveCurve(drive);
+      shaper.oversample = "2x";
+
+      const cab = track(ctx.createBiquadFilter());
+      cab.type = "lowpass";
+      cab.frequency.value = 4500;
+      cab.Q.value = Math.SQRT1_2;
+
+      const makeup = track(ctx.createGain());
+      // Compensate for RMS gain rise from soft-clipping so headroom stays controlled
+      makeup.gain.value = 1 / (1 + (drive / 100) * 1.4);
+
+      last = connect(last, shaper);
+      last = connect(last, cab);
+      last = connect(last, makeup);
+    }
   }
 
   // 4. Studio Compressor
@@ -417,7 +530,7 @@ export function buildPluginChain(
     feedback.connect(delayNode);
   }
 
-  // 7. Parallel Reverb Send
+  // 7. Parallel Reverb Send (voiced by optional reverbModel: room / spring / plate / hall / shimmer)
   const reverbAmt = readParam(fx, "reverb");
   if (reverbAmt > 0) {
     const room = track(ctx.createConvolver());
@@ -428,7 +541,59 @@ export function buildPluginChain(
 
     connect(last, send);
     send.connect(room);
-    room.connect(sum);
+
+    const revMode = typeof fx.reverbModel === "string" ? fx.reverbModel : "room";
+    let revOut: AudioNode = room;
+    if (revMode === "spring") {
+      const hp = track(ctx.createBiquadFilter());
+      hp.type = "highpass";
+      hp.frequency.value = 260;
+      const drip = track(ctx.createBiquadFilter());
+      drip.type = "peaking";
+      drip.frequency.value = 1650;
+      drip.Q.value = 1.6;
+      drip.gain.value = 3.2;
+      const lp = track(ctx.createBiquadFilter());
+      lp.type = "lowpass";
+      lp.frequency.value = 3800;
+      revOut.connect(hp);
+      hp.connect(drip);
+      drip.connect(lp);
+      revOut = lp;
+    } else if (revMode === "plate") {
+      const hp = track(ctx.createBiquadFilter());
+      hp.type = "highpass";
+      hp.frequency.value = 180;
+      const sheen = track(ctx.createBiquadFilter());
+      sheen.type = "highshelf";
+      sheen.frequency.value = 4200;
+      sheen.gain.value = 2.8;
+      revOut.connect(hp);
+      hp.connect(sheen);
+      revOut = sheen;
+    } else if (revMode === "hall") {
+      const hp = track(ctx.createBiquadFilter());
+      hp.type = "highpass";
+      hp.frequency.value = 110;
+      const warm = track(ctx.createBiquadFilter());
+      warm.type = "lowpass";
+      warm.frequency.value = 3400;
+      revOut.connect(hp);
+      hp.connect(warm);
+      revOut = warm;
+    } else if (revMode === "shimmer") {
+      const hp = track(ctx.createBiquadFilter());
+      hp.type = "highpass";
+      hp.frequency.value = 220;
+      const air = track(ctx.createBiquadFilter());
+      air.type = "highshelf";
+      air.frequency.value = 5000;
+      air.gain.value = 4.5;
+      revOut.connect(hp);
+      hp.connect(air);
+      revOut = air;
+    }
+    revOut.connect(sum);
   }
 
   // Optional Wave 7 extended studio chain (amp sims, VCA/Opto/FET comp, LPF, tape, phaser, delay, limiter)

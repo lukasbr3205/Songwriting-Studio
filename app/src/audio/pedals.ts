@@ -106,17 +106,97 @@ export function drivePedals(g: PedalGraph, input: AudioNode, fx: Effects): Audio
   }
   const fuzz = amount(fx.fuzz);
   if (fuzz) {
-    const clip = g.track(g.ctx.createWaveShaper());
-    const preGain = 1 + 70 * fuzz ** 1.65;
-    const trim = 1 / (1 + 4.5 * fuzz);
-    clip.curve = transfer(x => trim * Math.tanh(preGain * x));
-    clip.oversample = "2x";
-    g.connect(last, clip);
-    const tone = g.track(g.ctx.createBiquadFilter());
-    tone.type = "lowpass";
-    tone.frequency.value = Math.min(g.ctx.sampleRate * 0.45, 7400 - fuzz * 3400);
-    tone.Q.value = -3;
-    last = g.connect(clip, tone);
+    const mode = fx.fuzzModel ?? "silicon";
+    if (mode === "germanium") {
+      // Warm asymmetric germanium transistor fuzz with woody low-mid body
+      const body = g.track(g.ctx.createBiquadFilter());
+      body.type = "peaking";
+      body.frequency.value = 320;
+      body.Q.value = 0.9;
+      body.gain.value = 3.0 * fuzz;
+      last = g.connect(last, body);
+
+      const clip = g.track(g.ctx.createWaveShaper());
+      const preGain = 1 + 48 * fuzz ** 1.5;
+      const bias = 0.14 * fuzz;
+      const dc = Math.tanh(preGain * bias);
+      const trim = 1 / (1 + 3.8 * fuzz);
+      clip.curve = transfer(x => trim * (Math.tanh(preGain * (x + bias)) - dc));
+      clip.oversample = "2x";
+      g.connect(last, clip);
+
+      const tone = g.track(g.ctx.createBiquadFilter());
+      tone.type = "lowpass";
+      tone.frequency.value = Math.min(g.ctx.sampleRate * 0.45, 5200 - fuzz * 2400);
+      tone.Q.value = -2;
+      last = g.connect(clip, tone);
+    } else if (mode === "muff") {
+      // Cascaded Big Muff style sustaining fuzz with iconic 900 Hz mid-scoop
+      const clip1 = g.track(g.ctx.createWaveShaper());
+      const pre1 = 1 + 55 * fuzz ** 1.4;
+      clip1.curve = transfer(x => Math.tanh(pre1 * x));
+      clip1.oversample = "2x";
+      g.connect(last, clip1);
+
+      const scoop = g.track(g.ctx.createBiquadFilter());
+      scoop.type = "peaking";
+      scoop.frequency.value = 900;
+      scoop.Q.value = 1.1;
+      scoop.gain.value = -5.5 * fuzz;
+      g.connect(clip1, scoop);
+
+      const clip2 = g.track(g.ctx.createWaveShaper());
+      const trim = 1 / (1 + 4.8 * fuzz);
+      clip2.curve = transfer(x => trim * Math.tanh(4.5 * x));
+      clip2.oversample = "2x";
+      g.connect(scoop, clip2);
+
+      const tone = g.track(g.ctx.createBiquadFilter());
+      tone.type = "lowpass";
+      tone.frequency.value = Math.min(g.ctx.sampleRate * 0.45, 5600 - fuzz * 1800);
+      tone.Q.value = -2;
+      last = g.connect(clip2, tone);
+    } else if (mode === "octave") {
+      // Full-wave rectified upper-octave fuzz (Octavia / Super-Fuzz character)
+      const hpf = g.track(g.ctx.createBiquadFilter());
+      hpf.type = "highpass";
+      hpf.frequency.value = 160;
+      last = g.connect(last, hpf);
+
+      const clip = g.track(g.ctx.createWaveShaper());
+      const preGain = 1 + 60 * fuzz ** 1.5;
+      const trim = 1 / (1 + 4.4 * fuzz);
+      clip.curve = transfer(x => {
+        const sat = Math.tanh(preGain * x);
+        const oct = Math.tanh(preGain * (Math.abs(x) - 0.18));
+        return trim * (0.62 * sat + 0.38 * oct);
+      });
+      clip.oversample = "2x";
+      g.connect(last, clip);
+
+      const dcBlock = g.track(g.ctx.createBiquadFilter());
+      dcBlock.type = "highpass";
+      dcBlock.frequency.value = 90;
+      g.connect(clip, dcBlock);
+
+      const tone = g.track(g.ctx.createBiquadFilter());
+      tone.type = "lowpass";
+      tone.frequency.value = Math.min(g.ctx.sampleRate * 0.45, 6800 - fuzz * 2200);
+      tone.Q.value = -2;
+      last = g.connect(dcBlock, tone);
+    } else {
+      const clip = g.track(g.ctx.createWaveShaper());
+      const preGain = 1 + 70 * fuzz ** 1.65;
+      const trim = 1 / (1 + 4.5 * fuzz);
+      clip.curve = transfer(x => trim * Math.tanh(preGain * x));
+      clip.oversample = "2x";
+      g.connect(last, clip);
+      const tone = g.track(g.ctx.createBiquadFilter());
+      tone.type = "lowpass";
+      tone.frequency.value = Math.min(g.ctx.sampleRate * 0.45, 7400 - fuzz * 3400);
+      tone.Q.value = -3;
+      last = g.connect(clip, tone);
+    }
   }
   return last;
 }

@@ -40,10 +40,25 @@ export const effectRanges = {
   lpf: [1200, 20000], tape: [0, 100], delayTime: [0.05, 0.8], delayFeedback: [0, 0.75],
   delayMix: [0, 100], phaser: [0, 100],
 } as const;
-export const AMP_MODEL_IDS = ["off", "clean-twin", "tweed-crunch", "brit-stack", "acoustic-preamp", "bass-svt"] as const;
+export const AMP_MODEL_IDS = [
+  "off", "clean-twin", "tweed-crunch", "brit-stack", "acoustic-preamp", "bass-svt",
+  "vox-chime", "recto-modern", "dumble-smooth", "jazz-chorus",
+] as const;
+export const CAB_MODEL_IDS = [
+  "auto", "1x12-open", "2x12-open", "4x12-closed", "4x12-v30", "1x15-vintage", "8x10-sealed", "direct-ir",
+] as const;
+export const DRIVE_MODEL_IDS = ["tube-od", "klon-clean", "rat-hard", "metal-high"] as const;
+export const FUZZ_MODEL_IDS = ["silicon", "germanium", "muff", "octave"] as const;
+export const DELAY_MODEL_IDS = ["analog", "tape", "digital"] as const;
+export const REVERB_MODEL_IDS = ["room", "spring", "plate", "hall", "shimmer"] as const;
 export const COMP_MODEL_IDS = ["vca", "opto", "fet"] as const;
 export type Effects = Partial<Record<keyof typeof effectRanges, number>> & {
   amp?: (typeof AMP_MODEL_IDS)[number];
+  cabModel?: (typeof CAB_MODEL_IDS)[number];
+  driveModel?: (typeof DRIVE_MODEL_IDS)[number];
+  fuzzModel?: (typeof FUZZ_MODEL_IDS)[number];
+  delayModel?: (typeof DELAY_MODEL_IDS)[number];
+  reverbModel?: (typeof REVERB_MODEL_IDS)[number];
   compModel?: (typeof COMP_MODEL_IDS)[number];
   limiter?: boolean;
 };
@@ -262,6 +277,31 @@ export function validateProject(input: unknown): ValidationResult {
           if (typeof t.fx.amp === "string" && (AMP_MODEL_IDS as readonly string[]).includes(t.fx.amp)) {
             fx.amp = t.fx.amp as Effects["amp"];
           } else e.add(p + ".fx.amp", `invalid amp model ${show(t.fx.amp)}`);
+        }
+        if (Object.hasOwn(t.fx, "cabModel") && t.fx.cabModel !== undefined) {
+          if (typeof t.fx.cabModel === "string" && (CAB_MODEL_IDS as readonly string[]).includes(t.fx.cabModel)) {
+            fx.cabModel = t.fx.cabModel as Effects["cabModel"];
+          } else e.add(p + ".fx.cabModel", `invalid cabinet model ${show(t.fx.cabModel)}`);
+        }
+        if (Object.hasOwn(t.fx, "driveModel") && t.fx.driveModel !== undefined) {
+          if (typeof t.fx.driveModel === "string" && (DRIVE_MODEL_IDS as readonly string[]).includes(t.fx.driveModel)) {
+            fx.driveModel = t.fx.driveModel as Effects["driveModel"];
+          } else e.add(p + ".fx.driveModel", `invalid drive model ${show(t.fx.driveModel)}`);
+        }
+        if (Object.hasOwn(t.fx, "fuzzModel") && t.fx.fuzzModel !== undefined) {
+          if (typeof t.fx.fuzzModel === "string" && (FUZZ_MODEL_IDS as readonly string[]).includes(t.fx.fuzzModel)) {
+            fx.fuzzModel = t.fx.fuzzModel as Effects["fuzzModel"];
+          } else e.add(p + ".fx.fuzzModel", `invalid fuzz model ${show(t.fx.fuzzModel)}`);
+        }
+        if (Object.hasOwn(t.fx, "delayModel") && t.fx.delayModel !== undefined) {
+          if (typeof t.fx.delayModel === "string" && (DELAY_MODEL_IDS as readonly string[]).includes(t.fx.delayModel)) {
+            fx.delayModel = t.fx.delayModel as Effects["delayModel"];
+          } else e.add(p + ".fx.delayModel", `invalid delay model ${show(t.fx.delayModel)}`);
+        }
+        if (Object.hasOwn(t.fx, "reverbModel") && t.fx.reverbModel !== undefined) {
+          if (typeof t.fx.reverbModel === "string" && (REVERB_MODEL_IDS as readonly string[]).includes(t.fx.reverbModel)) {
+            fx.reverbModel = t.fx.reverbModel as Effects["reverbModel"];
+          } else e.add(p + ".fx.reverbModel", `invalid reverb model ${show(t.fx.reverbModel)}`);
         }
         if (Object.hasOwn(t.fx, "compModel") && t.fx.compModel !== undefined) {
           if (typeof t.fx.compModel === "string" && (COMP_MODEL_IDS as readonly string[]).includes(t.fx.compModel)) {

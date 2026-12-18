@@ -137,3 +137,25 @@ dialog.rb::backdrop {background:#07090fc9;backdrop-filter:blur(5px)}
 .ss-equipment>div:only-child {grid-column:1/-1;flex-basis:100%}
 .ss-equipment p {font-size:13px;color:var(--body);margin:5px 0}
 .ss-gear button[data-act=ss-arrange] {color:var(--text)}
+
+/* Positive Grid / AmpliTube / Guitar Rig inspired amp & stompbox chassis themes */
+.rb-led {display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:middle;background:#5a5a5d;box-shadow:inset 0 1px 1px #0008}
+.rb-led.is-on {background:var(--t);box-shadow:0 0 8px var(--t),0 0 2px #fff}
+.rb-circuit {display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#dcd7cc}
+.rb-circuit span {text-transform:uppercase;letter-spacing:.08em;font-size:10px;font-weight:700;opacity:.85}
+.rb-circuit select {height:32px;padding:3px 8px;font-size:12px;color:#f5efe5;background:#141517;border:1px solid #575555;border-radius:6px;max-width:140px}
+.rb-rack[data-chassis="tweed"] {background:linear-gradient(135deg,#614a2b 0%,#3c2c18 48%,#22190e 100%);border-color:#7c5e36}
+.rb-rack[data-chassis="tweed"]::after {background:repeating-linear-gradient(45deg,#9a7a4a 0 3px,#6e532d 3px 6px)}
+.rb-rack[data-chassis="british"] {background:linear-gradient(135deg,#35312a 0%,#1f1d19 52%,#141311 100%);border-color:#a88743}
+.rb-rack[data-chassis="british"]::after {border-top-color:#d8b35e;background:repeating-linear-gradient(60deg,#2b2419 0 2px,#8f7339 2px 3px),repeating-linear-gradient(-60deg,#181511 0 2px,#594827 2px 3px)}
+.rb-rack[data-chassis="vox"] {background:linear-gradient(135deg,#4f2428 0%,#2d1518 50%,#1b0d0f 100%);border-color:#9e4e52}
+.rb-rack[data-chassis="vox"]::after {border-top-color:#e2a266;background:repeating-linear-gradient(45deg,transparent 0 5px,#c78c5255 5px 6px),repeating-linear-gradient(-45deg,#241512 0 5px,#8f543866 5px 6px)}
+.rb-rack[data-chassis="recto"] {background:linear-gradient(135deg,#2c2e33 0%,#191a1e 50%,#0e0f12 100%);border-color:#666b75}
+.rb-rack[data-chassis="recto"]::after {border-top-color:#e05a47;background:repeating-linear-gradient(45deg,#222429 0 4px,#343740 4px 5px),repeating-linear-gradient(-45deg,#121317 0 4px,#292c33 4px 5px)}
+.rb-rack[data-chassis="boutique"] {background:linear-gradient(135deg,#3f3028 0%,#261d18 52%,#17120f 100%);border-color:#8a6b54}
+.rb-rack[data-chassis="jc"] {background:linear-gradient(135deg,#28333d 0%,#192028 52%,#10151b 100%);border-color:#5b7891}
+.rb-rack[data-chassis="acoustic"] {background:linear-gradient(135deg,#4d3826 0%,#2f2217 52%,#1c140d 100%);border-color:#8a6340}
+.rb-rack[data-chassis="bass"] {background:linear-gradient(135deg,#2a2d34 0%,#17191f 55%,#0e1014 100%);border-color:#5d687d}
+.rb-rack[data-chassis="stomp"] {background:radial-gradient(circle at 18% 12%,color-mix(in srgb,var(--t) 16%,#2d2d31) 0%,#1c1c20 55%,#131316 100%)}
+.rb-stage {position:relative}
+.rb-stage:not(:last-of-type)::after {content:"›";position:absolute;right:-8px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:15px;font-weight:700;pointer-events:none;z-index:1}

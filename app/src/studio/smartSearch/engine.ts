@@ -242,6 +242,17 @@ export const MUSICAL_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   lyrics: ["rhyme", "hook", "story", "verse", "chorus"],
   mix: ["eq", "compressor", "reverb", "hpf", "limiter", "balance"],
   mixing: ["eq", "compressor", "reverb", "hpf", "limiter", "balance"],
+  vox: ["vox-chime", "ac30", "chime", "britpop", "jangle", "guitar"],
+  ac30: ["vox-chime", "vox", "chime", "britpop", "jangle", "2x12"],
+  recto: ["recto-modern", "4x12-v30", "high-gain", "metal", "chug"],
+  rectifier: ["recto-modern", "4x12-v30", "high-gain", "metal", "chug"],
+  dumble: ["dumble-smooth", "boutique", "overdrive", "mayer", "smooth", "blues"],
+  jc120: ["jazz-chorus", "clean", "chorus", "80s", "smiths", "prince"],
+  klon: ["klon-clean", "overdrive", "transparent", "drive", "boost"],
+  octavia: ["octave", "fuzz", "hendrix", "psychedelic"],
+  spring: ["reverb", "surf", "blues", "vintage", "clean-twin"],
+  plate: ["reverb", "studio", "vocal", "classic", "bright"],
+  shimmer: ["reverb", "ambient", "dreamy", "pad", "ethereal"],
 };
 
 // ---------------------------------------------------------------------------
@@ -831,6 +842,11 @@ function clampFxValue<K extends keyof typeof effectRanges>(
 function clampEffects(raw: Effects): Effects {
   const out: Effects = {};
   if (raw.amp !== undefined) out.amp = raw.amp;
+  if (raw.cabModel !== undefined) out.cabModel = raw.cabModel;
+  if (raw.driveModel !== undefined) out.driveModel = raw.driveModel;
+  if (raw.fuzzModel !== undefined) out.fuzzModel = raw.fuzzModel;
+  if (raw.delayModel !== undefined) out.delayModel = raw.delayModel;
+  if (raw.reverbModel !== undefined) out.reverbModel = raw.reverbModel;
   if (raw.compModel !== undefined) out.compModel = raw.compModel;
   if (raw.limiter !== undefined) out.limiter = raw.limiter;
 
@@ -913,6 +929,7 @@ export function synthesizeCustomRig(
     "guitar","guitars","strat","stratocaster","tele","telecaster","les paul","amp","amps","pedal",
     "pedals","amplifier","tube screamer","klon","tweed","twin","high gain","marshall","plexi",
     "humbucker","dumble","muff","tube drive","fuzz","overdrive","wah","rig","pedalboard",
+    "vox","ac30","ac15","recto","rectifier","5150","jc120","jc 120","jazz chorus","octavia","rat","v30","4x12","2x12","1x12",
   ]);
   const availIds = new Set(instruments.map((i) => i.id));
   const instMap = instrumentLabelMap(instruments);
@@ -1206,8 +1223,24 @@ export function synthesizeCustomRig(
     ampGain = 0;
   }
 
-  if (family==="guitar-electric" && tokSet.has("twin")) {amp="clean-twin";ampGain=22;}
+  if (family==="guitar-electric") {
+    if (hasAny(text,tokSet,["vox","ac30","ac15","top boost","chime"])) {amp="vox-chime";ampGain=38;}
+    else if (hasAny(text,tokSet,["recto","rectifier","dual rectifier","5150","modern high gain"])) {amp="recto-modern";ampGain=80;}
+    else if (hasAny(text,tokSet,["dumble","two rock","boutique"])) {amp="dumble-smooth";ampGain=42;}
+    else if (hasAny(text,tokSet,["jc120","jc 120","jazz chorus","solid state"])) {amp="jazz-chorus";ampGain=12;}
+    else if (tokSet.has("twin")) {amp="clean-twin";ampGain=22;}
+  }
   if (bypass.has("amp") || hasAny(text,tokSet,["bypass amp","direct input"])) {amp="off";ampGain=0;}
+
+  let cabModel: Effects["cabModel"];
+  if (amp !== "off") {
+    if (hasAny(text,tokSet,["v30","4x12 v30"])) cabModel = "4x12-v30";
+    else if (hasAny(text,tokSet,["4x12","greenback","closed back"])) cabModel = "4x12-closed";
+    else if (hasAny(text,tokSet,["2x12","alnico"])) cabModel = "2x12-open";
+    else if (hasAny(text,tokSet,["1x12"])) cabModel = "1x12-open";
+    else if (hasAny(text,tokSet,["1x15"])) cabModel = "1x15-vintage";
+    else if (hasAny(text,tokSet,["8x10"])) cabModel = "8x10-sealed";
+  }
   // 3. Choose Compressor Model & Dynamics
   let compModel: CompModel = "vca";
   let compression = 28;
@@ -1332,12 +1365,39 @@ export function synthesizeCustomRig(
 
   if (vocal) { hpf=Math.max(85,hpf);presence+=1.5; }
   if (tokSet.has("scooped")) mid=-4;
-  if (hasAny(text,tokSet,["tube screamer","ts9","ts808","klon","drive"])) {
-    drive=Math.max(23,drive);mid+=1.5;
+  let driveModel: Effects["driveModel"];
+  if (hasAny(text,tokSet,["klon","centaur","klone"])) {
+    drive=Math.max(24,drive); driveModel="klon-clean";
+  } else if (hasAny(text,tokSet,["rat","proco"])) {
+    drive=Math.max(58,drive); driveModel="rat-hard";
+  } else if (hasAny(text,tokSet,["metal zone","hm2","chainsaw"])) {
+    drive=Math.max(80,drive); driveModel="metal-high";
+  } else if (hasAny(text,tokSet,["tube screamer","ts9","ts808","drive"])) {
+    drive=Math.max(23,drive); mid+=1.5;
+    if (hasAny(text,tokSet,["tube screamer","ts9","ts808"])) driveModel="tube-od";
   }
+
+  let delayModel: Effects["delayModel"];
+  if (hasAny(text,tokSet,["tape delay","tape echo","space echo","re201","echoplex"])) {
+    delayModel="tape"; delayMix=Math.max(delayMix,26);
+  } else if (hasAny(text,tokSet,["digital delay","dd3","dd7","dotted eighth"])) {
+    delayModel="digital"; delayMix=Math.max(delayMix,28);
+  } else if (hasAny(text,tokSet,["analog delay","bbd","carbon copy"])) {
+    delayModel="analog"; delayMix=Math.max(delayMix,24);
+  }
+
+  let reverbModel: Effects["reverbModel"];
+  if (tokSet.has("spring")) { reverbModel="spring"; reverb=Math.max(reverb,36); }
+  else if (tokSet.has("plate")) { reverbModel="plate"; reverb=Math.max(reverb,32); }
+  else if (hasAny(text,tokSet,["hall","cathedral"])) { reverbModel="hall"; reverb=Math.max(reverb,48); }
+  else if (hasAny(text,tokSet,["shimmer","bigsky"])) { reverbModel="shimmer"; reverb=Math.max(reverb,62); }
 
   const fx = clampEffects({
     amp,
+    ...(cabModel ? { cabModel } : {}),
+    ...(driveModel ? { driveModel } : {}),
+    ...(delayModel ? { delayModel } : {}),
+    ...(reverbModel ? { reverbModel } : {}),
     ampGain,
     compModel,
     compression,
@@ -1393,9 +1453,15 @@ export function synthesizeCustomRig(
   const pedalNotes:string[]=[];
   for (const [key,amount] of Object.entries({boost:22,gate:28,fuzz:45,tremolo:42,wah:55,flanger:30})) {
     if (!Object.hasOwn(effectRanges,key)) continue;
-    const level=knob(key,tokSet.has(key) || (key==="fuzz" && tokSet.has("muff")) ? amount : 0);
+    const fuzzCue = key==="fuzz" && hasAny(text,tokSet,["muff","big muff","octavia","octave fuzz","germanium","tone bender"]);
+    const level=knob(key,tokSet.has(key) || fuzzCue ? amount : 0);
     if (level) {
       fx[key as keyof typeof effectRanges]=level;
+      if (key==="fuzz") {
+        if (hasAny(text,tokSet,["octavia","octave fuzz"])) fx.fuzzModel="octave";
+        else if (hasAny(text,tokSet,["muff","big muff"])) fx.fuzzModel="muff";
+        else if (hasAny(text,tokSet,["germanium","tone bender"])) fx.fuzzModel="germanium";
+      }
       pedalNotes.push(level+"% "+key);
     }
   }

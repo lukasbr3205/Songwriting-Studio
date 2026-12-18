@@ -14,7 +14,11 @@ export type AmpModelId =
   | "tweed-crunch"
   | "brit-stack"
   | "acoustic-preamp"
-  | "bass-svt";
+  | "bass-svt"
+  | "vox-chime"
+  | "recto-modern"
+  | "dumble-smooth"
+  | "jazz-chorus";
 
 export type CompModelId = "vca" | "opto" | "fet";
 
@@ -86,6 +90,10 @@ export const AMP_MODELS: readonly SelectOption<AmpModelId>[] = [
     hint: "Airy piezo/mic body",
   },
   { value: "bass-svt", label: "Bass SVT", hint: "Punchy tube bass head" },
+  { value: "vox-chime", label: "British Chime", hint: "EL84 Top Boost 2x12 sparkle" },
+  { value: "recto-modern", label: "Modern High-Gain", hint: "Tight V30 4x12 metal stack" },
+  { value: "dumble-smooth", label: "Boutique Overdrive", hint: "Creamy vocal 1x12 sustain" },
+  { value: "jazz-chorus", label: "Solid-State 2x12", hint: "Ultra-clean stereo sparkle" },
 ] as const;
 
 export const COMP_MODELS: readonly SelectOption<CompModelId>[] = [

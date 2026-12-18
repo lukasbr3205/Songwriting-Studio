@@ -36,10 +36,15 @@ export function matchingSessions(filter: Filter, query: string) {
   });
 }
 
-export function lessonSwitcher(videos: boolean) {
+export type LessonLibraryMode = "guided" | "sessions" | "theory";
+
+export function lessonSwitcher(active: boolean | LessonLibraryMode) {
+  const mode: LessonLibraryMode =
+    typeof active === "boolean" ? (active ? "sessions" : "guided") : active;
   return `<div class="lesson-modes" role="group" aria-label="Lesson library">
-   <button data-act="lesson-mode" data-mode="guided" aria-pressed="${!videos}">${icon("learn")} Guided lessons</button>
-   <button data-act="lesson-mode" data-mode="sessions" aria-pressed="${videos}">${icon("play")} Session videos <span>${sessions.length}</span></button>
+   <button data-act="lesson-mode" data-mode="guided" aria-pressed="${mode === "guided"}">${icon("learn")} Guided lessons</button>
+   <button data-act="lesson-mode" data-mode="sessions" aria-pressed="${mode === "sessions"}">${icon("play")} Session videos <span>${sessions.length}</span></button>
+   <button data-act="lesson-mode" data-mode="theory" aria-pressed="${mode === "theory"}">${icon("book")} Theory Runthrough <span>12</span></button>
  </div>`;
 }
 

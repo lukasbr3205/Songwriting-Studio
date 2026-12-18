@@ -1,6 +1,6 @@
 import {effectRanges, type Effects} from "../storage/project.ts";
 import {INSTRUMENT_CATALOG} from "../audio/instrumentBank.ts";
-import {AMP_MODELS} from "../audio/ampRack.ts";
+import {AMP_MODELS,CAB_MODELS} from "../audio/ampRack.ts";
 import {GEAR,type Gear} from "./gear.ts";
 import {board,output,hasSlot,order,slotOf,install,remove,dials,dialValue,dialTitle,valueText,
   gearMatches,saveTone,savedTones,forgetTone,type Board,type Dial,type Slot} from "./toneBoard.ts";
@@ -18,6 +18,28 @@ const paint:Partial<Record<Slot,string>>={
  Amp:"#efb568",Boost:"#ffa469",Drive:"#8cd4a0",Fuzz:"#ff9781",Chorus:"#78cbef",
  Delay:"#96b9ff",Reverb:"#c6a6ff",Compressor:"#ff8f99",Wah:"#f4cb74",Tremolo:"#76cbca",Flanger:"#9babea"
 };
+const CIRCUIT_OPTIONS:Partial<Record<Slot,{key:"cabModel"|"driveModel"|"fuzzModel"|"delayModel"|"reverbModel";label:string;choices:[string,string][]}>>={
+  Amp:{key:"cabModel",label:"Cabinet",choices:CAB_MODELS.map(c=>[c.id,c.shortLabel])},
+  Drive:{key:"driveModel",label:"Circuit",choices:[["","Studio Drive"],["tube-od","Tube OD (TS)"],["klon-clean","Klon Blend"],["rat-hard","RAT Hard Clip"],["metal-high","Metal High-Gain"]]},
+  Fuzz:{key:"fuzzModel",label:"Circuit",choices:[["silicon","Silicon Fuzz"],["germanium","Germanium Warm"],["muff","Big Muff Scoop"],["octave","Octave Scream"]]},
+  Delay:{key:"delayModel",label:"Voicing",choices:[["analog","Analog BBD"],["tape","Tape Echo"],["digital","Crisp Digital"]]},
+  Reverb:{key:"reverbModel",label:"Space",choices:[["room","Studio Room"],["spring","Spring Tank"],["plate","Gold Plate"],["hall","Grand Hall"],["shimmer","Cloud Shimmer"]]},
+};
+function chassisOf(s:Slot,f:Effects):string{
+  if(s==="Amp"){
+    const a=f.amp;
+    if(a==="tweed-crunch")return "tweed";
+    if(a==="brit-stack")return "british";
+    if(a==="vox-chime")return "vox";
+    if(a==="recto-modern")return "recto";
+    if(a==="dumble-smooth")return "boutique";
+    if(a==="jazz-chorus")return "jc";
+    if(a==="acoustic-preamp")return "acoustic";
+    if(a==="bass-svt")return "bass";
+    return "blackface";
+  }
+  return "stomp";
+}
 const tint=(s:Slot)=>paint[s]??"#9ed5c6";
 const groupNames=["Amps","Pedals","Saved"];
 const options=(value:string,label:string,on:boolean)=>`<option value="${esc(value)}"${on?" selected":""}>${esc(label)}</option>`;
@@ -37,6 +59,7 @@ export function openRig(opts:Options){
   const firstStage=()=>source==="audio" && hasSlot(b,"Compressor")?"Compressor":hasSlot(b,"Amp")?"Amp":order.find(s=>hasSlot(b,s))??"Amp";
   let selected:Slot=opts.gear?install(b,opts.gear):firstStage();
   let group=selected==="Amp"?0:1,category="",query="",dry=false,playing=false,timer=0,debounce=0,chosen="";
+  let abAlt:Board|null=null,abSlot:"A"|"B"="A";
   const history:{b:Board;source:string;name:string;selected:Slot}[]=[];
   const remember=()=>{history.push({b:structuredClone(b),source,name,selected});if(history.length>50)history.shift()};
   const el=(id:string)=>dlg.querySelector<HTMLElement>("#rb-"+id)!;
@@ -93,6 +116,7 @@ export function openRig(opts:Options){
           ${options("audio","Vocal · choir preview",source==="audio")}</select>
         ${btn("listen",playing?"Stop loop":"Play loop",'aria-pressed="'+playing+'" class="rb-hot"')}
         ${btn("dry",dry?"Dry · FX off":"Compare dry",'aria-pressed="'+dry+'"')}
+        ${btn("ab",abAlt?"Rig "+abSlot+" (flip "+(abSlot==="A"?"B":"A")+")":"A / B Compare",'aria-pressed="'+(abSlot==="B")+'" title="Snapshot rig A and tweak rig B to compare live"')}
         <span>${dry?"Dry preview only. Apply uses the rig.":source==="audio"?"The choir stands in for your mic.":"Hear each change on the same phrase."}</span>
       </div>
       <div class="rb-layout">
@@ -103,11 +127,17 @@ export function openRig(opts:Options){
           <div id="rb-items"></div>
         </section>
         <div class="rb-work">
-          <section class="rb-rack" style="--t:${tint(selected)}">
+          <section class="rb-rack" data-chassis="${chassisOf(selected,b.fx)}" style="--t:${tint(selected)}">
           ${isSelected?`
             <div class="rb-racktop">
-            <div><small>${esc(selected==="Amp"?amp?.label??"Equalizer":selected==="Compressor"?(b.fx.compModel??"Studio").toUpperCase()+" compressor":selected)}</small>
+            <div><small><i class="rb-led${on?" is-on":""}" aria-hidden="true"></i>${esc(selected==="Amp"?amp?.label??"Equalizer":selected==="Compressor"?(b.fx.compModel??"Studio").toUpperCase()+" compressor":selected)}</small>
               <h3>${esc(label(selected))}</h3></div>
+            ${(()=>{
+              const c=CIRCUIT_OPTIONS[selected];
+              if(!c || (selected==="Amp" && (!b.fx.amp || b.fx.amp==="off")) || (selected==="Delay" && !delay))return "";
+              const cur=String(b.fx[c.key]??c.choices[0][0]);
+              return `<label class="rb-circuit"><span>${c.label}</span><select id="rb-circuit" data-circuit="${c.key}" aria-label="${c.label}">${c.choices.map(([val,txt])=>options(val,txt,cur===val)).join("")}</select></label>`;
+            })()}
             ${btn("bypass",on?"Bypass":"Enable",'aria-pressed="'+(!on)+'"')}
             ${btn("remove","Remove")}</div>
             <p>${esc(gear?.about??(selected==="Limiter"?"Controls the output peaks of the processed signal.":"Choose a model to replace just this stage. The other settings stay in place."))}</p>
@@ -183,6 +213,15 @@ export function openRig(opts:Options){
       library();el("items").scrollTop=0;
     }
     if(x.id==="rb-source"){remember();source=x.value;render();refresh()}
+    if(x.id==="rb-circuit" && x.dataset.circuit){
+      remember();
+      const circuit = CIRCUIT_OPTIONS[selected];
+      if (!circuit || circuit.key !== x.dataset.circuit) return;
+      if (x.value) (b.fx as Record<string,unknown>)[circuit.key] = x.value;
+      else delete b.fx[circuit.key];
+      delete b.models[selected];
+      render();refresh();
+    }
   });
   dlg.addEventListener("click",e=>{
     const x=(e.target as Element).closest<HTMLElement>("[data-rb]");
@@ -204,6 +243,10 @@ export function openRig(opts:Options){
       }else if(a==="listen"){
         if(playing)stop();else playing=true;
       }else if(a==="dry"){dry=!dry; if(!playing)playing=true}
+      else if(a==="ab"){
+        if(!abAlt){abAlt=structuredClone(b);abSlot="B";msg="Saved Rig A. Tweak dials in Rig B, then click again to compare.";}
+        else{const swap=structuredClone(b);b=abAlt;abAlt=swap;abSlot=abSlot==="A"?"B":"A";if(!hasSlot(b,selected))selected=firstStage();msg="Switched to Rig "+abSlot+".";}
+      }
       else if(a==="tab"){
         group=Number(index);query="";category="";sound=false;
       }else if(a==="save"){

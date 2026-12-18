@@ -71,7 +71,7 @@ import { runSmartSearch, type SearchCategoryFilter, type SmartSearchResponse } f
 import { renderResultCard, renderSmartSearchBody, renderSmartSearchModal } from "./smartSearch/ui.ts";
 import { renderSoundBrowser, type SoundBrowserState } from "./soundBrowser.ts";
 import { voiceChord } from "../theory/voicing.ts";
-import { transposeChord } from "../theory/chords.ts";
+import { transposeChord, pitchClass } from "../theory/chords.ts";
 import {
   createInitialMelodyState,
   extractChordBlocksFromProject,
@@ -125,6 +125,27 @@ import { WebAudioSink } from "../audio/webAudioSink.ts";
 import { projectEventProvider, projectEndTick } from "../audio/events.ts";
 import { lessons } from "./lessons.ts";
 import { SessionLibrary, lessonSwitcher } from "./sessionLibrary.ts";
+import {
+  createInitialTheoryState,
+  getPlayableExample,
+  renderTheoryRunthrough,
+  renderTheoryLayout,
+  type PersistedTheoryData,
+  type TheoryInstrumentId,
+  type TheoryLabTab,
+  type TheoryRunthroughState,
+  type TheorySubView,
+} from "./theoryRunthrough/ui.ts";
+import {
+  applyReharmTransform,
+  getSandboxPreset,
+  type ReharmTransform,
+  type SandboxStep,
+  transposeSandboxSteps,
+} from "./theoryRunthrough/labs.ts";
+import { getChapterQuiz } from "./theoryRunthrough/quizzes.ts";
+import type { ScaleDegreeColor, TheoryLevel, TransposerKey } from "./theoryRunthrough/index.ts";
+import { getGuitarVoicingMidiPitches } from "./theoryRunthrough/visuals.ts";
 import { getLessonEnrichment } from "./curriculum/enrich/index.ts";
 import {
   renderSongwriterQuote,
@@ -220,9 +241,30 @@ const keys = [
 ];
 const sessionLibrary = new SessionLibrary();
 let showSessions = location.hash === "#sessions";
+let showTheory = location.hash === "#theory";
+const legacyTheoryDone = localGet<string[]>("pr-theory-done-v1", []);
+const persistedTheory = localGet<PersistedTheoryData>("pr-theory-state-v2", {
+  completedChapters: legacyTheoryDone,
+});
+const theoryState: TheoryRunthroughState = createInitialTheoryState(persistedTheory);
+let theoryStopTimer: number | null = null;
+let theoryStepTimers: number[] = [];
+let theoryPlayingRawKey = "";
+const saveTheoryProgress = () =>
+  localSet("pr-theory-state-v2", {
+    completedChapters: theoryState.completedChapters,
+    bookmarkedExamples: theoryState.bookmarkedExamples,
+    quizAnswers: theoryState.quizAnswers,
+    chapterNotes: theoryState.chapterNotes,
+    activeChapterId: theoryState.activeChapterId,
+    transposeKey: theoryState.transposeKey,
+    instrument: theoryState.instrument,
+    tempoScale: theoryState.tempoScale,
+    voicingStyle: theoryState.voicingStyle,
+  });
 let libraryScroll = 0;
 let project = demo(),
-  view: "studio" | "melody" | "lessons" | "journal" | "ear" = showSessions ? "lessons" : "studio";
+  view: "studio" | "melody" | "lessons" | "journal" | "ear" = showSessions || showTheory ? "lessons" : "studio";
 let earLab: EarLabState = createInitialEarLabState();
 let fetState: FetState = createFetSession();
 const quizSessions: Record<string, QuizSessionState> = {};
@@ -521,8 +563,13 @@ function historyUrl(fragment: string) {
   window.history.replaceState(window.history.state, "", location.pathname + location.search + fragment);
 }
 window.addEventListener("hashchange", () => {
-  if (location.hash === "#sessions" || (!location.hash && $("session-library"))) {
+  if (
+    location.hash === "#sessions" ||
+    location.hash === "#theory" ||
+    (!location.hash && ($("session-library") || document.querySelector(".tr-root")))
+  ) {
     showSessions = location.hash === "#sessions";
+    showTheory = location.hash === "#theory";
     selectedLesson = "";
     switchView("lessons");
   }
@@ -546,6 +593,20 @@ function ensureSink(): WebAudioSink {
 function stopAudition() {
   stopPitchCoach();
   auditionToken++;
+  if (theoryStopTimer !== null) {
+    window.clearTimeout(theoryStopTimer);
+    theoryStopTimer = null;
+  }
+  for (const tid of theoryStepTimers) window.clearTimeout(tid);
+  theoryStepTimers = [];
+  if (theoryState.playingExampleId || theoryState.playingStepIndex >= 0 || theoryState.playingSandbox) {
+    theoryState.playingExampleId = "";
+    theoryState.playingStepIndex = -1;
+    theoryState.playingSandbox = false;
+  }
+  theoryPlayingRawKey = "";
+  if (showTheory) syncTheoryButtons();
+  syncSandboxPlaybackHighlight(-1);
   melodyPlaying = false;
   if (melodyPlayTimer !== null) { clearTimeout(melodyPlayTimer); melodyPlayTimer = null; }
   for (const h of auditionHandles) sink?.cancel(h);
@@ -653,6 +714,366 @@ async function auditionInstrument(instrumentId: string, fxOverride?: Effects) {
     );
   }
   status("Auditioning " + meta.label);
+}
+function setTheoryKey(key: TransposerKey) {
+  stopAudition();
+  const from = theoryState.sandboxKey;
+  const to = key === "Original" ? "C" : key;
+  theoryState.transposeKey = key;
+  theoryState.cofKey = theoryState.scaleKey = theoryState.sandboxKey = to;
+  theoryState.sandboxSteps = transposeSandboxSteps(theoryState.sandboxSteps, from, to);
+  theoryState.sandboxHistory = theoryState.sandboxHistory.map(steps => transposeSandboxSteps(steps, from, to));
+  theoryState.sandboxInspectedIndex = -1;
+  theoryState.sandboxTransformNote = from === to ? "" : `Transposed progression from ${from} to ${to}.`;
+  saveTheoryProgress();
+}
+
+function syncTheoryButtons() {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('.tr-root [data-act="tr-play-raw"]')) {
+    const active = !!theoryPlayingRawKey && btn.dataset.chords?.trim() === theoryPlayingRawKey;
+    btn.dataset.idleLabel ??= btn.textContent ?? "";
+    btn.textContent = active ? "■ Stop" : btn.dataset.idleLabel;
+    btn.classList.toggle("is-playing", active);
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('.tr-root [data-act="tr-play"], .tr-root [data-act="tr-play-sandbox"]')) {
+    const example = btn.dataset.example;
+    const active = example ? example === theoryState.playingExampleId : theoryState.playingSandbox;
+    btn.classList.toggle("is-playing", active);
+    btn.textContent = active ? "■ Stop" : example && theoryState.loopPlayback ? "▶ Loop" : "▶ Play";
+    btn.closest(".tr-example-card")?.classList.toggle("is-playing-card", active);
+    if (example && (active || btn.dataset.highlighted)) {
+      syncTheoryPlaybackHighlight(example, active ? theoryState.playingStepIndex : -1);
+      if (active) btn.dataset.highlighted = "true";
+      else delete btn.dataset.highlighted;
+    }
+  }
+}
+function syncTheoryPlaybackHighlight(exampleId: string, stepIdx: number) {
+  const card = document.querySelector(`.tr-example-card[data-example-id="${CSS.escape(exampleId)}"]`);
+  if (!card) return;
+  card.querySelectorAll<HTMLElement>(".tr-chord-block[data-step]").forEach((el) => {
+    el.classList.toggle("is-current", Number(el.dataset.step) === stepIdx);
+  });
+  card.querySelectorAll<SVGGElement>(".tr-tension-node[data-tension-step]").forEach((node) => {
+    const active = Number(node.dataset.tensionStep) === stepIdx;
+    node.classList.toggle("is-active", active);
+    const dot = node.querySelector<SVGCircleElement>(".tr-tension-dot");
+    if (dot) dot.setAttribute("r", active ? "4.8" : "3.6");
+  });
+}
+function syncSandboxPlaybackHighlight(stepIdx: number) {
+  document.querySelectorAll<HTMLElement>(".tr-sb-step[data-sb-step]").forEach((el) => {
+    el.classList.toggle("is-current", Number(el.dataset.sbStep) === stepIdx);
+  });
+}
+async function auditionGuitarGrip(symbol: string, voicingIndex = 0) {
+  const pitches = getGuitarVoicingMidiPitches(symbol, voicingIndex);
+  if (!pitches || pitches.length === 0) {
+    await auditionTheoryChord(symbol);
+    return;
+  }
+  stopAudition();
+  const token = auditionToken;
+  if (transport?.state === "playing") transport.pause();
+  const s = ensureSink();
+  await s.resume();
+  if (token !== auditionToken) return;
+  const t0 = s.now() + 0.02;
+  const gtrInst = theoryState.instrument.startsWith("guitar") ? theoryState.instrument : "guitar";
+  const stepOffset = theoryState.voicingStyle === "arp" ? 0.085 : 0.026;
+  pitches.forEach((pitch, idx) => {
+    auditionHandles.push(
+      s.schedule(
+        {
+          kind: "note",
+          tick: 0,
+          durationTicks: PPQ * 2,
+          pitch,
+          velocity: idx === 0 ? 80 : 72,
+          trackId: "__tr_audition__",
+          instrument: gtrInst,
+          drum: false,
+          gainDb: -6,
+          pan: 0,
+        },
+        t0 + idx * stepOffset,
+        1.5,
+      ),
+    );
+  });
+  status(`Strummed ${symbol} guitar voicing #${voicingIndex + 1}`);
+}
+async function auditionTheorySandbox(forceRestart = false) {
+  if (!forceRestart && theoryState.playingSandbox) {
+    stopAudition();
+    return;
+  }
+  if (theoryState.sandboxSteps.length === 0) return;
+  stopAudition();
+  const token = auditionToken;
+  if (transport?.state === "playing") transport.pause();
+  const s = ensureSink();
+  await s.resume();
+  if (token !== auditionToken) return;
+  theoryState.playingSandbox = true;
+  syncTheoryButtons();
+  const effBpm = Math.max(40, 100 * theoryState.tempoScale);
+  const secPerBeat = 60 / effBpm;
+  const isGtr = theoryState.instrument.startsWith("guitar");
+  const startNow = s.now();
+  let cursor = startNow + 0.04;
+  syncSandboxPlaybackHighlight(0);
+  theoryState.sandboxSteps.forEach((step, idx) => {
+    const beats = step.beats === 2 ? 2 : 4;
+    const voiced = voiceChord(step.symbol);
+    const dur = Math.max(0.25, beats * secPerBeat - 0.05);
+    const delayMs = Math.max(0, Math.round((cursor - startNow) * 1000));
+    if (idx > 0) {
+      theoryStepTimers.push(
+        window.setTimeout(() => {
+          if (token === auditionToken) syncSandboxPlaybackHighlight(idx);
+        }, delayMs),
+      );
+    }
+    [voiced.bass, ...voiced.pad].forEach((pitch, pIdx) => {
+      auditionHandles.push(
+        s.schedule(
+          {
+            kind: "note",
+            tick: 0,
+            durationTicks: Math.round(beats * PPQ),
+            pitch,
+            velocity: 72,
+            trackId: "__tr_audition__",
+            instrument: theoryState.instrument,
+            drum: false,
+            gainDb: -7,
+            pan: 0,
+          },
+          cursor + (theoryState.voicingStyle === "arp" ? pIdx * 0.065 : isGtr ? pIdx * 0.02 : 0),
+          dur,
+        ),
+      );
+    });
+    cursor += beats * secPerBeat;
+  });
+  const totalMs = Math.max(400, Math.round((cursor - startNow) * 1000) + 60);
+  theoryStopTimer = window.setTimeout(() => {
+    if (token !== auditionToken) return;
+    if (theoryState.loopPlayback) {
+      void auditionTheorySandbox(true);
+    } else {
+      theoryState.playingSandbox = false;
+      syncSandboxPlaybackHighlight(-1);
+      theoryStopTimer = null;
+      syncTheoryButtons();
+    }
+  }, totalMs);
+}
+async function auditionTheoryChord(symbol: string) {
+  stopAudition();
+  const token = auditionToken;
+  if (transport?.state === "playing") transport.pause();
+  const s = ensureSink();
+  await s.resume();
+  if (token !== auditionToken) return;
+  const voiced = voiceChord(symbol);
+  const t0 = s.now() + 0.02;
+  const isGtr = theoryState.instrument.startsWith("guitar");
+  const isArp = theoryState.voicingStyle === "arp";
+  const pitches = [voiced.bass, ...voiced.pad];
+  pitches.forEach((pitch, idx) => {
+    const strumOffset = isArp ? idx * 0.075 : isGtr ? idx * 0.022 : 0;
+    auditionHandles.push(
+      s.schedule(
+        {
+          kind: "note",
+          tick: 0,
+          durationTicks: PPQ * 2,
+          pitch,
+          velocity: 74,
+          trackId: "__tr_audition__",
+          instrument: theoryState.instrument,
+          drum: false,
+          gainDb: -7,
+          pan: 0,
+        },
+        t0 + strumOffset,
+        1.25,
+      ),
+    );
+  });
+}
+async function auditionTheoryRawChords(chordsStr: string, bpm = 104) {
+  const normKey = chordsStr.trim();
+  if (theoryPlayingRawKey && theoryPlayingRawKey === normKey) {
+    stopAudition();
+    return;
+  }
+  const tokens = normKey.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return;
+  stopAudition();
+  theoryPlayingRawKey = normKey;
+  syncTheoryButtons();
+  const token = auditionToken;
+  if (transport?.state === "playing") transport.pause();
+  const s = ensureSink();
+  await s.resume();
+  if (token !== auditionToken) return;
+  const effBpm = Math.max(40, bpm * theoryState.tempoScale);
+  const secPerBeat = 60 / effBpm;
+  const isGtr = theoryState.instrument.startsWith("guitar");
+  let cursor = s.now() + 0.04;
+  for (const sym of tokens) {
+    const voiced = voiceChord(sym);
+    const dur = Math.max(0.28, 2 * secPerBeat - 0.05);
+    [voiced.bass, ...voiced.pad].forEach((pitch, idx) => {
+      auditionHandles.push(
+        s.schedule(
+          {
+            kind: "note",
+            tick: 0,
+            durationTicks: PPQ * 2,
+            pitch,
+            velocity: 70,
+            trackId: "__tr_audition__",
+            instrument: theoryState.instrument,
+            drum: false,
+            gainDb: -7,
+            pan: 0,
+          },
+          cursor + (theoryState.voicingStyle === "arp" ? idx * 0.065 : isGtr ? idx * 0.02 : 0),
+          dur,
+        ),
+      );
+    });
+    cursor += 2 * secPerBeat;
+  }
+  const rawTotalMs = Math.max(300, Math.round((cursor - s.now()) * 1000) + 60);
+  theoryStopTimer = window.setTimeout(() => {
+    if (token === auditionToken) {
+      theoryPlayingRawKey = "";
+      syncTheoryButtons();
+      theoryStopTimer = null;
+    }
+  }, rawTotalMs);
+}
+async function auditionTheoryScale(keyName: string, intervalsCsv: string, label?: string) {
+  const intervals = intervalsCsv
+    .split(",")
+    .map((n) => Number(n.trim()))
+    .filter((n) => Number.isFinite(n));
+  if (intervals.length < 3) return;
+  stopAudition();
+  const token = auditionToken;
+  if (transport?.state === "playing") transport.pause();
+  const s = ensureSink();
+  await s.resume();
+  if (token !== auditionToken) return;
+  let rootMidi = 60;
+  try {
+    rootMidi = 60 + pitchClass(keyName);
+  } catch {
+    rootMidi = 60;
+  }
+  const asc = [...intervals.map((i) => rootMidi + i), rootMidi + 12];
+  const desc = asc.slice(0, -1).reverse();
+  const seq = [...asc, ...desc];
+  const stepSec = Math.max(0.14, 0.24 / theoryState.tempoScale);
+  let cursor = s.now() + 0.03;
+  seq.forEach((pitch, idx) => {
+    const isEnd = idx === seq.length - 1;
+    auditionHandles.push(
+      s.schedule(
+        {
+          kind: "note",
+          tick: 0,
+          durationTicks: Math.round(PPQ * 0.5),
+          pitch,
+          velocity: idx === 0 || idx === asc.length - 1 || isEnd ? 84 : 70,
+          trackId: "__tr_audition__",
+          instrument: theoryState.instrument,
+          drum: false,
+          gainDb: -6,
+          pan: 0,
+        },
+        cursor,
+        isEnd ? stepSec * 2.2 : stepSec * 0.92,
+      ),
+    );
+    cursor += stepSec;
+  });
+  if (label) status(`Playing scale: ${label}`);
+}
+async function auditionTheoryExample(exampleId: string, forceRestart = false) {
+  if (!forceRestart && theoryState.playingExampleId === exampleId) {
+    stopAudition();
+    return;
+  }
+  const playable = getPlayableExample(exampleId, theoryState.transposeKey);
+  if (!playable) return;
+  stopAudition();
+  const token = auditionToken;
+  if (transport?.state === "playing") transport.pause();
+  const s = ensureSink();
+  await s.resume();
+  if (token !== auditionToken) return;
+  theoryState.playingExampleId = exampleId;
+  theoryState.playingStepIndex = 0;
+  syncTheoryButtons();
+  const effBpm = Math.max(40, playable.tempoBpm * theoryState.tempoScale);
+  const secPerBeat = 60 / effBpm;
+  const isGtr = theoryState.instrument.startsWith("guitar");
+  const startNow = s.now();
+  let cursor = startNow + 0.04;
+  playable.chords.forEach((step, stepIdx) => {
+    const voiced = voiceChord(step.symbol);
+    const dur = Math.max(0.25, step.beats * secPerBeat - 0.05);
+    const delayMs = Math.max(0, Math.round((cursor - startNow) * 1000));
+    if (stepIdx > 0) {
+      theoryStepTimers.push(
+        window.setTimeout(() => {
+          if (token === auditionToken && theoryState.playingExampleId === exampleId) {
+            theoryState.playingStepIndex = stepIdx;
+            syncTheoryPlaybackHighlight(exampleId, stepIdx);
+          }
+        }, delayMs),
+      );
+    }
+    [voiced.bass, ...voiced.pad].forEach((pitch, pIdx) => {
+      auditionHandles.push(
+        s.schedule(
+          {
+            kind: "note",
+            tick: 0,
+            durationTicks: Math.round(step.beats * PPQ),
+            pitch,
+            velocity: 70,
+            trackId: "__tr_audition__",
+            instrument: theoryState.instrument,
+            drum: false,
+            gainDb: -7,
+            pan: 0,
+          },
+          cursor + (theoryState.voicingStyle === "arp" ? pIdx * 0.065 : isGtr ? pIdx * 0.02 : 0),
+          dur,
+        ),
+      );
+    });
+    cursor += step.beats * secPerBeat;
+  });
+  const totalMs = Math.max(400, Math.round((cursor - startNow) * 1000) + 60);
+  theoryStopTimer = window.setTimeout(() => {
+    if (token !== auditionToken || theoryState.playingExampleId !== exampleId) return;
+    if (theoryState.loopPlayback) {
+      void auditionTheoryExample(exampleId, true);
+    } else {
+      theoryState.playingExampleId = "";
+      theoryState.playingStepIndex = -1;
+      theoryStopTimer = null;
+      syncTheoryButtons();
+    }
+  }, totalMs);
 }
 async function auditionMelodyPitch(pitch: number) {
   const s = ensureSink();
@@ -1411,9 +1832,15 @@ function renderStudio() {
   );
 }
 function renderLessons() {
+  if (!selectedLesson && showTheory)
+    return (
+      '<div class="heading"><div><h1>Lesson library</h1><p>Complete Music Theory Runthrough · Hooktheory I &amp; II + Advanced Harmony.</p></div></div>' +
+      lessonSwitcher("theory") +
+      renderTheoryRunthrough(theoryState)
+    );
   if (!selectedLesson && showSessions)
     return '<div class="heading"><div><h1>Lesson library</h1><p>Watch songwriters build a song and musicians record it in the studio.</p></div></div>' +
-      lessonSwitcher(true) + '<div id="session-library"></div>';
+      lessonSwitcher("sessions") + '<div id="session-library"></div>';
   const n = lessons.filter(
     (l) => lp(l.id).done.length === l.steps.length,
   ).length;
@@ -1600,10 +2027,12 @@ function render() {
   } else if ($("status").textContent === "Videos open in a new YouTube tab.") {
     status(view === "lessons" ? "Lesson progress saves in this browser." : "Ready");
   }
-  if (library && location.hash !== "#sessions")
-    historyUrl("#sessions");
-  else if (!library && location.hash === "#sessions")
-    historyUrl("");
+  const theoryVisible = view === "lessons" && showTheory && !selectedLesson;
+  const fragment = library ? "#sessions" : theoryVisible ? "#theory" : "";
+  if (location.hash !== fragment && !(theoryVisible && location.hash.startsWith("#tr-")) &&
+      (fragment || ["#theory", "#sessions"].includes(location.hash) || location.hash.startsWith("#tr-")))
+    historyUrl(fragment);
+  if (theoryVisible) syncTheoryButtons();
   if (view === "ear") {
     mountPitchCoach(document.querySelector<HTMLElement>(".ear-lab")!, () => {
       if (transport?.state === "playing") transport.pause();
@@ -1930,6 +2359,7 @@ function placeTone(tone:Tone, create:boolean){
 }
 async function action(a: string, b: HTMLElement) {
   const tid = b.dataset.track ?? trackId;
+  if (a.startsWith("tr-sb-") || a === "tr-scale") stopAudition();
   if (a.startsWith("ear-") || a.startsWith("fet-") || a.startsWith("gtr-")) stopAudition();
   switch (a) {
     case "play":
@@ -2691,10 +3121,352 @@ async function action(a: string, b: HTMLElement) {
       render();
       break;
     case "lesson-mode":
+      stopAudition();
       showSessions = b.dataset.mode === "sessions";
+      showTheory = b.dataset.mode === "theory";
       selectedLesson = "";
       render();
       document.querySelector<HTMLButtonElement>('.lesson-modes [aria-pressed="true"]')?.focus({preventScroll:true});
+      break;
+    case "tr-chapter":
+      if (b.dataset.chapter) {
+        stopAudition();
+        theoryState.activeChapterId = b.dataset.chapter;
+        theoryState.searchQuery = "";
+        saveTheoryProgress();
+        render();
+        document.querySelector(".tr-content")?.scrollIntoView({ block: "start" });
+      }
+      break;
+    case "tr-level":
+      if (b.dataset.level) {
+        theoryState.levelFilter = b.dataset.level as "All" | TheoryLevel;
+        render();
+      }
+      break;
+    case "tr-clear-search": {
+      const input = $("tr-search") as HTMLInputElement;
+      input.value = "";
+      filterTheory(input);
+      input.focus({ preventScroll: true });
+    }
+      break;
+    case "tr-complete":
+      if (b.dataset.chapter) {
+        const cid = b.dataset.chapter;
+        theoryState.completedChapters = theoryState.completedChapters.includes(cid)
+          ? theoryState.completedChapters.filter((x) => x !== cid)
+          : [...theoryState.completedChapters, cid];
+        saveTheoryProgress();
+        render();
+      }
+      break;
+    case "tr-play":
+      if (b.dataset.example) void auditionTheoryExample(b.dataset.example);
+      break;
+    case "tr-chord":
+      if (b.dataset.symbol) void auditionTheoryChord(b.dataset.symbol);
+      break;
+    case "tr-load":
+      if (b.dataset.chords) {
+        stopAudition();
+        const symbols = parseProgression(b.dataset.chords);
+        const durations = b.dataset.beats?.split(",").map(Number);
+        const timed = durations?.length === symbols.length
+          ? symbols.map((symbol, i) => `${symbol}:${durations[i]}`)
+          : symbols;
+        beats = 4;
+        addChords(timed, true, (b.dataset.title ?? "Theory progression").slice(0, 80));
+        dock = "Editor";
+        sidebar = true;
+        switchView("studio");
+        status("Loaded progression into Studio.");
+      }
+      break;
+    case "tr-subview":
+      if (b.dataset.subview) {
+        stopAudition();
+        theoryState.subView = b.dataset.subview as TheorySubView;
+        render();
+      }
+      break;
+    case "tr-lab-tab":
+      if (b.dataset.lab) {
+        stopAudition();
+        theoryState.activeLab = b.dataset.lab as TheoryLabTab;
+        render();
+      }
+      break;
+    case "tr-voicing-style":
+      theoryState.voicingStyle = theoryState.voicingStyle === "arp" ? "block" : "arp";
+      saveTheoryProgress();
+      render();
+      break;
+    case "tr-loop":
+      theoryState.loopPlayback = !theoryState.loopPlayback;
+      render();
+      break;
+    case "tr-play-raw":
+      if (b.dataset.chords) void auditionTheoryRawChords(b.dataset.chords);
+      break;
+    case "tr-play-scale":
+      if (b.dataset.key && b.dataset.intervals) {
+        void auditionTheoryScale(b.dataset.key, b.dataset.intervals, b.dataset.title);
+      }
+      break;
+    case "tr-strum-grip":
+      if (b.dataset.symbol) {
+        void auditionGuitarGrip(b.dataset.symbol, Number(b.dataset.voicing ?? 0));
+      }
+      break;
+    case "tr-play-sandbox":
+      void auditionTheorySandbox();
+      break;
+    case "tr-sb-move": {
+      const idx = Number(b.dataset.index ?? -1);
+      const dir = Number(b.dataset.dir ?? 0);
+      const target = idx + dir;
+      if (idx >= 0 && target >= 0 && target < theoryState.sandboxSteps.length && dir !== 0) {
+        theoryState.sandboxHistory = [...theoryState.sandboxHistory.slice(-19), theoryState.sandboxSteps];
+        const next = theoryState.sandboxSteps.slice();
+        const [moved] = next.splice(idx, 1);
+        next.splice(target, 0, moved);
+        theoryState.sandboxSteps = next;
+        if (theoryState.sandboxInspectedIndex === idx) theoryState.sandboxInspectedIndex = target;
+        else if (theoryState.sandboxInspectedIndex === target) theoryState.sandboxInspectedIndex = idx;
+        render();
+      }
+      break;
+    }
+    case "tr-sb-beats": {
+      const idx = Number(b.dataset.index ?? -1);
+      if (idx >= 0 && idx < theoryState.sandboxSteps.length) {
+        theoryState.sandboxHistory = [...theoryState.sandboxHistory.slice(-19), theoryState.sandboxSteps];
+        theoryState.sandboxSteps = theoryState.sandboxSteps.map((st, i) =>
+          i === idx ? { ...st, beats: st.beats === 2 ? 4 : 2 } : st,
+        );
+        render();
+      }
+      break;
+    }
+    case "tr-copy-chords":
+      if (b.dataset.chords) {
+        const text = b.dataset.label
+          ? `${b.dataset.label}: ${b.dataset.chords.split(/\s+/).join(" — ")}`
+          : b.dataset.chords;
+        if (navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(text).then(
+            () => status(`Copied: ${text}`),
+            () => status(`Progression: ${text}`),
+          );
+        } else {
+          status(`Progression: ${text}`);
+        }
+      }
+      break;
+    case "tr-print":
+      window.print();
+      break;
+    case "tr-inspect-chord":
+      if (b.dataset.symbol && b.dataset.example) {
+        void auditionTheoryChord(b.dataset.symbol);
+        const stepNum = Number(b.dataset.step ?? 0);
+        const same =
+          theoryState.inspectedChord &&
+          theoryState.inspectedChord.exampleId === b.dataset.example &&
+          theoryState.inspectedChord.stepIndex === stepNum;
+        theoryState.inspectedChord = same
+          ? null
+          : {
+              exampleId: b.dataset.example,
+              stepIndex: stepNum,
+              symbol: b.dataset.symbol,
+              roman: b.dataset.roman ?? b.dataset.symbol,
+              nextSymbol: b.dataset.nextSymbol || undefined,
+              nextRoman: b.dataset.nextRoman || undefined,
+              guitarVoicingIndex: 0,
+            };
+        render();
+      }
+      break;
+    case "tr-voicing-prev":
+    case "tr-voicing-next": {
+      const delta = a === "tr-voicing-next" ? 1 : -1;
+      if (theoryState.subView === "labs" && theoryState.activeLab === "sandbox" && theoryState.sandboxInspectedIndex >= 0) {
+        theoryState.sandboxVoicingIndex += delta;
+        render();
+      } else if (theoryState.inspectedChord) {
+        theoryState.inspectedChord = {
+          ...theoryState.inspectedChord,
+          guitarVoicingIndex: (theoryState.inspectedChord.guitarVoicingIndex ?? 0) + delta,
+        };
+        render();
+      }
+      break;
+    }
+    case "tr-inspect-prev":
+    case "tr-inspect-next": {
+      const delta = a === "tr-inspect-next" ? 1 : -1;
+      if (theoryState.subView === "labs" && theoryState.activeLab === "sandbox" && theoryState.sandboxInspectedIndex >= 0) {
+        const nextIdx = theoryState.sandboxInspectedIndex + delta;
+        if (nextIdx >= 0 && nextIdx < theoryState.sandboxSteps.length) {
+          theoryState.sandboxInspectedIndex = nextIdx;
+          theoryState.sandboxVoicingIndex = 0;
+          void auditionTheoryChord(theoryState.sandboxSteps[nextIdx].symbol);
+          render();
+        }
+      } else if (theoryState.inspectedChord) {
+        const playable = getPlayableExample(theoryState.inspectedChord.exampleId, theoryState.transposeKey);
+        const nextIdx = theoryState.inspectedChord.stepIndex + delta;
+        if (playable && nextIdx >= 0 && nextIdx < playable.chords.length) {
+          const nextStep = playable.chords[nextIdx];
+          void auditionTheoryChord(nextStep.symbol);
+          theoryState.inspectedChord = {
+            ...theoryState.inspectedChord,
+            stepIndex: nextIdx,
+            symbol: nextStep.symbol,
+            roman: nextStep.roman,
+            nextSymbol: playable.chords[nextIdx + 1]?.symbol,
+            nextRoman: playable.chords[nextIdx + 1]?.roman,
+            guitarVoicingIndex: 0,
+          };
+          render();
+        }
+      }
+      break;
+    }
+    case "tr-close-inspector":
+      theoryState.inspectedChord = null;
+      theoryState.sandboxInspectedIndex = -1;
+      render();
+      break;
+    case "tr-bookmark":
+      if (b.dataset.example) {
+        const eid = b.dataset.example;
+        theoryState.bookmarkedExamples = theoryState.bookmarkedExamples.includes(eid)
+          ? theoryState.bookmarkedExamples.filter((x) => x !== eid)
+          : [...theoryState.bookmarkedExamples, eid];
+        saveTheoryProgress();
+        render();
+      }
+      break;
+    case "tr-clear-bookmarks":
+      theoryState.bookmarkedExamples = [];
+      saveTheoryProgress();
+      render();
+      break;
+    case "tr-cof-key":
+      if (b.dataset.key) {
+        setTheoryKey(b.dataset.key === "Gb" ? "F#" : b.dataset.key as TransposerKey);
+        render();
+      }
+      break;
+    case "tr-scale":
+      if (b.dataset.scale) {
+        theoryState.scaleId = b.dataset.scale;
+        render();
+      }
+      break;
+    case "tr-sb-inspect": {
+      const idx = Number(b.dataset.index ?? -1);
+      if (idx >= 0 && idx < theoryState.sandboxSteps.length) {
+        void auditionTheoryChord(theoryState.sandboxSteps[idx].symbol);
+        theoryState.sandboxInspectedIndex = theoryState.sandboxInspectedIndex === idx ? -1 : idx;
+        theoryState.sandboxVoicingIndex = 0;
+        render();
+      }
+      break;
+    }
+    case "tr-sb-add":
+      if (b.dataset.symbol && b.dataset.roman) {
+        void auditionTheoryChord(b.dataset.symbol);
+        theoryState.sandboxHistory = [...theoryState.sandboxHistory.slice(-19), theoryState.sandboxSteps];
+        theoryState.sandboxSteps = [
+          ...theoryState.sandboxSteps,
+          {
+            symbol: b.dataset.symbol,
+            roman: b.dataset.roman,
+            degree: (b.dataset.degree as ScaleDegreeColor) || "1",
+          },
+        ];
+        theoryState.sandboxTransformNote = "";
+        render();
+      }
+      break;
+    case "tr-sb-remove": {
+      const idx = Number(b.dataset.index ?? -1);
+      if (idx >= 0 && idx < theoryState.sandboxSteps.length) {
+        theoryState.sandboxHistory = [...theoryState.sandboxHistory.slice(-19), theoryState.sandboxSteps];
+        theoryState.sandboxSteps = theoryState.sandboxSteps.filter((_, i) => i !== idx);
+        if (theoryState.sandboxInspectedIndex === idx) theoryState.sandboxInspectedIndex = -1;
+        else if (theoryState.sandboxInspectedIndex > idx) theoryState.sandboxInspectedIndex -= 1;
+        render();
+      }
+      break;
+    }
+    case "tr-sb-undo":
+      if (theoryState.sandboxHistory.length > 0) {
+        const prev = theoryState.sandboxHistory[theoryState.sandboxHistory.length - 1];
+        theoryState.sandboxHistory = theoryState.sandboxHistory.slice(0, -1);
+        theoryState.sandboxSteps = prev;
+        theoryState.sandboxInspectedIndex = -1;
+        theoryState.sandboxTransformNote = "Reverted last sandbox change.";
+        render();
+      }
+      break;
+    case "tr-sb-clear":
+      if (theoryState.sandboxSteps.length > 0) {
+        theoryState.sandboxHistory = [...theoryState.sandboxHistory.slice(-19), theoryState.sandboxSteps];
+      }
+      theoryState.sandboxSteps = [];
+      theoryState.sandboxInspectedIndex = -1;
+      theoryState.sandboxTransformNote = "";
+      render();
+      break;
+    case "tr-sb-preset":
+      if (b.dataset.preset) {
+        theoryState.sandboxHistory = [...theoryState.sandboxHistory.slice(-19), theoryState.sandboxSteps];
+        theoryState.sandboxSteps = getSandboxPreset(theoryState.sandboxKey, b.dataset.preset);
+        theoryState.sandboxInspectedIndex = -1;
+        theoryState.sandboxTransformNote = `Loaded "${b.dataset.preset}" starter in ${theoryState.sandboxKey}.`;
+        render();
+      }
+      break;
+    case "tr-sb-reharm":
+      if (b.dataset.transform) {
+        const tf = b.dataset.transform as ReharmTransform;
+        theoryState.sandboxHistory = [...theoryState.sandboxHistory.slice(-19), theoryState.sandboxSteps];
+        theoryState.sandboxSteps = applyReharmTransform(
+          theoryState.sandboxSteps,
+          theoryState.sandboxKey,
+          tf,
+        );
+        theoryState.sandboxInspectedIndex = -1;
+        theoryState.sandboxTransformNote = `Applied "${tf}" reharmonization in ${theoryState.sandboxKey}. (Click Undo to compare)`;
+        render();
+      }
+      break;
+    case "tr-quiz-answer":
+      if (b.dataset.qid && b.dataset.choice !== undefined) {
+        theoryState.quizAnswers = {
+          ...theoryState.quizAnswers,
+          [b.dataset.qid]: Number(b.dataset.choice),
+        };
+        saveTheoryProgress();
+        render();
+      }
+      break;
+    case "tr-quiz-reset":
+      if (b.dataset.chapter) {
+        const qIds = new Set(getChapterQuiz(b.dataset.chapter).map((q) => q.id));
+        const nextAnswers: Record<string, number> = {};
+        for (const [k, v] of Object.entries(theoryState.quizAnswers)) {
+          if (!qIds.has(k)) nextAnswers[k] = v;
+        }
+        theoryState.quizAnswers = nextAnswers;
+        saveTheoryProgress();
+        render();
+      }
       break;
     case "lesson-open":
       libraryScroll = window.scrollY;
@@ -3183,7 +3955,7 @@ async function action(a: string, b: HTMLElement) {
     }
     case "ss-open-lesson": {
       const lessonId = b.dataset.lesson ?? "";
-      showSessions = false;
+      showSessions = showTheory = false;
       selectedLesson = lessonId;
       smartSearchOpen = false;
       renderSmartSearchHost();
@@ -3195,6 +3967,7 @@ async function action(a: string, b: HTMLElement) {
       const sessId = b.dataset.session ?? "";
       sessionLibrary.openSession(sessId);
       showSessions = true;
+      showTheory = false;
       selectedLesson = "";
       smartSearchOpen = false;
       renderSmartSearchHost();
@@ -3603,9 +4376,25 @@ document.addEventListener("click", (e) => {
     render();
   }
 });
+let theoryQueryTimer: ReturnType<typeof setTimeout> | undefined;
+function filterTheory(input: HTMLInputElement) {
+  const layout = document.querySelector<HTMLElement>(".tr-layout");
+  if (!layout) return;
+  clearTimeout(theoryQueryTimer);
+  theoryState.searchQuery = input.value;
+  const clear = document.querySelector<HTMLButtonElement>(".tr-btn-clear");
+  if (clear) clear.hidden = !input.value.trim();
+  layout.inert = true;
+  theoryQueryTimer = setTimeout(() => {
+    if (!layout.isConnected) return;
+    layout.outerHTML = renderTheoryLayout(theoryState);
+    syncTheoryButtons();
+  }, 100);
+}
 document.addEventListener("compositionend", (e) => {
   const input = e.target as HTMLInputElement;
   if (input.id === "smart-search-input") scheduleSmartSearch(input, false);
+  if (input.id === "tr-search") filterTheory(input);
 });
 document.addEventListener("input", (e) => {
   const x = e.target as HTMLInputElement;
@@ -3638,6 +4427,17 @@ document.addEventListener("input", (e) => {
   if (x.id === "lesson-search") {
     query = x.value;
     $("catalog").innerHTML = catalog();
+  }
+  if (x.id === "tr-search") {
+    if (!(e as InputEvent).isComposing) filterTheory(x);
+    return;
+  }
+  if (x.id === "tr-chapter-notes") {
+    const cid = x.dataset.chapter;
+    if (cid) {
+      theoryState.chapterNotes[cid] = x.value;
+      saveTheoryProgress();
+    }
   }
   if (x.id === "lesson-notes") {
     lp(selectedLesson).notes = x.value;
@@ -3788,6 +4588,20 @@ document.addEventListener("change", (e) => {
       noteSteps = Number(x.value);
     } else if (x.id === "lesson-category") {
       category = x.value;
+      render();
+    } else if (x.id === "tr-transpose") {
+      setTheoryKey(x.value as TransposerKey);
+      render();
+    } else if (x.id === "tr-instrument") {
+      stopAudition();
+      theoryState.instrument = x.value as TheoryInstrumentId;
+      saveTheoryProgress();
+      render();
+    } else if (x.id === "tr-speed") {
+      stopAudition();
+      const sp = Number(x.value);
+      theoryState.tempoScale = sp === 0.75 || sp === 1.25 ? sp : 1;
+      saveTheoryProgress();
       render();
     } else if (x.dataset.lessonStep !== undefined) {
       const p = lp(selectedLesson),
@@ -4005,6 +4819,13 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.isComposing) return;
+  const wedge = (e.target as Element).closest<SVGElement>("g[data-act=tr-cof-key]");
+  if (wedge && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    wedge.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    document.querySelector<SVGElement>(`g[data-act=tr-cof-key][data-key="${wedge.dataset.key}"]`)?.focus();
+    return;
+  }
   if (smartSearchOpen && e.key === "Enter" && (e.target as HTMLElement).id === "smart-search-input") {
     e.preventDefault();
     if (document.querySelector(".ss-body[inert]")) renderSmartSearchHost();

@@ -1,13 +1,16 @@
-import {effectRanges, AMP_MODEL_IDS, COMP_MODEL_IDS, type Effects} from "../storage/project.ts";
-import {AMP_MODELS,COMP_MODELS,hasExtendedCompressor} from "../audio/ampRack.ts";
+import {
+  effectRanges, AMP_MODEL_IDS, CAB_MODEL_IDS, DRIVE_MODEL_IDS, FUZZ_MODEL_IDS,
+  DELAY_MODEL_IDS, REVERB_MODEL_IDS, COMP_MODEL_IDS, type Effects,
+} from "../storage/project.ts";
+import {AMP_MODELS,CAB_MODELS,COMP_MODELS,hasExtendedCompressor} from "../audio/ampRack.ts";
 import {GEAR,type Gear} from "./gear.ts";
 
 export const slots = {
-  EQ:["hpf"], Gate:["gate"], Wah:["wah"], Boost:["boost"], Fuzz:["fuzz"], Drive:["drive"],
-  Chorus:["chorus"], Amp:["amp","ampGain","low","mid","high","presence","presenceHz","lpf"],
+  EQ:["hpf"], Gate:["gate"], Wah:["wah"], Boost:["boost"], Fuzz:["fuzz","fuzzModel"], Drive:["drive","driveModel"],
+  Chorus:["chorus"], Amp:["amp","cabModel","ampGain","low","mid","high","presence","presenceHz","lpf"],
   Tape:["tape"], Compressor:["compression","compModel","compThreshold","compRatio","compAttack","compRelease","compMakeup"],
   Flanger:["flanger","flangerRate"], Tremolo:["tremolo","tremoloRate"], Phaser:["phaser"],
-  Delay:["delay","delayTime","delayFeedback","delayMix"], Reverb:["reverb"], Limiter:["limiter"],
+  Delay:["delay","delayModel","delayTime","delayFeedback","delayMix"], Reverb:["reverb","reverbModel"], Limiter:["limiter"],
 } as const satisfies Record<string,readonly (keyof Effects)[]>;
 export type Slot=keyof typeof slots;
 export type Dial=keyof typeof effectRanges;
@@ -66,7 +69,7 @@ export function dials(f:Effects,s:Slot):Dial[]{
   if(s==="Compressor" && !hasExtendedCompressor(f))return ["compression"];
   const list:Dial[]=[];
   for(const n of slots[s]){
-    if(n==="amp" || n==="compModel" || n==="limiter" || (n==="delay"&&!f.delay))continue;
+    if(n==="amp" || n==="cabModel" || n==="driveModel" || n==="fuzzModel" || n==="delayModel" || n==="reverbModel" || n==="compModel" || n==="limiter" || (n==="delay"&&!f.delay))continue;
     if(n==="ampGain" && (!f.amp||f.amp==="off"))continue;
     list.push(n);
   }
@@ -90,7 +93,15 @@ export function valueText(k:Dial,n:number){
 export function fxDetails(f:Effects) {
   const b=board(f);
   return order.filter(s=>hasSlot(b,s)).map(s=>{
-    const model=s==="Amp"?AMP_MODELS.find(a=>a.id===f.amp)?.label:s==="Compressor"?f.compModel?.toUpperCase():undefined;
+    const cabLabel=s==="Amp"&&f.cabModel&&f.cabModel!=="auto"?CAB_MODELS.find(c=>c.id===f.cabModel)?.shortLabel:undefined;
+    const circuitLabel=
+      s==="Amp"?[AMP_MODELS.find(a=>a.id===f.amp)?.label,cabLabel].filter(Boolean).join(" / "):
+      s==="Compressor"?f.compModel?.toUpperCase():
+      s==="Drive"&&f.driveModel?f.driveModel:
+      s==="Fuzz"&&f.fuzzModel?f.fuzzModel:
+      s==="Delay"&&f.delayModel?f.delayModel:
+      s==="Reverb"&&f.reverbModel?f.reverbModel:undefined;
+    const model=circuitLabel||undefined;
     const keys=dials(f,s);
     const controls=keys.map(k=>(keys.length>1?dialTitle(k)+" ":"")+valueText(k,dialValue(f,k)));
     return [model?model+" · "+s:s,controls.join(" · ")||"On"];
@@ -99,7 +110,7 @@ export function fxDetails(f:Effects) {
 const clean=(v:string)=>v.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ").trim();
 // Tokenize the fixed model catalog only once, outside the search path.
 const normalizeGear=(v:string)=>clean(v)
-  .replace(/\b(ts|ds|sd|bd|ce|dd|od|tr|mt|cs|ns|ac|jc|jcm|jtm|la|rat) (\d+[a-z]?)\b/g,"$1$2")
+  .replace(/\b(ts|ds|sd|bd|ce|dd|dm|hm|od|tr|mt|cs|ns|ac|jc|jcm|jtm|la|re|rat|v) (\d+[a-z]?)\b/g,"$1$2")
   .replace(/\b(amps|pedals|compressors|delays|reverbs|effects|boosters|fuzzes|drives|overdrives|gates|flangers|phasers|tremolos|vocals|wahs)\b/g,m=>m==="fuzzes"?"fuzz":m.slice(0,-1))
   .replace(/\bamplifiers?\b/g,"amp").replace(/\bstomp ?box(?:es)?\b/g,"pedal")
   .replace(/\b(?:comp|compression)\b/g,"compressor").replace(/\bover drive\b/g,"overdrive")
@@ -168,6 +179,11 @@ function restore(raw:Board):Board{
     b.fx[k]=v;
   }
   if(raw.fx.amp && AMP_MODEL_IDS.includes(raw.fx.amp))b.fx.amp=raw.fx.amp;
+  if(raw.fx.cabModel && CAB_MODEL_IDS.includes(raw.fx.cabModel))b.fx.cabModel=raw.fx.cabModel;
+  if(raw.fx.driveModel && DRIVE_MODEL_IDS.includes(raw.fx.driveModel))b.fx.driveModel=raw.fx.driveModel;
+  if(raw.fx.fuzzModel && FUZZ_MODEL_IDS.includes(raw.fx.fuzzModel))b.fx.fuzzModel=raw.fx.fuzzModel;
+  if(raw.fx.delayModel && DELAY_MODEL_IDS.includes(raw.fx.delayModel))b.fx.delayModel=raw.fx.delayModel;
+  if(raw.fx.reverbModel && REVERB_MODEL_IDS.includes(raw.fx.reverbModel))b.fx.reverbModel=raw.fx.reverbModel;
   if(raw.fx.compModel && COMP_MODEL_IDS.includes(raw.fx.compModel))b.fx.compModel=raw.fx.compModel;
   if(typeof raw.fx.limiter==="boolean")b.fx.limiter=raw.fx.limiter;
   for(const s of order){
