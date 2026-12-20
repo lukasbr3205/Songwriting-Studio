@@ -14,7 +14,7 @@ try {
     await page.goto(
       "http://127.0.0.1:4173/notes.html?lesson=" + encodeURIComponent(l.id),
     );
-    const pages = page.locator("article");
+    const pages = page.locator("#book > article:not(.enrichment-sheet)");
     assert.equal(await pages.count(), 10, l.title);
     assert.ok(
       await pages.evaluateAll((nodes) =>

@@ -1,9 +1,17 @@
+import { createCancelFn } from "./voiceLifecycle.ts";
 // Categorized studio catalog and Web Audio synthesis bank.
 // Compatible with both AudioContext and OfflineAudioContext.
 
+import { GUITARS_PLUCKED_CATALOG, renderGuitarPluckedVoice } from "./catalog/guitarsPlucked.ts";
+import { KEYS_ORGANS_CATALOG, renderKeysOrganVoice } from "./catalog/keysOrgans.ts";
+import { SYNTHS_PADS_CATALOG, renderSynthPadVoice } from "./catalog/synthsPads.ts";
+import { BASS_ORCHESTRAL_CATALOG, renderBassOrchestralVoice } from "./catalog/bassOrchestralWorld.ts";
+
 export type InstrumentCategory =
   | "Guitars"
+  | "Plucked & World"
   | "Pianos & Keys"
+  | "Organs"
   | "Synths & Pads"
   | "Bass"
   | "Orchestral"
@@ -15,12 +23,15 @@ export interface InstrumentMeta {
   category: InstrumentCategory;
   gmProgram: number;
   description: string;
+  tags?: readonly string[];
   isDrum?: boolean;
 }
 
 const CATEGORY_ORDER: readonly InstrumentCategory[] = [
   "Guitars",
+  "Plucked & World",
   "Pianos & Keys",
+  "Organs",
   "Synths & Pads",
   "Bass",
   "Orchestral",
@@ -216,6 +227,12 @@ export const INSTRUMENT_CATALOG: readonly InstrumentMeta[] = [
     description: "General MIDI studio acoustic and electronic drum kit (Channel 10).",
     isDrum: true,
   },
+
+  // Wave 9 expanded studio catalog (66 additional playable instruments)
+  ...(GUITARS_PLUCKED_CATALOG as readonly InstrumentMeta[]),
+  ...(KEYS_ORGANS_CATALOG as readonly InstrumentMeta[]),
+  ...(SYNTHS_PADS_CATALOG as readonly InstrumentMeta[]),
+  ...(BASS_ORCHESTRAL_CATALOG as readonly InstrumentMeta[]),
 ];
 
 const CATALOG_BY_ID = new Map<string, InstrumentMeta>(
@@ -310,73 +327,6 @@ function getWarmDriveCurve(): Float32Array<ArrayBuffer> {
   return warmDriveCurveCache;
 }
 
-function createCancelFn(
-  ctx: BaseAudioContext,
-  sources: AudioScheduledSourceNode[],
-  nodes: AudioNode[],
-  envGain: GainNode,
-  startAt: number,
-  onEnded?: () => void,
-): () => void {
-  let stopped = false;
-
-  const disconnectAll = () => {
-    onEnded?.();
-    for (const node of nodes) {
-      try {
-        node.disconnect();
-      } catch {
-        /* already disconnected */
-      }
-    }
-  };
-
-  let remaining = sources.length;
-  for (const source of sources) {
-    source.onended = () => {
-      if (--remaining === 0) disconnectAll();
-    };
-  }
-
-  return () => {
-    if (stopped) return;
-    stopped = true;
-    const t = Math.max(0, Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0);
-    const param = envGain.gain;
-
-    try {
-      if (t < startAt) {
-        param.cancelScheduledValues(t);
-        param.setValueAtTime(0, t);
-        for (const src of sources) {
-          try {
-            src.stop(startAt);
-          } catch {
-            /* already stopped */
-          }
-        }
-      } else {
-        if (typeof param.cancelAndHoldAtTime === "function") {
-          param.cancelAndHoldAtTime(t);
-        } else {
-          param.cancelScheduledValues(t);
-          param.setValueAtTime(Math.max(0, param.value), t);
-        }
-        param.setTargetAtTime(0, t, 0.012);
-        for (const src of sources) {
-          try {
-            src.stop(t + 0.08);
-          } catch {
-            /* already stopped */
-          }
-        }
-      }
-    } catch {
-      /* safe fallback for OfflineAudioContext or already-ended voices */
-    }
-  };
-}
-
 interface VoiceParams {
   ctx: BaseAudioContext;
   dest: AudioNode;
@@ -390,7 +340,7 @@ interface VoiceParams {
 }
 
 /** 1. Felt Upright Piano: muted intimate upright with soft hammer thump. */
-function renderFeltPiano(p: VoiceParams): () => void {
+function renderFeltPiano(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.3));
   const attack = Math.min(0.014, dur * 0.25);
@@ -478,7 +428,7 @@ function renderFeltPiano(p: VoiceParams): () => void {
 }
 
 /** 2. Wurlitzer 200A: reed electric piano with warm bark and subtle tremolo. */
-function renderWurlitzer(p: VoiceParams): () => void {
+function renderWurlitzer(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.3));
   const attack = Math.min(0.005, dur * 0.25);
@@ -519,7 +469,7 @@ function renderWurlitzer(p: VoiceParams): () => void {
 
   const bark = ctx.createWaveShaper();
   bark.curve = getWarmDriveCurve();
-  bark.oversample = "none";
+  bark.oversample = "2x";
   const driveGain = ctx.createGain();
   driveGain.gain.setValueAtTime(0.55 + 0.45 * normVel, at);
 
@@ -578,7 +528,7 @@ function renderWurlitzer(p: VoiceParams): () => void {
 }
 
 /** 3. Hammond B3 Organ: additive tonewheel drawbars + percussion + gentle rotary motion. */
-function renderOrgan(p: VoiceParams): () => void {
+function renderOrgan(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.28));
   const attack = Math.min(0.004, dur * 0.25);
@@ -660,7 +610,7 @@ function renderOrgan(p: VoiceParams): () => void {
 }
 
 /** 4. Funk Clavinet: percussive, snappy, rubber-hammer-on-string funk keyboard. */
-function renderClavinet(p: VoiceParams): () => void {
+function renderClavinet(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.29));
   const attack = Math.min(0.0025, dur * 0.2);
@@ -725,7 +675,7 @@ function renderClavinet(p: VoiceParams): () => void {
 }
 
 /** 5. Warm Pluck Synth: polyphonic analog pluck with punchy exponential filter snap. */
-function renderSynthPluck(p: VoiceParams): () => void {
+function renderSynthPluck(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.28));
   const attack = Math.min(0.003, dur * 0.2);
@@ -779,7 +729,7 @@ function renderSynthPluck(p: VoiceParams): () => void {
 }
 
 /** 6. Mono Lead Synth: cutting dual-saw + sub-square lead with delayed vibrato. */
-function renderSynthLead(p: VoiceParams): () => void {
+function renderSynthLead(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.27));
   const attack = Math.min(0.008, dur * 0.25);
@@ -869,7 +819,7 @@ function renderSynthLead(p: VoiceParams): () => void {
 }
 
 /** 7. Ambient Shimmer Pad: slow-blooming detuned pad with ethereal octave shimmer. */
-function renderPadShimmer(p: VoiceParams): () => void {
+function renderPadShimmer(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.2));
   const attack = Math.min(0.38, Math.max(0.04, dur * 0.45));
@@ -934,7 +884,7 @@ function renderPadShimmer(p: VoiceParams): () => void {
 }
 
 /** 8. Picked Rock Bass: punchy plectrum bass with pick transient and midrange growl. */
-function renderBassPicked(p: VoiceParams): () => void {
+function renderBassPicked(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.34));
   const attack = Math.min(0.003, dur * 0.2);
@@ -956,7 +906,7 @@ function renderBassPicked(p: VoiceParams): () => void {
 
   const drive = ctx.createWaveShaper();
   drive.curve = getWarmDriveCurve();
-  drive.oversample = "none";
+  drive.oversample = "2x";
 
   const lp = ctx.createBiquadFilter();
   lp.type = "lowpass";
@@ -1012,7 +962,7 @@ function renderBassPicked(p: VoiceParams): () => void {
 }
 
 /** 9. Upright Acoustic Bass: woody double bass pluck with organic resonance. */
-function renderBassUpright(p: VoiceParams): () => void {
+function renderBassUpright(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.34));
   const attack = Math.min(0.008, dur * 0.25);
@@ -1096,7 +1046,7 @@ function renderBassUpright(p: VoiceParams): () => void {
 }
 
 /** 10. 808 Sub Bass: deep sub sine with initial pitch-drop punch and clean saturation. */
-function renderBassSub(p: VoiceParams): () => void {
+function renderBassSub(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.35));
   const attack = Math.min(0.004, dur * 0.2);
@@ -1118,7 +1068,7 @@ function renderBassSub(p: VoiceParams): () => void {
 
   const sat = ctx.createWaveShaper();
   sat.curve = getSoftClipCurve();
-  sat.oversample = "none";
+  sat.oversample = "2x";
 
   const lp = ctx.createBiquadFilter();
   lp.type = "lowpass";
@@ -1151,7 +1101,7 @@ function renderBassSub(p: VoiceParams): () => void {
 }
 
 /** 11. Warm String Ensemble: lush 3-voice detuned bowed strings with subtle vibrato. */
-function renderStrings(p: VoiceParams): () => void {
+function renderStrings(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.22));
   const attack = Math.min(0.22, Math.max(0.03, dur * 0.35));
@@ -1223,7 +1173,7 @@ function renderStrings(p: VoiceParams): () => void {
 }
 
 /** 12. Studio Brass Section: bold horn section with signature brass filter bloom. */
-function renderBrass(p: VoiceParams): () => void {
+function renderBrass(p: VoiceParams): (when?: number) => void {
   const { ctx, dest, hz, nyquist, at, dur, vel, normVel } = p;
   const peak = Math.min(MAX_VOICE_GAIN, Math.max(MIN_GAIN, vel * 0.26));
   const attack = Math.min(0.04, Math.max(0.012, dur * 0.25));
@@ -1300,7 +1250,7 @@ function renderBrass(p: VoiceParams): () => void {
   return createCancelFn(ctx, sources, nodes, env, at, p.onEnded);
 }
 
-const BANK_VOICE_RENDERERS: Readonly<Record<string, (p: VoiceParams) => () => void>> = {
+const BANK_VOICE_RENDERERS: Readonly<Record<string, (p: VoiceParams) => (when?: number) => void>> = {
   "piano-felt": renderFeltPiano,
   wurlitzer: renderWurlitzer,
   organ: renderOrgan,
@@ -1328,11 +1278,7 @@ export function renderBankVoice(
   durationSec: number,
   velocity: number,
   onEnded?: () => void,
-): (() => void) | null {
-  if (!Object.hasOwn(BANK_VOICE_RENDERERS, instrument)) return null;
-  const renderer = BANK_VOICE_RENDERERS[instrument];
-  if (!renderer) return null;
-
+): ((when?: number) => void) | null {
   const vel = normalizeVelocity(velocity);
   if (vel <= 0) return () => {};
 
@@ -1345,5 +1291,15 @@ export function renderBankVoice(
   const dur = Number.isFinite(durationSec) ? Math.max(0.03, durationSec) : 0.03;
   const normVel = Math.min(1, vel);
 
-  return renderer({ ctx, dest, hz, nyquist, at, dur, vel, normVel, onEnded });
+  if (Object.hasOwn(BANK_VOICE_RENDERERS, instrument)) {
+    const renderer = BANK_VOICE_RENDERERS[instrument];
+    if (renderer) return renderer({ ctx, dest, hz, nyquist, at, dur, vel, normVel, onEnded });
+  }
+
+  return (
+    renderGuitarPluckedVoice(ctx, dest, instrument, safePitch, at, dur, normVel, onEnded)
+    ?? renderKeysOrganVoice(ctx, dest, instrument, safePitch, at, dur, normVel, onEnded)
+    ?? renderSynthPadVoice(ctx, dest, instrument, safePitch, at, dur, normVel, onEnded)
+    ?? renderBassOrchestralVoice(ctx, dest, instrument, safePitch, at, dur, normVel, onEnded)
+  );
 }

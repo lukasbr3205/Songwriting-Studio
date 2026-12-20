@@ -1,9 +1,10 @@
-import { parseChord, pitchClass, transposeChord } from "../../theory/chords.ts";
+import { parseChord, pitchClass } from "../../theory/chords.ts";
 import { parseProgression, parseChordToken } from "../editing.ts";
 import { guitarShapes } from "../guitar.ts";
 import { lessons } from "../lessons.ts";
 import { checks } from "./checkpoints.ts";
 import { notes } from "./notes.ts";
+import { WORKBOOK_META } from "./meta/index.ts";
 
 type Lesson = (typeof lessons)[number];
 export interface Page {
@@ -45,6 +46,9 @@ export function workbook(l: Lesson): Page[] {
   const lines = notes[l.id];
   if (!lines || lines.length !== 10)
     throw Error("Missing notes for " + l.title);
+  const meta = WORKBOOK_META[l.id];
+  if (!meta) throw Error("Missing workbook metadata for " + l.id);
+
   const tokens = l.progression ? parseProgression(l.progression) : [];
   const chords = tokens.map((token) => {
     const { symbol, beats = 4 } = parseChordToken(token);
@@ -58,14 +62,6 @@ export function workbook(l: Lesson): Page[] {
           second.notes.some((x) => pitchClass(x) === pitchClass(n)),
         )
       : [];
-  const shift = (delta: number) =>
-    chords
-      .map(
-        (c) =>
-          transposeChord(c.symbol, delta) +
-          (c.beats === 4 ? "" : ":" + c.beats),
-      )
-      .join("   ");
   const time = chords.reduce((a, b) => a + b.beats, 0);
   const grip = (s: string) =>
     guitarShapes(s)
@@ -78,30 +74,33 @@ export function workbook(l: Lesson): Page[] {
     extra: string,
     rows: string[][] = [],
     url?: string,
+    promptOverride?: string,
   ): Page => ({
     title: titles[i],
     prose: lines[i],
     label,
     extra,
     rows,
-    prompt: questions[i],
+    prompt: promptOverride ?? questions[i],
     url,
   });
+
   const backing = first
     ? "One cycle lasts " +
       time +
-      " quarter beats. At 80 BPM that takes " +
+      " quarter beats (" +
       time * 0.75 +
-      " seconds. Each number after a chord gives its length in quarter beats. A chord without a number lasts four here."
-    : "Work from a voice memo or a spoken line. Remove the backing for one pass so you hear exactly where consonants, pauses and changes of intensity fall.";
+      " s at 80 BPM). Numbers after a chord mark quarter beats; unlabeled chords last four."
+    : "Work from a voice memo or spoken line. Mute the backing for one pass so you hear consonants, breaths and intensity clearly.";
+
   let clock = 0;
-  const changes = chords.map((c) => [
+  const changes = chords.slice(0, 6).map((c) => [
     c.symbol,
     c.bass,
     c.notes.join("  "),
     String(c.beats),
   ]);
-  const map = chords.map((c) => {
+  const map = chords.slice(0, 6).map((c) => {
     const value = [
       c.symbol,
       String(clock + 1),
@@ -111,33 +110,48 @@ export function workbook(l: Lesson): Page[] {
     clock += c.beats;
     return value;
   });
+
   const production = l.category === "Production";
-  const alternate = first
-    ? "Here are two optional key tests. Each version preserves the intervals between roots, the chord qualities and the duration of each change. Move the melody by the same amount to compare singing keys."
-    : production
-      ? "Use the same short section for both passes. Start with a sustained chord behind the singer, then shorten each chord to reveal the ends of the words. Keep the vocal level and timing identical."
-      : "Changing the first verb can alter the listener’s entire reading of a scene. Try a version that suggests an ongoing action and another that makes it feel finished.";
+  const harmonicLink = second
+    ? common.length
+      ? `${first.symbol} → ${second.symbol} share ${common.join(", ")}; hold one shared tone to hear its role shift.`
+      : `${first.symbol} → ${second.symbol} share no chord tones; step from ${first.notes[0]} to a neighbor in ${second.symbol}.`
+    : null;
+
+  const followLesson = lessons.find((x) => x.id === meta.followUp.id);
+  const followLabel = followLesson
+    ? `${followLesson.title} (${followLesson.id}): ${meta.followUp.why}`
+    : `${meta.followUp.id}: ${meta.followUp.why}`;
+
   return [
-    page(0, "What to listen for", l.explanation, [
-      ["Session goal", l.goal],
-      ["Keep", l.deliverable],
-    ]),
+    page(
+      0,
+      "Skill & listening question",
+      l.explanation,
+      [
+        ["Session goal", l.goal],
+        ["Prerequisite", meta.prerequisite],
+        ["Keep", l.deliverable],
+      ],
+      undefined,
+      meta.listeningQuestion,
+    ),
     page(
       1,
       first ? "Read the progression" : "Separate the layers",
       first
         ? backing
         : production
-          ? "Listen for three layers in order. Find the lead, identify the source of the pulse and listen for what fills the space between phrases. Mute each layer in turn to hear the contribution it makes."
-          : "Separate what can be observed from what is inferred. Try naming a physical event first, the story it suggests second, and the sound that could make the listener feel that story third.",
+          ? "Listen for lead, pulse and texture in order. Mute each layer once to hear what disappears."
+          : "Separate observable detail from emotional label: name the physical event first, then the feeling it implies.",
       first
         ? [["Chord", "Bass", "Tones", "Beats"], ...changes]
         : production
           ? [
               ["Layer", "Role"],
-              ["Lead", "Carries the hook or main line"],
+              ["Lead", "Carries the hook or main vocal line"],
               ["Pulse", "Makes the next beat predictable"],
-              ["Texture", "Supports the mood between attacks"],
+              ["Texture", "Supports mood between attacks"],
             ]
           : [
               ["Layer", "Example"],
@@ -158,55 +172,32 @@ export function workbook(l: Lesson): Page[] {
     ),
     page(
       3,
-      first ? "Follow the changes" : "From observation to form",
-      second
-        ? "Compare the first two chords, " +
-            first.symbol +
-            " and " +
-            second.symbol +
-            ". " +
-            (common.length
-              ? "They share " +
-                common.join(", ") +
-                ". Sing one shared pitch over both. Check how its role changes against the bass."
-              : "Their upper structures share no chord tones. Move from " +
-                first.notes[0] +
-                " to a nearby tone of " +
-                second.symbol +
-                ", then hold the first pitch instead and listen for friction.")
-        : first
-          ? "Stay over " +
-            first.symbol +
-            " for the full cycle. Sing its root and then the next chord tone. Return to the root without replaying it, using the bass as a check."
-          : "Start from one observable change. Delay the explanation for a bar. Let the listener hear the event once before using rhythm or harmony to suggest why it mattered.",
-      [["Try it · 6 min", l.steps[1].text]],
+      "Concrete worked example",
+      meta.workedExample,
+      [
+        ["Try it · 6 min", l.steps[1].text],
+        ...(harmonicLink ? [["Harmonic link", harmonicLink]] : []),
+      ],
     ),
     page(
       4,
-      "A controlled comparison",
-      alternate,
-      first
-        ? [
-            ["Original", l.progression],
-            ["Down a tone", shift(-2)],
-            ["Up a tone", shift(2)],
-          ]
-        : [
-            ["Version A", "Leave the ending open for a full beat."],
-            ["Version B", "Place a short reply in that space."],
-          ],
+      "Controlled comparison  /  " + meta.contrast.variable,
+      meta.contrast.hear,
+      [
+        ["Version A", meta.contrast.versionA],
+        ["Version B", meta.contrast.versionB],
+        ["Alternative", meta.contrast.alternative],
+      ],
     ),
     page(
       5,
-      first ? "Guitar shapes  /  standard tuning" : "Performance marks",
-      first
-        ? "Read from low E to high E. Zero means an open string and x means silent. Try the first grip and then the alternative, if shown. Some extended shapes leave out the perfect fifth. Choose by sound and comfort."
-        : "Mark the exact moment each important sound begins. A slash can mark a breath or a release. An underline marks the word or instrument carrying the accent. Use those marks as instructions on the next pass.",
+      first ? "At the instrument  /  EADGBE (6E–1e)" : "Physical execution",
+      meta.instrumentNote,
       first
         ? [
             ["Chord", "First grip", "Alternative"],
             ...[...new Set(chords.map((c) => c.symbol))]
-              .slice(0, 5)
+              .slice(0, 4)
               .map((s) => {
                 const f = grip(s);
                 return [s, f[0] ?? "Try a capo", f[1] ?? "—"];
@@ -215,16 +206,16 @@ export function workbook(l: Lesson): Page[] {
         : [
             ["Mark", "Action"],
             ["/", "Breathe or stop the sound"],
-            ["__", "Bring a single detail forward"],
+            ["__", "Bring a single stressed word or hit forward"],
             ["(  )", "Try leaving this part out"],
           ],
     ),
     page(
       6,
-      first ? "Timing map  /  80 BPM" : "Map the section",
+      first ? "Studio timing map  /  80 BPM" : "Map the section",
       first
-        ? "Count the first attack as beat one. Times below start at zero, as they do on an audio recording. If a part leads into a change, place its attack before the listed time and check the arrival by ear."
-        : "Listen to the beginning, middle and ending separately. Decide what changes in each one. Write the point where your attention shifts from a sound to a word, or from the voice back to the instruments.",
+        ? "Count the first attack as beat one. Times start at zero to match an audio track; place pickups before the listed arrival."
+        : "Listen to beginning, middle and ending separately and note where attention shifts between voice and instruments.",
       first
         ? [["Chord", "Beat", "Start", "Length"], ...map]
         : [
@@ -233,20 +224,19 @@ export function workbook(l: Lesson): Page[] {
             ["Ending", "What continues after the voice stops?"],
           ],
     ),
-    page(7, "A test you can hear", checks[l.id], [
+    page(7, "Diagnostic listening check", checks[l.id], [
+      ["Common mistake", meta.commonMistake],
       ["Listen back · 5 min", l.steps[3].text],
     ]),
     page(8, "Original writing  /  10 min", l.steps[2].text, [
-      ["Save this", l.deliverable],
-      [
-        "Songbook",
-        "Keep the phrase you chose and one alternative. Mark the beat or word where they part ways.",
-      ],
+      ["Deliverable", l.deliverable],
+      ["Check 1", meta.rubric[0]],
+      ["Check 2", meta.rubric[1]],
+      ["Check 3", meta.rubric[2]],
     ]),
-    page(9, "Optional challenge", l.challenge, [
-      ["First version", "Describe one decision you would defend."],
-      ["Revision", "Describe the single change worth trying next."],
-      ["Next session", "Recreate the part from memory before listening back."],
+    page(9, "Optional extension & transfer", l.challenge, [
+      ["Listening lens", meta.listeningLens],
+      ["Next lesson", followLabel],
     ]),
   ];
 }

@@ -1,0 +1,1123 @@
+/* ==========================================================================
+   Pocket Rehearsal — Wave 11 Functional Ear Trainer
+   (app/functional-ear.css)
+   Warm, tactile studio styling for functional (in-key) ear training.
+   Harmonizes with studio.css / daw.css / ear-trainer.css custom properties,
+   supports dark warm studio + [data-theme="light"], and adapts cleanly to
+   mobile viewports (<= 640px) with zero horizontal overflow.
+   ========================================================================== */
+
+:root {
+  /* Warm dark studio palette */
+  --fet-surface: var(--panel, #1b1a1f);
+  --fet-surface-raised: var(--daw-surface-raised, var(--panel2, #25242c));
+  --fet-surface-hover: var(--daw-surface-hover, #2f2e39);
+  --fet-surface-inset: var(--daw-surface-inset, #131217);
+  --fet-border: var(--daw-border-subtle, var(--border, #32303c));
+  --fet-border-strong: var(--daw-border-strong, #504d60);
+  --fet-ink: var(--text, #f5f2eb);
+  --fet-body: #d7d2c9;
+  --fet-muted: var(--muted, #a9a4b3);
+  --fet-accent: var(--accent, #c7afff);
+  --fet-accent-bg: var(--daw-violet-bg, #312a46);
+  --fet-accent-border: var(--daw-violet-border, #7d6bb8);
+  --fet-accent-ink: var(--daw-violet-ink, #efe8ff);
+  --fet-focus: var(--daw-focus, #ffda83);
+
+  /* Warm amber / terracotta (wrong-answer "How This Note Feels" callout) */
+  --fet-amber: #f3b552;
+  --fet-terracotta: #e37b5b;
+  --fet-wrong-bg: #2e201b;
+  --fet-wrong-card-bg: #241915;
+  --fet-wrong-border: #b86646;
+  --fet-wrong-ink: #ffe9dc;
+  --fet-wrong-muted: #e5bfb0;
+
+  /* Soft sage (correct-answer confirmation & strong mastery) */
+  --fet-sage: #6ec99b;
+  --fet-sage-bg: #172b23;
+  --fet-sage-card-bg: #13231d;
+  --fet-sage-border: #3a8b65;
+  --fet-sage-ink: #dcf7e9;
+  --fet-sage-muted: #a6d8bf;
+
+  /* Warm gold highlight (streak, active key, resolution badge) */
+  --fet-gold: #f5c96b;
+  --fet-gold-bg: #322816;
+  --fet-gold-border: #a88332;
+  --fet-gold-ink: #fff2cf;
+
+  /* Chromatic accent */
+  --fet-chroma-bg: #2a2234;
+  --fet-chroma-border: #765c96;
+  --fet-chroma-ink: #eadbff;
+
+  /* Radii, motion & elevation */
+  --fet-radius-sm: 8px;
+  --fet-radius-md: 11px;
+  --fet-radius-lg: 15px;
+  --fet-radius-pill: 999px;
+  --fet-ease: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fet-bevel: inset 0 1px 0 rgba(255, 248, 238, 0.06);
+  --fet-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.26);
+  --fet-shadow-md: 0 8px 22px rgba(0, 0, 0, 0.34);
+}
+
+[data-theme="light"],
+.theme-light {
+  --fet-surface: #fdfbf8;
+  --fet-surface-raised: #f5f1ea;
+  --fet-surface-hover: #ece6dc;
+  --fet-surface-inset: #f2ede5;
+  --fet-border: #ded7cc;
+  --fet-border-strong: #bfb5a6;
+  --fet-ink: #221f1c;
+  --fet-body: #3e3a34;
+  --fet-muted: #6c655c;
+  --fet-accent: #5e42a6;
+  --fet-accent-bg: #efeaf9;
+  --fet-accent-border: #b39fe2;
+  --fet-accent-ink: #3f287a;
+  --fet-focus: #c97f10;
+
+  --fet-amber: #b36b09;
+  --fet-terracotta: #b84b2c;
+  --fet-wrong-bg: #fdf1ea;
+  --fet-wrong-card-bg: #fff8f4;
+  --fet-wrong-border: #dfa085;
+  --fet-wrong-ink: #5a2414;
+  --fet-wrong-muted: #7f4330;
+
+  --fet-sage: #247a52;
+  --fet-sage-bg: #ebf7f0;
+  --fet-sage-card-bg: #f5fbf7;
+  --fet-sage-border: #87c7a6;
+  --fet-sage-ink: #144930;
+  --fet-sage-muted: #2f694c;
+
+  --fet-gold: #9a690a;
+  --fet-gold-bg: #fcf3de;
+  --fet-gold-border: #ddb665;
+  --fet-gold-ink: #5c3d04;
+
+  --fet-chroma-bg: #f3ecfa;
+  --fet-chroma-border: #bda3dc;
+  --fet-chroma-ink: #4a2d73;
+
+  --fet-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --fet-shadow-sm: 0 2px 8px rgba(34, 31, 28, 0.06);
+  --fet-shadow-md: 0 8px 20px rgba(34, 31, 28, 0.1);
+}
+
+/* ==========================================================================
+   Root Panel Container
+   ========================================================================== */
+
+.fet-panel,
+.fet-panel * {
+  box-sizing: border-box;
+}
+
+.fet-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 20px;
+  border-radius: var(--fet-radius-lg);
+  border: 1px solid var(--fet-border);
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--fet-gold-bg) 28%, var(--fet-surface)) 0%,
+    var(--fet-surface) 48%
+  );
+  color: var(--fet-ink);
+  box-shadow: var(--fet-shadow-sm);
+}
+
+.fet-panel button:focus-visible,
+.fet-panel select:focus-visible {
+  outline: 2px solid var(--fet-focus);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   Compact Setup Bar
+   ========================================================================== */
+
+.fet-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--fet-radius-md);
+  border: 1px solid var(--fet-border);
+  background: var(--fet-surface-inset);
+}
+
+.fet-setup__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  min-width: 0;
+}
+
+.fet-setup__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fet-setup__label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--fet-muted);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.fet-setup__select {
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: var(--fet-radius-sm);
+  border: 1px solid var(--fet-border);
+  background: var(--fet-surface-raised);
+  color: var(--fet-ink);
+  font-size: 0.84rem;
+  font-weight: 550;
+  max-width: 100%;
+  transition: border-color var(--fet-ease), background-color var(--fet-ease);
+}
+
+.fet-setup__select:hover {
+  border-color: var(--fet-border-strong);
+  background: var(--fet-surface-hover);
+}
+
+.fet-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--fet-radius-pill);
+  border: 1px solid var(--fet-border);
+  background: var(--fet-surface);
+  gap: 2px;
+}
+
+.fet-segmented__btn {
+  border: 1px solid transparent;
+  border-radius: var(--fet-radius-pill);
+  background: transparent;
+  color: var(--fet-muted);
+  padding: 4px 12px;
+  font-size: 0.82rem;
+  font-weight: 620;
+  min-height: 30px;
+  transition:
+    background-color var(--fet-ease),
+    color var(--fet-ease),
+    border-color var(--fet-ease);
+}
+
+.fet-segmented__btn:hover:not(.is-active) {
+  color: var(--fet-ink);
+  background: var(--fet-surface-hover);
+}
+
+.fet-segmented__btn.is-active {
+  background: var(--fet-accent-bg);
+  border-color: var(--fet-accent-border);
+  color: var(--fet-accent-ink);
+  box-shadow: var(--fet-bevel);
+}
+
+.fet-setup__divider {
+  width: 100%;
+  height: 1px;
+  background: color-mix(in srgb, var(--fet-border) 75%, transparent);
+}
+
+/* ==========================================================================
+   Tactile Chips (Presets, Diatonic Degrees, Chromatics)
+   ========================================================================== */
+
+.fet-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fet-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: var(--fet-radius-pill);
+  border: 1px solid var(--fet-border);
+  background: var(--fet-surface-raised);
+  color: var(--fet-muted);
+  font-size: 0.8rem;
+  font-weight: 620;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: var(--fet-bevel);
+  transition:
+    transform var(--fet-ease),
+    background-color var(--fet-ease),
+    border-color var(--fet-ease),
+    color var(--fet-ease);
+}
+
+.fet-chip:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: var(--fet-surface-hover);
+  border-color: var(--fet-border-strong);
+  color: var(--fet-ink);
+}
+
+.fet-chip:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.fet-chip.is-active {
+  background: var(--fet-accent-bg);
+  border-color: var(--fet-accent-border);
+  color: var(--fet-accent-ink);
+}
+
+.fet-chip--degree.is-active {
+  background: color-mix(in srgb, var(--deg-color, var(--fet-accent)) 22%, var(--fet-surface-raised));
+  border-color: color-mix(in srgb, var(--deg-color, var(--fet-accent)) 68%, var(--fet-border));
+  color: var(--fet-ink);
+}
+
+.fet-chip--chromatic {
+  border-style: dashed;
+}
+
+.fet-chip--chromatic.is-active {
+  border-style: solid;
+  background: var(--fet-chroma-bg);
+  border-color: var(--fet-chroma-border);
+  color: var(--fet-chroma-ink);
+}
+
+.fet-chip--quick {
+  border-color: var(--fet-gold-border);
+  background: color-mix(in srgb, var(--fet-gold-bg) 55%, var(--fet-surface-raised));
+  color: var(--fet-gold-ink);
+}
+
+.fet-chip--quick:hover:not(:disabled) {
+  background: var(--fet-gold-bg);
+  border-color: var(--fet-gold);
+  color: var(--fet-gold-ink);
+}
+
+.fet-chip--quick.is-active {
+  background: var(--fet-gold-bg);
+  border-color: var(--fet-gold);
+  color: var(--fet-gold-ink);
+  box-shadow:
+    var(--fet-bevel),
+    0 0 0 1px color-mix(in srgb, var(--fet-gold) 40%, transparent);
+}
+
+.fet-chip__sub {
+  font-size: 0.72rem;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+/* ==========================================================================
+   Active Session Progress & Header Strip
+   ========================================================================== */
+
+.fet-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--fet-radius-md);
+  border: 1px solid var(--fet-border);
+  background: var(--fet-surface-raised);
+  box-shadow: var(--fet-bevel);
+}
+
+.fet-progress__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.fet-progress__identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fet-question-count {
+  font-size: 0.96rem;
+  font-weight: 740;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--fet-ink);
+}
+
+.fet-key-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--fet-radius-pill);
+  border: 1px solid var(--fet-gold-border);
+  background: var(--fet-gold-bg);
+  color: var(--fet-gold-ink);
+  font-size: 0.8rem;
+  font-weight: 680;
+}
+
+.fet-cadence-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--fet-radius-pill);
+  border: 1px solid var(--fet-border-strong);
+  background: var(--fet-surface-inset);
+  color: var(--fet-body);
+  font-size: 0.78rem;
+  font-weight: 620;
+  letter-spacing: 0.02em;
+}
+
+.fet-progress__stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fet-stat-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--fet-radius-sm);
+  border: 1px solid var(--fet-border);
+  background: var(--fet-surface-inset);
+  font-variant-numeric: tabular-nums;
+}
+
+.fet-stat-pill__label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fet-muted);
+}
+
+.fet-stat-pill__value {
+  font-size: 0.86rem;
+  font-weight: 720;
+  color: var(--fet-ink);
+}
+
+.fet-stat-pill.is-hot {
+  border-color: var(--fet-gold-border);
+  background: color-mix(in srgb, var(--fet-gold-bg) 72%, var(--fet-surface-inset));
+}
+
+.fet-stat-pill.is-hot .fet-stat-pill__value {
+  color: var(--fet-gold);
+}
+
+.fet-progress__track {
+  width: 100%;
+  height: 7px;
+  border-radius: var(--fet-radius-pill);
+  background: var(--fet-surface-inset);
+  border: 1px solid color-mix(in srgb, var(--fet-border) 70%, transparent);
+  overflow: hidden;
+}
+
+.fet-progress__fill {
+  height: 100%;
+  border-radius: var(--fet-radius-pill);
+  background: linear-gradient(90deg, var(--fet-amber) 0%, var(--fet-accent) 100%);
+  transition: width 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ==========================================================================
+   Audio Controls Row
+   ========================================================================== */
+
+.fet-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.fet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 9px 16px;
+  border-radius: var(--fet-radius-md);
+  border: 1px solid var(--fet-border-strong);
+  background: var(--fet-surface-raised);
+  color: var(--fet-ink);
+  font-size: 0.88rem;
+  font-weight: 640;
+  cursor: pointer;
+  box-shadow: var(--fet-bevel);
+  transition:
+    transform var(--fet-ease),
+    background-color var(--fet-ease),
+    border-color var(--fet-ease),
+    filter var(--fet-ease);
+}
+
+.fet-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: var(--fet-surface-hover);
+  border-color: var(--fet-accent-border);
+}
+
+.fet-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.fet-btn--primary {
+  background: linear-gradient(180deg, var(--fet-accent) 0%, color-mix(in srgb, var(--fet-accent) 82%, #6d50b8) 100%);
+  border-color: transparent;
+  color: #1c1430;
+  font-weight: 720;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 3px 12px color-mix(in srgb, var(--fet-accent) 28%, transparent);
+}
+
+[data-theme="light"] .fet-btn--primary,
+.theme-light .fet-btn--primary {
+  color: #ffffff;
+}
+
+.fet-btn--primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--fet-accent) 0%, color-mix(in srgb, var(--fet-accent) 82%, #6d50b8) 100%);
+  border-color: transparent;
+  filter: brightness(1.07);
+}
+
+.fet-btn--resolve {
+  border-color: var(--fet-gold-border);
+  background: var(--fet-gold-bg);
+  color: var(--fet-gold-ink);
+}
+
+.fet-btn--resolve:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fet-gold-bg) 80%, var(--fet-gold));
+  border-color: var(--fet-gold);
+}
+
+.fet-btn--next {
+  min-width: 180px;
+}
+
+/* ==========================================================================
+   Answer Pad & Degree Buttons
+   ========================================================================== */
+
+.fet-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fet-pad__section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fet-muted);
+  margin-bottom: -4px;
+}
+
+.fet-pad__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 10px;
+}
+
+.fet-pad__grid--chromatic {
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+}
+
+.fet-deg-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 66px;
+  padding: 10px 10px 11px;
+  border-radius: var(--fet-radius-md);
+  border: 1px solid color-mix(in srgb, var(--deg-color, var(--fet-border-strong)) 42%, var(--fet-border));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--deg-color, var(--fet-accent)) 11%, var(--fet-surface-raised)) 0%,
+    var(--fet-surface-raised) 100%
+  );
+  color: var(--fet-ink);
+  cursor: pointer;
+  box-shadow: var(--fet-bevel), var(--fet-shadow-sm);
+  overflow: hidden;
+  transition:
+    transform var(--fet-ease),
+    background-color var(--fet-ease),
+    border-color var(--fet-ease),
+    opacity var(--fet-ease),
+    box-shadow var(--fet-ease);
+}
+
+.fet-deg-btn::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--deg-color, var(--fet-accent));
+  opacity: 0.78;
+}
+
+.fet-deg-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--deg-color, var(--fet-accent));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--deg-color, var(--fet-accent)) 20%, var(--fet-surface-hover)) 0%,
+    var(--fet-surface-hover) 100%
+  );
+  box-shadow: var(--fet-bevel), var(--fet-shadow-md);
+}
+
+.fet-deg-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.fet-deg-btn__main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 1.02rem;
+  font-weight: 740;
+  letter-spacing: -0.01em;
+}
+
+.fet-deg-btn__sep {
+  opacity: 0.45;
+  font-weight: 500;
+}
+
+.fet-deg-btn__solfege {
+  font-size: 0.92rem;
+  font-weight: 620;
+  color: var(--fet-body);
+}
+
+.fet-deg-btn__role {
+  font-size: 0.7rem;
+  font-weight: 560;
+  color: var(--fet-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* Chromatic button subtle distinction */
+.fet-deg-btn--chromatic {
+  border-style: solid;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--deg-color, var(--fet-chroma-border)) 15%, var(--fet-surface-inset)) 0%,
+    var(--fet-surface-inset) 100%
+  );
+}
+
+/* Answered states */
+.fet-deg-btn.is-correct {
+  border-color: var(--fet-sage);
+  background: var(--fet-sage-bg);
+  color: var(--fet-sage-ink);
+  box-shadow:
+    var(--fet-bevel),
+    0 0 0 2px color-mix(in srgb, var(--fet-sage) 45%, transparent);
+  opacity: 1;
+}
+
+.fet-deg-btn.is-correct::before {
+  background: var(--fet-sage);
+  opacity: 1;
+}
+
+.fet-deg-btn.is-correct .fet-deg-btn__solfege,
+.fet-deg-btn.is-correct .fet-deg-btn__role {
+  color: var(--fet-sage-muted);
+}
+
+.fet-deg-btn.is-wrong {
+  border-color: var(--fet-terracotta);
+  background: var(--fet-wrong-bg);
+  color: var(--fet-wrong-ink);
+  box-shadow:
+    var(--fet-bevel),
+    0 0 0 2px color-mix(in srgb, var(--fet-terracotta) 42%, transparent);
+  opacity: 1;
+}
+
+.fet-deg-btn.is-wrong::before {
+  background: var(--fet-terracotta);
+  opacity: 1;
+}
+
+.fet-deg-btn.is-wrong .fet-deg-btn__solfege,
+.fet-deg-btn.is-wrong .fet-deg-btn__role {
+  color: var(--fet-wrong-muted);
+}
+
+.fet-deg-btn.is-dim {
+  opacity: 0.4;
+  transform: none;
+  box-shadow: none;
+}
+
+.fet-deg-btn:disabled {
+  cursor: default;
+}
+
+/* ==========================================================================
+   "How This Note Feels in Key" Feedback Callout Popup
+   ========================================================================== */
+
+.fet-feel-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: var(--fet-radius-md);
+  border: 1px solid var(--fet-border);
+  animation: fetPopIn 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes fetPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Wrong answer: warm amber / terracotta tinted callout */
+.fet-feel-popup.is-wrong {
+  border-color: var(--fet-wrong-border);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--fet-amber) 10%, var(--fet-wrong-bg)) 0%,
+    var(--fet-wrong-bg) 100%
+  );
+  color: var(--fet-wrong-ink);
+  box-shadow: var(--fet-shadow-md);
+}
+
+/* Correct answer: compact soft sage celebration */
+.fet-feel-popup.is-correct {
+  border-color: var(--fet-sage-border);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--fet-sage) 12%, var(--fet-sage-bg)) 0%,
+    var(--fet-sage-bg) 100%
+  );
+  color: var(--fet-sage-ink);
+  padding: 13px 16px;
+}
+
+.fet-feel-popup__verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 0.94rem;
+  font-weight: 680;
+  line-height: 1.35;
+}
+
+.fet-feel-popup__verdict-sub {
+  font-size: 0.84rem;
+  font-weight: 540;
+  opacity: 0.88;
+}
+
+.fet-feel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--fet-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--fet-wrong-border) 68%, transparent);
+  background: var(--fet-wrong-card-bg);
+}
+
+.fet-feel-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.fet-feel-card__kicker {
+  font-size: 0.72rem;
+  font-weight: 740;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fet-amber);
+}
+
+.fet-feel-card__title {
+  margin: 2px 0 0;
+  font-size: 1.04rem;
+  font-weight: 740;
+  line-height: 1.25;
+  color: var(--fet-wrong-ink);
+}
+
+.fet-resolution-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--fet-radius-pill);
+  border: 1px solid var(--fet-gold-border);
+  background: var(--fet-gold-bg);
+  color: var(--fet-gold-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.fet-feel-card__body {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--fet-wrong-ink);
+}
+
+.fet-feel-card__tip {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--fet-radius-sm);
+  border-left: 3px solid var(--fet-amber);
+  background: color-mix(in srgb, var(--fet-amber) 9%, transparent);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--fet-wrong-muted);
+}
+
+.fet-feel-card__tip strong {
+  color: var(--fet-wrong-ink);
+}
+
+.fet-feel-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+/* Next Question row */
+.fet-next-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ==========================================================================
+   15-Question Session Summary View
+   ========================================================================== */
+
+.fet-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px;
+  border-radius: var(--fet-radius-md);
+  border: 1px solid var(--fet-border);
+  background: var(--fet-surface-raised);
+  box-shadow: var(--fet-bevel), var(--fet-shadow-sm);
+}
+
+.fet-summary__hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--fet-border);
+}
+
+.fet-summary__kicker {
+  font-size: 0.74rem;
+  font-weight: 740;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fet-amber);
+}
+
+.fet-summary__score {
+  margin: 4px 0 0;
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--fet-ink);
+}
+
+.fet-summary__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.fet-summary__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 96px;
+  padding: 8px 13px;
+  border-radius: var(--fet-radius-sm);
+  border: 1px solid var(--fet-border);
+  background: var(--fet-surface-inset);
+}
+
+.fet-summary__stat-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fet-muted);
+}
+
+.fet-summary__stat-val {
+  font-size: 1.05rem;
+  font-weight: 760;
+  font-variant-numeric: tabular-nums;
+  color: var(--fet-ink);
+}
+
+.fet-summary__section-title {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  font-weight: 720;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--fet-muted);
+}
+
+.fet-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fet-bar-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 130px) 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--fet-radius-sm);
+  border: 1px solid var(--fet-border);
+  background: var(--fet-surface-inset);
+}
+
+.fet-bar-row__label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--fet-ink);
+  min-width: 0;
+}
+
+.fet-bar-row__solfege {
+  font-size: 0.78rem;
+  font-weight: 540;
+  color: var(--fet-muted);
+}
+
+.fet-bar-row__track {
+  height: 10px;
+  border-radius: var(--fet-radius-pill);
+  background: var(--fet-surface-raised);
+  border: 1px solid color-mix(in srgb, var(--fet-border) 70%, transparent);
+  overflow: hidden;
+}
+
+.fet-bar-row__fill {
+  height: 100%;
+  border-radius: var(--fet-radius-pill);
+  background: var(--fet-sage);
+  transition: width 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.fet-bar-row.is-weak .fet-bar-row__fill {
+  background: var(--fet-terracotta);
+}
+
+.fet-bar-row.is-mid .fet-bar-row__fill {
+  background: var(--fet-amber);
+}
+
+.fet-bar-row__pct {
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--fet-body);
+  white-space: nowrap;
+}
+
+.fet-bar-row.is-weak .fet-bar-row__pct {
+  color: var(--fet-terracotta);
+}
+
+.fet-summary__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+/* ==========================================================================
+   Mobile & Narrow Viewports (<= 640px)
+   ========================================================================== */
+
+@media (max-width: 640px) {
+  .fet-panel {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .fet-setup {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .fet-setup__row {
+    gap: 8px 10px;
+  }
+
+  .fet-setup__select {
+    width: 100%;
+  }
+
+  .fet-progress {
+    padding: 12px;
+  }
+
+  .fet-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .fet-controls .fet-btn {
+    width: 100%;
+  }
+
+  .fet-pad__grid,
+  .fet-pad__grid--chromatic {
+    grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
+    gap: 8px;
+  }
+
+  .fet-deg-btn {
+    min-height: 58px;
+    padding: 8px 6px;
+  }
+
+  .fet-deg-btn__main {
+    font-size: 0.94rem;
+    gap: 4px;
+  }
+
+  .fet-deg-btn__solfege {
+    font-size: 0.84rem;
+  }
+
+  .fet-feel-popup {
+    padding: 13px;
+  }
+
+  .fet-feel-card {
+    padding: 12px;
+  }
+
+  .fet-next-row {
+    justify-content: stretch;
+  }
+
+  .fet-next-row .fet-btn {
+    width: 100%;
+  }
+
+  .fet-summary {
+    padding: 14px;
+  }
+
+  .fet-summary__score {
+    font-size: 1.45rem;
+  }
+
+  .fet-bar-row {
+    grid-template-columns: minmax(78px, 98px) 1fr auto;
+    gap: 8px;
+    padding: 7px 9px;
+  }
+
+  .fet-summary__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .fet-summary__actions .fet-btn {
+    width: 100%;
+  }
+}

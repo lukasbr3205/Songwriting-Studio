@@ -1,7 +1,8 @@
 // Standalone DAW workflow power tools (Tap Tempo, Grid Snap, MIDI Quantize,
 // MIDI Humanize, MIDI Transpose, and Audio Recording Latency Compensation).
 // All clip/audio transforms are pure and immutable, preserving Project v2 invariants.
-import { LIMITS, PPQ, type MidiClip, type Note } from "../storage/project.ts";
+import { LIMITS, PPQ, type ChordClip, type MidiClip, type Note, type Project } from "../storage/project.ts";
+import { keyPrefersFlats, parseChord, pitchClass, transpose as transposeName } from "../theory/chords.ts";
 
 export type GridSnapId = "off" | "1/4" | "1/8" | "1/16" | "1/8T";
 
@@ -57,7 +58,7 @@ function createSeededRandom(seed: number): () => number {
  * - Same pitch + overlapping duration: trims earlier note's duration to end at the next onset.
  * - Returns notes sorted by tick ascending, then pitch ascending.
  */
-function resolveSamePitchCollisions(notes: Note[], clipLengthTicks: number): Note[] {
+export function resolveSamePitchCollisions(notes: Note[], clipLengthTicks: number): Note[] {
   if (clipLengthTicks <= 0 || notes.length === 0) return [];
 
   const maxTick = Math.max(0, clipLengthTicks - 1);
@@ -327,4 +328,188 @@ export function trimLatencyOffset(
   const rawOffset = Math.round((sampleRate * latencyMs) / 1000);
   const clampedOffset = clampInt(rawOffset, 0, samples.length - 1);
   return samples.slice(clampedOffset);
+}
+
+
+/* ── Step 04: Scale/Chord Helpers & Previewable Non-Drifting Quantize Pipeline ── */
+
+const MAJOR_INTERVALS = [0, 2, 4, 5, 7, 9, 11] as const;
+const MINOR_INTERVALS = [0, 2, 3, 5, 7, 8, 10] as const;
+
+export function scalePitchClasses(key: string, mode: "major" | "minor" = "major"): Set<number> {
+  const root = pitchClass(key);
+  const intervals = mode === "minor" ? MINOR_INTERVALS : MAJOR_INTERVALS;
+  return new Set(intervals.map((i) => (root + i) % 12));
+}
+
+/** Spell a MIDI pitch (0..127) with correct enharmonic flats/sharps for the active key/mode. */
+export function spellPitchInKey(pitch: number, key = "C", mode: "major" | "minor" = "major"): string {
+  const clamped = clampInt(pitch, 0, 127);
+  const flats = keyPrefersFlats(key, mode);
+  const name = transposeName("C", clamped % 12, flats);
+  const octave = Math.floor(clamped / 12) - 1;
+  return `${name}${octave}`;
+}
+
+/** Find active chord tones (pitch classes) from Studio chord tracks at an absolute song tick. */
+export function chordTonesAtTick(
+  project: Project,
+  absTick: number,
+): { symbol: string; rootPc: number; pitchClasses: Set<number> } | null {
+  for (const track of project.tracks) {
+    if (track.kind !== "chord" || track.mute) continue;
+    for (const clip of track.clips) {
+      if (clip.kind !== "chord") continue;
+      if (absTick < clip.startTick || absTick >= clip.startTick + clip.lengthTicks) continue;
+      const rel = absTick - clip.startTick;
+      for (const ch of (clip as ChordClip).chords) {
+        if (rel >= ch.tick && rel < ch.tick + ch.durationTicks) {
+          try {
+            const parsed = parseChord(ch.symbol);
+            const pcs = new Set(parsed.notes.map((n) => pitchClass(n)));
+            return { symbol: ch.symbol, rootPc: pitchClass(parsed.root), pitchClasses: pcs };
+          } catch {
+            return null;
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** Explicit pitch correction: snap a single MIDI pitch to the nearest pitch in key/mode. */
+export function snapPitchToScale(pitch: number, key: string, mode: "major" | "minor" = "major"): number {
+  const p = clampInt(pitch, 0, 127);
+  const scale = scalePitchClasses(key, mode);
+  if (scale.has(p % 12)) return p;
+  const down = p - 1;
+  const up = p + 1;
+  if (up <= 127 && scale.has(up % 12)) return up;
+  if (down >= 0 && scale.has(down % 12)) return down;
+  return p;
+}
+
+export interface QuantizeTransformOptions {
+  /** Grid step in ticks (0 = off / no grid snap). */
+  gridTicks: number;
+  /** Quantize strength 0..1 (0 = original, 1 = full grid target). */
+  strength: number;
+  /** Quantize note start onsets (default true). */
+  quantizeOnset?: boolean;
+  /** Quantize note durations (default false). */
+  quantizeDuration?: boolean;
+  /** Swing percentage 50..67 applied ONCE relative to canonical grid slots (50 = straight). */
+  swingPercent?: number;
+  /** Seeded timing humanization ±ticks (0 = off). */
+  humanizeTimingTicks?: number;
+  /** Seeded velocity humanization 0..0.35 (0 = off). */
+  humanizeVelocitySpread?: number;
+  /** Deterministic PRNG seed so moving sliders never drifts. */
+  seed?: number;
+  /** Optional subset of note indices (relative to `originalClip.notes`). Omit/empty = whole clip. */
+  selectedIndices?: ReadonlySet<number>;
+}
+
+export interface QuantizeTransformStats {
+  affectedCount: number;
+  movedCount: number;
+  avgDeltaTicks: number;
+  maxDeltaTicks: number;
+}
+
+/**
+ * Pure, non-drifting single-pass Quantize + Swing + Seeded Humanize pipeline.
+ * Always pass the immutable ORIGINAL clip snapshot (never a previously previewed clip)
+ * so repeated slider moves never accumulate drift or double-apply swing.
+ */
+export function transformMidiClip(
+  originalClip: MidiClip,
+  options: QuantizeTransformOptions,
+): { clip: MidiClip; stats: QuantizeTransformStats } {
+  const len = originalClip.lengthTicks;
+  if (len <= 0 || originalClip.notes.length === 0) {
+    return {
+      clip: { ...originalClip, notes: [] },
+      stats: { affectedCount: 0, movedCount: 0, avgDeltaTicks: 0, maxDeltaTicks: 0 },
+    };
+  }
+
+  const grid = Number.isFinite(options.gridTicks) && options.gridTicks > 0 ? Math.round(options.gridTicks) : 0;
+  const strength = clamp(Number.isFinite(options.strength) ? options.strength : 1, 0, 1);
+  const doOnset = options.quantizeOnset !== false;
+  const doDuration = Boolean(options.quantizeDuration);
+  const swingPct = clamp(Number.isFinite(options.swingPercent ?? 50) ? (options.swingPercent ?? 50) : 50, 50, 67);
+  const swingOffset = grid > 0 && swingPct > 50 ? Math.round(grid * (swingPct / 50 - 1)) : 0;
+  const humTicks = Math.max(0, Math.round(options.humanizeTimingTicks ?? 0));
+  const humVel = clamp(options.humanizeVelocitySpread ?? 0, 0, 0.35);
+  const rng = createSeededRandom(Math.trunc(options.seed ?? 1) >>> 0);
+  const subset = options.selectedIndices && options.selectedIndices.size > 0 ? options.selectedIndices : null;
+
+  let affectedCount = 0;
+  let movedCount = 0;
+  let sumDelta = 0;
+  let maxDelta = 0;
+
+  const transformed: Note[] = originalClip.notes.map((note, idx) => {
+    const rTime = rng() * 2 - 1;
+    const rVel = rng() * 2 - 1;
+    if (subset && !subset.has(idx)) {
+      return { ...note };
+    }
+    affectedCount++;
+
+    let nextTick = note.tick;
+    let nextDur = note.durationTicks;
+    let nextVel = note.velocity;
+
+    if (grid > 0 && doOnset) {
+      const slot = Math.max(0, Math.round(note.tick / grid));
+      const swungTarget = slot * grid + (slot % 2 === 1 ? swingOffset : 0);
+      nextTick = Math.round(note.tick + (swungTarget - note.tick) * strength);
+    }
+
+    if (grid > 0 && doDuration) {
+      const targetDur = Math.max(grid, Math.round(note.durationTicks / grid) * grid);
+      nextDur = Math.max(1, Math.round(note.durationTicks + (targetDur - note.durationTicks) * strength));
+    }
+
+    if (humTicks > 0) {
+      nextTick += Math.round(rTime * humTicks);
+    }
+
+    if (humVel > 0) {
+      const baseNorm = clamp(note.velocity / 127, 1 / 127, 1);
+      const nextNorm = clamp(baseNorm + rVel * humVel, MIN_HUMANIZE_VELOCITY_NORM, MAX_HUMANIZE_VELOCITY_NORM);
+      nextVel = clampInt(nextNorm * 127, 1, 127);
+    }
+
+    nextTick = clampInt(nextTick, 0, len - 1);
+    nextDur = clampInt(nextDur, 1, len - nextTick);
+
+    const delta = Math.abs(nextTick - note.tick);
+    if (delta > 0 || nextDur !== note.durationTicks || nextVel !== note.velocity) {
+      movedCount++;
+      sumDelta += delta;
+      if (delta > maxDelta) maxDelta = delta;
+    }
+
+    return {
+      ...note,
+      tick: nextTick,
+      durationTicks: nextDur,
+      velocity: nextVel,
+    };
+  });
+
+  const resolved = resolveSamePitchCollisions(transformed, len);
+  return {
+    clip: { ...originalClip, notes: resolved },
+    stats: {
+      affectedCount,
+      movedCount,
+      avgDeltaTicks: movedCount > 0 ? Math.round((sumDelta / movedCount) * 10) / 10 : 0,
+      maxDeltaTicks: maxDelta,
+    },
+  };
 }

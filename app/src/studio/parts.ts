@@ -40,7 +40,7 @@ export function guitarTrackFromClip(
     if (!frets || frets.every((f) => f < 0)) continue;
     const dur = Math.min(ch.durationTicks, c.lengthTicks - ch.tick);
     if (ch.tick < 0 || dur <= 0) continue;
-    for (const n of pickNotes(frets, capo, pattern, step, dur)) {
+    for (const n of pickNotes(frets, capo, pattern, step, dur, ch.pickingSteps ? { stepSpecs: ch.pickingSteps } : undefined)) {
       const tick = ch.tick + n.tick;
       const endTick = Math.min(c.lengthTicks, tick + n.durationTicks);
       if (tick >= 0 && endTick > tick) {

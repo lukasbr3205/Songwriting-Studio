@@ -2,6 +2,8 @@ import { lessons } from "./lessons.ts";
 import { workbook } from "./curriculum/workbook.ts";
 import { getLessonEnrichment } from "./curriculum/enrich/index.ts";
 import { appendReaderEnrichment } from "./lessonEnrichUi.ts";
+import { getLessonQuiz } from "./curriculum/quizzes/index.ts";
+import { appendReaderQuiz } from "./curriculum/quizzes/quizUi.ts";
 const book = document.getElementById("book")!;
 const select = document.getElementById("lesson") as HTMLSelectElement;
 const slug = new URLSearchParams(location.search).get("lesson");
@@ -57,3 +59,5 @@ for (const [i, p] of workbook(lesson).entries()) {
 }
 const enrichment = getLessonEnrichment(lesson.id);
 if (enrichment) appendReaderEnrichment(book, enrichment, lesson.id);
+const quizQuestions = getLessonQuiz(lesson.id);
+if (quizQuestions.length > 0) appendReaderQuiz(book, lesson.id, lesson.title, quizQuestions);

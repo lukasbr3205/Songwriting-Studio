@@ -26,7 +26,7 @@
   --amp-copper: #fb923c;
   --amp-violet: var(--daw-violet, #c0a9ff);
 
-  --amp-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --amp-mono: var(--font-mono, 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
   --amp-bevel: var(--daw-bevel, inset 0 1px 0 rgba(255, 255, 255, 0.07));
   --amp-shadow: var(--daw-shadow-sm, 0 2px 6px rgba(0, 0, 0, 0.28));
   --amp-ease: var(--daw-ease, 140ms cubic-bezier(0.2, 0.8, 0.2, 1));
@@ -593,4 +593,192 @@
     outline: 3px solid Highlight;
     outline-offset: 2px;
   }
+}
+
+/* ==========================================================================
+   Step 06: EQ Response Curve, Compressor GR Meter, Module Bypass & A/B Compare
+   ========================================================================== */
+
+.amp-ab-btn {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--amp-border-strong);
+  background: var(--amp-panel-raised);
+  color: var(--amp-ink);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.amp-ab-btn.is-b {
+  border-color: var(--amp-amber-border);
+  background: var(--amp-amber-bg);
+  color: #fff6db;
+}
+
+.amp-bypass-btn {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--amp-teal-border);
+  background: var(--amp-teal-bg);
+  color: #ccfbf1;
+  font-size: 0.66rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.amp-bypass-btn.is-bypassed {
+  border-color: var(--amp-border);
+  background: var(--amp-panel-inset);
+  color: var(--amp-muted);
+}
+
+.amp-gr-row {
+  display: grid;
+  grid-template-columns: 22px 1fr 48px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--amp-panel-inset);
+  border: 1px solid var(--amp-border);
+}
+
+.amp-gr-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--amp-copper);
+  font-family: var(--amp-mono);
+}
+
+.amp-gr-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #0c0e13;
+  overflow: hidden;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.amp-gr-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #ef4444 0%, #fb923c 100%);
+  transition: width 50ms linear;
+}
+
+.amp-eq-curve-wrap {
+  width: 100%;
+  border-radius: 8px;
+  background: #0d1017;
+  border: 1px solid var(--amp-border);
+  padding: 4px;
+}
+
+.amp-eq-curve-wrap.is-bypassed {
+  opacity: 0.45;
+}
+
+.amp-eq-curve {
+  display: block;
+  width: 100%;
+  height: 76px;
+}
+
+.eq-grid-line {
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-width: 1;
+}
+
+.eq-zero-line {
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-dasharray: 3 3;
+  stroke-width: 1;
+}
+
+.eq-grid-lbl {
+  fill: var(--amp-muted);
+  font-size: 8px;
+  text-anchor: middle;
+  font-family: var(--amp-mono);
+}
+
+.eq-curve-fill {
+  fill: rgba(45, 212, 191, 0.16);
+}
+
+.eq-curve-stroke {
+  fill: none;
+  stroke: var(--amp-teal);
+  stroke-width: 2;
+}
+
+/* ==========================================================================
+   Warm Paper Light Theme Overrides (Step 10 Visual QA)
+   ========================================================================== */
+html[data-theme="light"] {
+  --amp-panel-bg: var(--pr-surface, #fffdf9);
+  --amp-panel-raised: var(--pr-elevated, #ffffff);
+  --amp-panel-inset: var(--pr-recessed, #efe9dc);
+  --amp-border: var(--pr-border, #d8cfc0);
+  --amp-border-strong: var(--pr-border-strong, #bfb39f);
+  --amp-ink: var(--pr-ink, #171a1d);
+  --amp-muted: var(--pr-muted, #5c574f);
+  --amp-amber: var(--pr-accent, #9a4f0a);
+  --amp-amber-bg: var(--pr-accent-soft, rgba(154, 79, 10, 0.12));
+  --amp-amber-border: var(--pr-accent, #9a4f0a);
+  --amp-teal: var(--pr-play, #0f766e);
+  --amp-teal-bg: rgba(15, 118, 110, 0.12);
+  --amp-teal-border: rgba(15, 118, 110, 0.45);
+}
+
+html[data-theme="light"] .pro-fx-rack {
+  background: var(--pr-recessed, #f3ede2);
+  box-shadow: 0 2px 8px rgba(23, 26, 29, 0.06);
+  color: var(--pr-ink, #171a1d);
+}
+
+html[data-theme="light"] .pro-fx-preset-bar,
+html[data-theme="light"] .pro-fx-module {
+  background: var(--pr-surface, #fffdf9);
+  box-shadow: 0 1px 3px rgba(23, 26, 29, 0.05);
+}
+
+html[data-theme="light"] .pro-fx-preset-select,
+html[data-theme="light"] .pro-fx-preset-select:hover,
+html[data-theme="light"] .pro-fx-param {
+  background: var(--pr-recessed, #efe9dc);
+  color: var(--pr-ink, #171a1d);
+  border-color: var(--pr-border, #d8cfc0);
+  box-shadow: none;
+}
+
+html[data-theme="light"] .pro-fx-status.is-active {
+  color: var(--pr-play, #0f766e);
+}
+
+html[data-theme="light"] .pro-fx-led {
+  background: var(--pr-border-strong, #bfb39f);
+  box-shadow: none;
+}
+
+html[data-theme="light"] .eq-grid-line {
+  stroke: rgba(23, 26, 29, 0.1);
+}
+
+html[data-theme="light"] .eq-zero-line {
+  stroke: rgba(23, 26, 29, 0.28);
+}
+
+html[data-theme="light"] .amp-bypass-btn {
+  color: var(--pr-play, #0f766e);
+}
+
+html[data-theme="light"] .amp-bypass-btn.is-bypassed {
+  color: var(--pr-muted, #5c574f);
+}
+
+html[data-theme="light"] .amp-ab-btn.is-active {
+  color: var(--pr-accent, #9a4f0a);
 }

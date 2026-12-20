@@ -32,6 +32,16 @@ const patterns = (Object.keys(suffix) as Quality[]).map((quality) => ({
   intervals: chordNotes("C", quality).map(pitchClass),
 }));
 
+export interface IdentifyMatch {
+  symbol: string;
+  root: string;
+  bass: string;
+  quality: Quality;
+  confidence: "exact" | "omitted-fifth" | "pedal";
+  score: number;
+  reason: string;
+}
+
 type Parsed = ReturnType<typeof parseChord>;
 function hint(symbol?: string): Parsed | undefined {
   if (!symbol) return;
@@ -42,17 +52,27 @@ function hint(symbol?: string): Parsed | undefined {
   } // A partially typed draft is not evidence of chord identity.
 }
 
+function parseRootOverride(root?: string): { pc: number; spelling: string } | undefined {
+  if (!root || !root.trim()) return;
+  const clean = root.trim();
+  if (!/^[A-G][#b]?$/.test(clean)) return;
+  try {
+    return { pc: pitchClass(clean), spelling: clean };
+  } catch {
+    return;
+  }
+}
+
 /**
- * Rank supported guitar chord names for sounding MIDI notes, including any capo.
- * Doublings do not change chord quality. A slash always describes the lowest
- * sounding note, even when strings cross in pitch. Empty results are deliberate
- * for dyads or clusters that cannot be described by the project's vocabulary.
+ * Detailed chord identification returning ranked candidates with confidence
+ * metadata ("exact", "omitted-fifth", "pedal") and optional root override.
  */
-export function identify(
+export function identifyDetailed(
   pitches: readonly number[],
   preferred?: string,
   flats?: boolean,
-): string[] {
+  rootOverride?: string,
+): IdentifyMatch[] {
   const sounding = new Set<number>();
   let lowest = Infinity;
   for (const pitch of pitches) {
@@ -64,12 +84,15 @@ export function identify(
 
   const bass = lowest % 12;
   const prior = hint(preferred);
-  const preferFlats = flats ?? !!prior?.root.includes("b");
-  const matches: { symbol: string; score: number }[] = [];
+  const forced = parseRootOverride(rootOverride);
+  const preferFlats = flats ?? (forced ? forced.spelling.includes("b") : !!prior?.root.includes("b"));
+  const matches: IdentifyMatch[] = [];
+
   for (const root of [...sounding].sort((a, b) => a - b)) {
+    const isForcedRoot = !!forced && forced.pc === root;
     const sameRoot = prior && pitchClass(prior.root) === root;
     const defaultName = transpose("C", root, preferFlats);
-    const preferredName = sameRoot ? prior.root : defaultName;
+    const preferredName = isForcedRoot ? forced.spelling : sameRoot ? prior.root : defaultName;
     for (const { quality, intervals } of patterns) {
       const tones = intervals.map((i) => (root + i) % 12);
       const missing = tones.filter((n) => !sounding.has(n));
@@ -113,14 +136,43 @@ export function identify(
             : transpose("C", bass, preferFlats);
       const symbol =
         name + suffix[quality] + (root === bass ? "" : "/" + bassName);
-      const score = exactHint
+      const confidence: IdentifyMatch["confidence"] = pedal
+        ? "pedal"
+        : missing.length
+          ? "omitted-fifth"
+          : "exact";
+      const reason = pedal
+        ? `${name}${suffix[quality]} over ${bassName} pedal bass`
+        : missing.length
+          ? `Shell voicing (no 5th)${root === bass ? "" : ` · ${bassName} in bass`}`
+          : root === bass
+            ? "Complete root-position chord"
+            : `Inversion with ${bassName} as lowest sounding note`;
+      const baseScore = exactHint
         ? -1
         : (pedal ? 8 : 0) +
           (missing.length ? 4 : 0) +
           (root === bass ? 0 : 2) +
           (sameChord ? 0 : 1);
-      matches.push({ symbol, score });
+      // Honor explicit user root override strongly while keeping internal ranking among qualities on that root.
+      const score = isForcedRoot ? baseScore - 20 : baseScore;
+      matches.push({ symbol, root: name, bass: bassName, quality, confidence, score, reason });
     }
   }
-  return matches.sort((a, b) => a.score - b.score).map((m) => m.symbol);
+  return matches.sort((a, b) => a.score - b.score);
+}
+
+/**
+ * Rank supported guitar chord names for sounding MIDI notes, including any capo.
+ * Doublings do not change chord quality. A slash always describes the lowest
+ * sounding note, even when strings cross in pitch. Empty results are deliberate
+ * for dyads or clusters that cannot be described by the project's vocabulary.
+ */
+export function identify(
+  pitches: readonly number[],
+  preferred?: string,
+  flats?: boolean,
+  rootOverride?: string,
+): string[] {
+  return identifyDetailed(pitches, preferred, flats, rootOverride).map((m) => m.symbol);
 }

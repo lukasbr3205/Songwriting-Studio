@@ -1,4 +1,5 @@
 import {
+  barTicks,
   beatTicks,
   effectRanges,
   LIMITS,
@@ -7,13 +8,14 @@ import {
   type AudioClip,
   type Effects,
 } from "../storage/project.ts";
+import { bpmAt } from "../storage/project.ts";
 import type { ProjectStore } from "../storage/db.ts";
 import { WebAudioSink, samples } from "../audio/webAudioSink.ts";
 import { impulse } from "../audio/mix.ts";
 import { TempoMap, MeterMap } from "../audio/tempo.ts";
 import { Transport } from "../audio/transport.ts";
 import { audibleTracks, projectEventProvider } from "../audio/events.ts";
-import { mixdown, encodeWav } from "../audio/wav.ts";
+import { mixdown, renderMixdownDetailed, encodeWav } from "../audio/wav.ts";
 import {
   FX_PRESETS,
   FX_PRESET_LABELS,
@@ -22,12 +24,21 @@ import {
 } from "../audio/plugins.ts";
 import {
   LiveInputSession,
-  listAudioInputs,
+  classifyInputError,
+  listAudioInputsDetailed,
+  type GrantedInputInfo,
   type InputMode,
+  type LatencyDisclosure,
   type MonitorMode,
 } from "../audio/liveInput.ts";
 import { detectPitch } from "../audio/tuner.ts";
-import { trimLatencyOffset } from "./dawTools.ts";
+import {
+  applyOffsetCompensationNonDestructive,
+  computeRecordingPlan,
+  generateLoopbackTestSignal,
+  measureLoopbackOffsetMs,
+  sliceLoopPasses,
+} from "./recordingEngine.ts";
 import { renderPluginRack, applyPresetToTrack } from "./pluginRack.ts";
 import { PRO_FX_PRESETS } from "./ampRackUi.ts";
 
@@ -83,27 +94,57 @@ export function monitorEffects(mode: MonitorMode, preset: string): Effects | und
   return undefined;
 }
 
-interface RigPrefs {
+export interface RigPrefs {
   deviceId: string;
   mode: InputMode;
+  channelCount: 1 | 2;
+  unprocessed: boolean;
   gainDb: number;
+  monitorGainDb: number;
   monitor: MonitorMode;
   preset: string;
+  preRollBars: number;
   countInBars: number;
+  postRollBars: number;
+  clickLevel: number;
+  punchEnabled: boolean;
+  punchInBar: number;
+  punchOutBar: number;
+  loopRecording: boolean;
   latencyMs: number;
+  latencySource: "measured" | "reported" | "estimated" | "manual";
   overdub: boolean;
 }
 
 const rigPrefs: RigPrefs = {
   deviceId: "",
   mode: "instrument",
+  channelCount: 1,
+  unprocessed: true,
   gainDb: 0,
+  monitorGainDb: 0,
   monitor: "off",
   preset: "clean-guitar",
+  preRollBars: 0,
   countInBars: 1,
+  postRollBars: 0,
+  clickLevel: 1,
+  punchEnabled: false,
+  punchInBar: 1,
+  punchOutBar: 3,
+  loopRecording: false,
   latencyMs: 0,
+  latencySource: "manual",
   overdub: false,
 };
+
+export function getRigPrefs(): Readonly<RigPrefs> {
+  return rigPrefs;
+}
+
+export function updateRigPrefs(patch: Partial<RigPrefs>): void {
+  Object.assign(rigPrefs, patch);
+}
 
 export function mixControls(t: Track) {
   return renderPluginRack(t, expanded);
@@ -117,7 +158,7 @@ export async function prepareAudio(p: Project, db?: ProjectStore, retainOthers =
       t.clips.flatMap((c) => (c.kind === "audio" ? [c.audioId] : [])),
     ),
   );
-  if (!retainOthers) for (const id of samples.keys()) if (!ids.has(id)) samples.delete(id);
+  if (!retainOthers) for (const id of samples.keys()) if (!ids.has(id)) { samples.delete(id); peakById.delete(id); }
   const audible = new Set(audibleTracks(p.tracks));
   let missing = 0;
   for (const track of p.tracks)
@@ -140,6 +181,207 @@ export async function prepareAudio(p: Project, db?: ProjectStore, retainOthers =
     );
 }
 
+export interface PeakLevel {
+  readonly samplesPerBucket: number;
+  readonly bucketCount: number;
+  readonly min: Float32Array;
+  readonly max: Float32Array;
+}
+
+export interface WaveformMipmap {
+  readonly sampleRate: number;
+  readonly lengthSamples: number;
+  readonly duration: number;
+  readonly channels: number;
+  /** Combined min/max pyramid across all channels at [64, 256, 1024, 4096] samples/bucket. */
+  readonly levels: readonly PeakLevel[];
+  /** Per-channel min/max pyramids when channels >= 2 (for stereo L/R waveform rendering). */
+  readonly channelLevels: readonly (readonly PeakLevel[])[];
+}
+
+const PEAK_BUCKETS = [64, 256, 1024, 4096] as const;
+const peakCache = new WeakMap<AudioBuffer, WaveformMipmap>();
+const peakById = new Map<string, WaveformMipmap>();
+
+function buildChannelLevels(data: Float32Array): PeakLevel[] {
+  const baseSize = PEAK_BUCKETS[0];
+  const baseCount = Math.max(1, Math.ceil(data.length / baseSize));
+  const min0 = new Float32Array(baseCount);
+  const max0 = new Float32Array(baseCount);
+  for (let b = 0; b < baseCount; b++) {
+    const start = b * baseSize;
+    const end = Math.min(data.length, start + baseSize);
+    let lo = 0;
+    let hi = 0;
+    for (let i = start; i < end; i++) {
+      const v = data[i];
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    min0[b] = lo;
+    max0[b] = hi;
+  }
+  const levels: PeakLevel[] = [{ samplesPerBucket: baseSize, bucketCount: baseCount, min: min0, max: max0 }];
+  for (let l = 1; l < PEAK_BUCKETS.length; l++) {
+    const prev = levels[l - 1];
+    const ratio = PEAK_BUCKETS[l] / prev.samplesPerBucket;
+    const count = Math.max(1, Math.ceil(prev.bucketCount / ratio));
+    const min = new Float32Array(count);
+    const max = new Float32Array(count);
+    for (let b = 0; b < count; b++) {
+      const s = b * ratio;
+      const e = Math.min(prev.bucketCount, s + ratio);
+      let lo = 0;
+      let hi = 0;
+      for (let i = s; i < e; i++) {
+        if (prev.min[i] < lo) lo = prev.min[i];
+        if (prev.max[i] > hi) hi = prev.max[i];
+      }
+      min[b] = lo;
+      max[b] = hi;
+    }
+    levels.push({ samplesPerBucket: PEAK_BUCKETS[l], bucketCount: count, min, max });
+  }
+  return levels;
+}
+
+/** Build or retrieve cached multi-resolution waveform peaks for an AudioBuffer (single pass, O(N) once). */
+export function getWaveformMipmap(audio: AudioBuffer): WaveformMipmap {
+  const existing = peakCache.get(audio);
+  if (existing) return existing;
+  const chCount = Math.max(1, Math.min(2, audio.numberOfChannels || 1));
+  const channelLevels: PeakLevel[][] = [];
+  let lengthSamples = audio.length || 0;
+  for (let ch = 0; ch < chCount; ch++) {
+    const chData = audio.getChannelData(ch);
+    if (chData.length > lengthSamples) lengthSamples = chData.length;
+    channelLevels.push(buildChannelLevels(chData));
+  }
+  let combined: PeakLevel[];
+  if (chCount === 1) {
+    combined = channelLevels[0];
+  } else {
+    combined = PEAK_BUCKETS.map((samplesPerBucket, idx) => {
+      const l = channelLevels[0][idx];
+      const r = channelLevels[1][idx];
+      const count = l.bucketCount;
+      const min = new Float32Array(count);
+      const max = new Float32Array(count);
+      for (let i = 0; i < count; i++) {
+        min[i] = Math.min(l.min[i], r.min[i]);
+        max[i] = Math.max(l.max[i], r.max[i]);
+      }
+      return { samplesPerBucket, bucketCount: count, min, max };
+    });
+  }
+  const mip: WaveformMipmap = {
+    sampleRate: audio.sampleRate,
+    lengthSamples,
+    duration: audio.duration || (audio.sampleRate > 0 ? lengthSamples / audio.sampleRate : 0),
+    channels: chCount,
+    levels: combined,
+    channelLevels,
+  };
+  peakCache.set(audio, mip);
+  return mip;
+}
+
+export function getWaveformMipmapById(audioId: string): WaveformMipmap | undefined {
+  const cached = peakById.get(audioId);
+  if (cached) return cached;
+  const audio = samples.get(audioId);
+  if (!audio) return undefined;
+  const mip = getWaveformMipmap(audio);
+  peakById.set(audioId, mip);
+  return mip;
+}
+
+/** Choose coarsest mip level with samplesPerBucket <= samplesPerPixel. */
+export function pickPeakLevel(levels: readonly PeakLevel[], samplesPerPixel: number): PeakLevel {
+  let chosen = levels[0];
+  for (let i = 1; i < levels.length; i++) {
+    if (levels[i].samplesPerBucket <= samplesPerPixel) chosen = levels[i];
+    else break;
+  }
+  return chosen;
+}
+
+/** Read peak amplitude in [0, 1] over sample range [s0, s1) from a precomputed mip level. */
+export function samplePeakRange(level: PeakLevel, s0: number, s1: number): { min: number; max: number; absPeak: number } {
+  if (s1 <= s0 || level.bucketCount === 0) return { min: 0, max: 0, absPeak: 0 };
+  const b0 = Math.max(0, Math.min(level.bucketCount - 1, Math.floor(s0 / level.samplesPerBucket)));
+  const b1 = Math.max(b0 + 1, Math.min(level.bucketCount, Math.ceil(s1 / level.samplesPerBucket)));
+  let lo = 0;
+  let hi = 0;
+  for (let b = b0; b < b1; b++) {
+    if (level.min[b] < lo) lo = level.min[b];
+    if (level.max[b] > hi) hi = level.max[b];
+  }
+  return { min: lo, max: hi, absPeak: Math.max(Math.abs(lo), Math.abs(hi)) };
+}
+
+/**
+ * Draw ONLY the visible horizontal slice of an audio clip's waveform onto a canvas
+ * using cached multi-resolution peaks (never rescans the raw AudioBuffer per frame).
+ */
+export function drawWaveformSlice(
+  canvas: HTMLCanvasElement,
+  peaks: WaveformMipmap,
+  offsetSec: number,
+  durationSec: number,
+  visibleStartSec: number,
+  visibleEndSec: number,
+  opts: { color?: string; stereo?: boolean } = {},
+): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  const startSec = Math.max(0, visibleStartSec);
+  const endSec = Math.min(durationSec, visibleEndSec);
+  if (w <= 0 || h <= 0 || endSec <= startSec) return;
+
+  const s0 = (offsetSec + startSec) * peaks.sampleRate;
+  const s1 = (offsetSec + endSec) * peaks.sampleRate;
+  const spp = Math.max(1, (s1 - s0) / w);
+  const color = opts.color ?? "#e8e3d9";
+  ctx.fillStyle = color;
+
+  const isStereo = (opts.stereo ?? true) && peaks.channels >= 2 && h >= 20;
+  if (isStereo) {
+    const halfH = h / 2;
+    const midL = halfH * 0.5;
+    const midR = halfH + halfH * 0.5;
+    const amp = halfH * 0.44;
+    const lvlL = pickPeakLevel(peaks.channelLevels[0], spp);
+    const lvlR = pickPeakLevel(peaks.channelLevels[1], spp);
+    for (let x = 0; x < w; x++) {
+      const a = s0 + (x / w) * (s1 - s0);
+      const b = s0 + ((x + 1) / w) * (s1 - s0);
+      if (a >= peaks.lengthSamples) break;
+      const pL = samplePeakRange(lvlL, a, Math.min(peaks.lengthSamples, b));
+      const pR = samplePeakRange(lvlR, a, Math.min(peaks.lengthSamples, b));
+      const barL = Math.max(0.8, Math.sqrt(pL.absPeak) * amp);
+      const barR = Math.max(0.8, Math.sqrt(pR.absPeak) * amp);
+      ctx.fillRect(x, midL - barL, 1, barL * 2);
+      ctx.fillRect(x, midR - barR, 1, barR * 2);
+    }
+  } else {
+    const mid = h / 2;
+    const amp = h * 0.45;
+    const lvl = pickPeakLevel(peaks.levels, spp);
+    for (let x = 0; x < w; x++) {
+      const a = s0 + (x / w) * (s1 - s0);
+      const b = s0 + ((x + 1) / w) * (s1 - s0);
+      if (a >= peaks.lengthSamples) break;
+      const p = samplePeakRange(lvl, a, Math.min(peaks.lengthSamples, b));
+      const bar = Math.max(0.8, Math.sqrt(p.absPeak) * amp);
+      ctx.fillRect(x, mid - bar, 1, bar * 2);
+    }
+  }
+}
+
 const waveCache = new WeakMap<AudioBuffer, Map<string, string>>();
 export function waveform(c: AudioClip, project: Project) {
   const audio = samples.get(c.audioId);
@@ -149,14 +391,17 @@ export function waveform(c: AudioClip, project: Project) {
     c.offsetSeconds,
     c.startTick,
     c.lengthTicks,
-    JSON.stringify(project.tempoMap),
+    project.tempoMap.map((t) => `${t.tick}@${t.bpm}`).join(","),
   ].join(":");
   if (cache.has(key)) return cache.get(key)!;
-  const data = audio.getChannelData(0);
+  const mip = getWaveformMipmap(audio);
   const tempo = new TempoMap(project.tempoMap);
+  const totalSec = tempo.secondsBetween(c.startTick, c.startTick + c.lengthTicks);
+  const avgSpp = Math.max(1, (totalSec * mip.sampleRate) / 180);
+  const lvl = pickPeakLevel(mip.levels, avgSpp);
   const sampleAt = (x: number) =>
     Math.floor(
-      audio.sampleRate *
+      mip.sampleRate *
         (c.offsetSeconds +
           tempo.secondsBetween(
             c.startTick,
@@ -165,15 +410,14 @@ export function waveform(c: AudioClip, project: Project) {
     );
   let lines = "";
   for (let x = 0; x < 180; x++) {
-    let peak = 0;
-    const end = Math.min(data.length, sampleAt(x + 1));
-    for (let i = sampleAt(x); i < end; i++)
-      peak = Math.max(peak, Math.abs(data[i]));
-    const h = Math.min(12, Math.round(12 * Math.sqrt(peak)));
+    const a = sampleAt(x);
+    const b = Math.min(mip.lengthSamples, sampleAt(x + 1));
+    const { absPeak } = a < mip.lengthSamples ? samplePeakRange(lvl, a, b) : { absPeak: 0 };
+    const h = Math.min(12, Math.round(12 * Math.sqrt(absPeak)));
     lines += "M" + x + " " + (12 - h) + "V" + (12 + h);
   }
   const svg = `<svg class="waveform" viewBox="0 0 180 24" width="100%" height="24" preserveAspectRatio="none" aria-hidden="true"><path stroke="currentColor" d="${lines}"/></svg>`;
-  if (cache.size >= 32) cache.clear();
+  if (cache.size >= 64) cache.clear();
   cache.set(key, svg);
   waveCache.set(audio, cache);
   return svg;
@@ -186,10 +430,11 @@ function makeAudioClip(
   audioId: string,
 ): AudioClip {
   const tempo = new TempoMap(p.tempoMap);
+  const safeSeconds = Math.max(0, seconds);
   const lengthTicks = Math.max(
     1,
     Math.round(
-      tempo.secondsToTick(tempo.tickToSeconds(startTick) + Math.max(0, seconds)) -
+      tempo.secondsToTick(tempo.tickToSeconds(startTick) + safeSeconds) -
         startTick,
     ),
   );
@@ -200,6 +445,8 @@ function makeAudioClip(
     offsetSeconds: 0,
     startTick,
     lengthTicks,
+    recordedBpm: bpmAt(p, startTick),
+    sourceDurationSeconds: Math.round(safeSeconds * 1000) / 1000,
   };
 }
 
@@ -241,21 +488,50 @@ function canOverdubOnTrack(
   );
 }
 
-async function addTake(
+export interface AddTakeOptions {
+  targetTrackId?: string;
+  fx?: Effects;
+  parentTrackId?: string;
+  compGroupId?: string;
+  passNumber?: number;
+  recordedAt?: number;
+  offsetCompensationMs?: number;
+  latencySource?: "measured" | "reported" | "estimated" | "manual";
+  forceNewTrack?: boolean;
+  silentStatus?: boolean;
+}
+
+export async function addTake(
   host: Host,
   p: Project,
   tick: number,
   data: ArrayBuffer,
   mime: string,
   name: string,
-  opts?: { targetTrackId?: string; fx?: Effects },
-) {
+  opts?: AddTakeOptions,
+): Promise<{ trackId: string; clipId: string; audioId: string }> {
   if (!host.db) throw Error("Local audio storage is unavailable.");
   const buffer = await decode(data.slice(0));
   if (buffer.duration > 600.01) throw Error("Choose a file under ten minutes.");
   const id = crypto.randomUUID();
-  const clip = makeAudioClip(p, tick, buffer.duration, id);
-  const target = opts?.targetTrackId
+  const tempo = new TempoMap(p.tempoMap);
+  let clip: AudioClip = makeAudioClip(p, tick, buffer.duration, id);
+  clip.name = name.slice(0, 80);
+  clip.takeId = "take-" + crypto.randomUUID().slice(0, 8);
+  clip.recordedAt = opts?.recordedAt ?? Date.now();
+  if (opts?.parentTrackId) clip.parentTrackId = opts.parentTrackId;
+  if (opts?.compGroupId) clip.compGroupId = opts.compGroupId;
+  if (opts?.passNumber !== undefined) clip.passNumber = opts.passNumber;
+  if (opts?.offsetCompensationMs) {
+    clip = applyOffsetCompensationNonDestructive(
+      clip,
+      opts.offsetCompensationMs,
+      tempo,
+      opts.latencySource ?? "manual",
+      tick,
+    );
+  }
+  const target = !opts?.forceNewTrack && opts?.targetTrackId
     ? p.tracks.find((t) => t.id === opts.targetTrackId)
     : undefined;
   const overdub = Boolean(
@@ -264,14 +540,18 @@ async function addTake(
   if (!overdub && p.tracks.length >= LIMITS.tracks) {
     throw Error("Track limit reached.");
   }
-  if (host.project() !== p)
+  if (host.project().id !== p.id)
     throw Error("Project changed during import. Please try again.");
+  // Persist raw audio to IndexedDB FIRST so earlier material stays untouched if storage fails.
   await host.db.putAudio(id, data, mime);
-  if (host.project() !== p)
+  if (host.project().id !== p.id) {
+    await host.db.deleteAudioIfUnreferenced(id).catch(() => {});
     throw Error("Project changed during import. Please try again.");
+  }
   samples.set(id, buffer);
 
   if (overdub && target) {
+    let createdTrackId = target.id;
     host.change((song) => {
       const liveTarget = song.tracks.find(
         (t) => t.id === target.id && t.kind === "audio",
@@ -280,38 +560,51 @@ async function addTake(
         liveTarget &&
         canOverdubOnTrack(liveTarget, clip.startTick, clip.lengthTicks)
       ) {
+        if (!clip.parentTrackId) clip.parentTrackId = liveTarget.id;
         liveTarget.clips.push(clip);
         liveTarget.clips.sort((a, b) => a.startTick - b.startTick);
       } else {
-        song.tracks.push(takeTrack(song, tick, buffer.duration, name, id, opts?.fx));
+        const fallback = takeTrack(song, tick, buffer.duration, name, id, opts?.fx);
+        fallback.clips = [clip];
+        if (opts?.compGroupId) fallback.compGroupId = opts.compGroupId;
+        createdTrackId = fallback.id;
+        song.tracks.push(fallback);
       }
     }, "Recorded onto " + target.name);
-    host.select(target.id, clip.id);
+    host.select(createdTrackId, clip.id);
     host.seek(tick);
     host.render();
-    host.status(
-      "Recorded onto " +
-        target.name +
-        " · Compare with Solo or Mute, then save the project.",
-    );
-    return;
+    if (!opts?.silentStatus) {
+      host.status(
+        "Recorded onto " +
+          target.name +
+          " · Compare with Solo or Mute, then save the project.",
+      );
+    }
+    return { trackId: createdTrackId, clipId: clip.id, audioId: id };
   }
 
   const track = takeTrack(p, tick, buffer.duration, name, id, opts?.fx);
+  if (!clip.parentTrackId) clip.parentTrackId = opts?.parentTrackId ?? track.id;
+  track.clips = [clip];
+  if (opts?.compGroupId) track.compGroupId = opts.compGroupId;
   host.change((song) => song.tracks.push(track), "Added " + name);
-  host.select(track.id, track.clips[0].id);
+  host.select(track.id, clip.id);
   host.seek(tick);
   host.render();
-  const overlapNote =
-    opts?.targetTrackId && target
-      ? " (placed on new track to avoid overlap)"
-      : "";
-  host.status(
-    "Added " +
-      name +
-      overlapNote +
-      " · Compare with Solo or Mute, then save the project.",
-  );
+  if (!opts?.silentStatus) {
+    const overlapNote =
+      opts?.targetTrackId && target
+        ? " (placed on new track to avoid overlap)"
+        : "";
+    host.status(
+      "Added " +
+        name +
+        overlapNote +
+        " · Compare with Solo or Mute, then save the project.",
+    );
+  }
+  return { trackId: track.id, clipId: clip.id, audioId: id };
 }
 
 function saveFile(name: string, data: ArrayBuffer) {
@@ -355,6 +648,13 @@ async function record(host: Host) {
     ).join("") + "</optgroup>",
   ).join("");
 
+  const meterMap = new MeterMap(p.timeSignatures);
+  const startBar = meterMap.barBeatAt(startTick).bar;
+  if (!rigPrefs.punchEnabled) {
+    rigPrefs.punchInBar = startBar;
+    rigPrefs.punchOutBar = startBar + 2;
+  }
+
   const dialog = document.createElement("dialog");
   dialog.id = "record-dialog";
   dialog.className = "live-rig-dialog";
@@ -385,12 +685,16 @@ async function record(host: Host) {
           </div>
           <div class="tuner-scale"><span>-50¢</span><span>0</span><span>+50¢</span></div>
         </div>
+        <div class="rig-hw-meta" id="rig-hw-meta" aria-live="polite">
+          <span class="rig-meta-chip" id="rig-granted-chip">Input: awaiting access</span>
+          <span class="rig-meta-chip" id="rig-latency-chip">Latency: reported unavailable</span>
+        </div>
       </section>
 
       <section class="rig-controls" aria-label="Input and monitoring controls">
         <div class="input-meter-wrap">
           <div class="input-meter-head">
-            <span class="rig-field-label">Input Level</span>
+            <span class="rig-field-label">Input Level <small id="rig-peak-hold" class="rig-peak-hold">Peak -∞ dB</small></span>
             <button type="button" class="clip-led" id="rig-clip-led" title="Click to clear clip indicator">CLIP</button>
           </div>
           <div class="input-meter-row">
@@ -407,7 +711,15 @@ async function record(host: Host) {
             <span class="rig-field-label">Audio Interface / Mic</span>
             <select id="input-device" class="rig-device-select"><option value="">System default</option></select>
           </label>
+          <label class="rig-field rig-field-narrow">
+            <span class="rig-field-label">Channels</span>
+            <select id="rig-channels" class="rig-device-select">
+              <option value="1" ${rigPrefs.channelCount === 1 ? "selected" : ""}>Mono (Ch 1)</option>
+              <option value="2" ${rigPrefs.channelCount === 2 ? "selected" : ""}>Stereo (1–2)</option>
+            </select>
+          </label>
         </div>
+        <small id="rig-device-note" class="rig-inline-note">Device names appear once microphone access is granted.</small>
 
         <div class="rig-routing-row">
           <div class="rig-field">
@@ -418,7 +730,7 @@ async function record(host: Host) {
             </div>
           </div>
           <div class="rig-field">
-            <span class="rig-field-label">Monitor (Use Headphones)</span>
+            <span class="rig-field-label">Monitor (Off by default)</span>
             <div class="rig-monitor-seg" role="group" aria-label="Direct monitor">
               <button type="button" class="rig-seg-btn" data-rig-mon="off" aria-pressed="true">Off</button>
               <button type="button" class="rig-seg-btn" data-rig-mon="dry" aria-pressed="false">Dry</button>
@@ -426,6 +738,7 @@ async function record(host: Host) {
             </div>
           </div>
         </div>
+        <p class="rig-safety-note" id="rig-monitor-warning" hidden>Headphones required to prevent feedback. If your interface has hardware Direct Monitor on, keep software Monitor Off to avoid double monitoring.</p>
 
         <div class="rig-routing-row">
           <label class="rig-field">
@@ -442,22 +755,91 @@ async function record(host: Host) {
           </label>
         </div>
 
-        <small id="rig-tone-help">Live FX saves the preset on new tracks. Audio stays dry. Overdubs keep the existing track’s effects.</small>
+        <small id="rig-tone-help">Records dry PCM by default. Live FX saves as editable track effects; track fader never changes recorded gain.</small>
+
         <div class="rig-sliders">
           <label class="rig-slider-row">
-            <span class="rig-slider-top"><span>Input Gain</span><output class="rig-readout" id="rig-gain-out">${rigPrefs.gainDb >= 0 ? "+" : ""}${rigPrefs.gainDb} dB</output></span>
+            <span class="rig-slider-top"><span>Preamp Input Gain</span><output class="rig-readout" id="rig-gain-out">${rigPrefs.gainDb >= 0 ? "+" : ""}${rigPrefs.gainDb} dB</output></span>
             <input type="range" id="rig-gain" min="-12" max="24" step="1" value="${rigPrefs.gainDb}" />
           </label>
           <label class="rig-slider-row">
-            <span class="rig-slider-top"><span>Latency Trim</span><output class="rig-readout" id="rig-lat-out">${rigPrefs.latencyMs} ms</output></span>
-            <input type="range" id="rig-latency" min="0" max="250" step="1" value="${rigPrefs.latencyMs}" />
+            <span class="rig-slider-top"><span>Monitor Level</span><output class="rig-readout" id="rig-mon-gain-out">${rigPrefs.monitorGainDb >= 0 ? "+" : ""}${rigPrefs.monitorGainDb} dB</output></span>
+            <input type="range" id="rig-mon-gain" min="-36" max="6" step="1" value="${rigPrefs.monitorGainDb}" />
           </label>
         </div>
 
-        <label class="rig-overdub-row">
-          <input type="checkbox" id="rig-overdub" ${canSelectOverdub && rigPrefs.overdub ? "checked" : ""} ${canSelectOverdub ? "" : "disabled"} />
-          <span>${canSelectOverdub ? `Overdub on "${escape(selectedTrack!.name)}"` : "Records onto a new Audio track"}</span>
-        </label>
+        <div class="rig-sliders">
+          <label class="rig-slider-row">
+            <span class="rig-slider-top"><span>Playback Click Level</span><output class="rig-readout" id="rig-click-out">${Math.round(rigPrefs.clickLevel * 100)}%</output></span>
+            <input type="range" id="rig-click-level" min="0" max="150" step="5" value="${Math.round(rigPrefs.clickLevel * 100)}" />
+          </label>
+          <label class="rig-slider-row">
+            <span class="rig-slider-top">
+              <span>Input Offset (+ late)</span>
+              <span class="rig-lat-actions">
+                <output class="rig-readout" id="rig-lat-out">${rigPrefs.latencyMs >= 0 ? "+" : ""}${rigPrefs.latencyMs} ms</output>
+                <button type="button" class="rig-mini-btn" id="rig-lat-measure" title="Play loopback calibration click">Measure</button>
+                <button type="button" class="rig-mini-btn" id="rig-lat-reset" title="Reset offset compensation to 0 ms">Reset</button>
+              </span>
+            </span>
+            <input type="range" id="rig-latency" min="-100" max="250" step="1" value="${rigPrefs.latencyMs}" />
+          </label>
+        </div>
+
+        <div class="rig-punch-grid" aria-label="Punch and loop recording">
+          <label class="rig-check-chip">
+            <input type="checkbox" id="rig-punch" ${rigPrefs.punchEnabled ? "checked" : ""} />
+            <span>Punch</span>
+          </label>
+          <label class="rig-num-chip">
+            <span>In Bar</span>
+            <input type="number" id="rig-punch-in" min="1" max="512" step="1" value="${rigPrefs.punchInBar}" ${rigPrefs.punchEnabled ? "" : "disabled"} />
+          </label>
+          <label class="rig-num-chip">
+            <span>Out Bar</span>
+            <input type="number" id="rig-punch-out" min="2" max="513" step="1" value="${rigPrefs.punchOutBar}" ${rigPrefs.punchEnabled ? "" : "disabled"} />
+          </label>
+          <label class="rig-check-chip">
+            <input type="checkbox" id="rig-loop-rec" ${rigPrefs.loopRecording ? "checked" : ""} ${rigPrefs.punchEnabled ? "" : "disabled"} />
+            <span>Loop Takes</span>
+          </label>
+          <label class="rig-num-chip">
+            <span>Pre</span>
+            <select id="rig-preroll">
+              <option value="0" ${rigPrefs.preRollBars === 0 ? "selected" : ""}>0b</option>
+              <option value="1" ${rigPrefs.preRollBars === 1 ? "selected" : ""}>1b</option>
+              <option value="2" ${rigPrefs.preRollBars === 2 ? "selected" : ""}>2b</option>
+            </select>
+          </label>
+          <label class="rig-num-chip">
+            <span>Post</span>
+            <select id="rig-postroll">
+              <option value="0" ${rigPrefs.postRollBars === 0 ? "selected" : ""}>0b</option>
+              <option value="1" ${rigPrefs.postRollBars === 1 ? "selected" : ""}>1b</option>
+              <option value="2" ${rigPrefs.postRollBars === 2 ? "selected" : ""}>2b</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="rig-options-row">
+          <label class="rig-overdub-row">
+            <input type="checkbox" id="rig-overdub" ${canSelectOverdub && rigPrefs.overdub ? "checked" : ""} ${canSelectOverdub ? "" : "disabled"} />
+            <span>${canSelectOverdub ? `Overdub on "${escape(selectedTrack!.name)}"` : "Records onto a new Audio track"}</span>
+          </label>
+          <label class="rig-overdub-row">
+            <input type="checkbox" id="rig-unprocessed" ${rigPrefs.unprocessed ? "checked" : ""} />
+            <span>Unprocessed music input</span>
+          </label>
+        </div>
+
+        <details class="rig-guide">
+          <summary>First-verse quick guide (no feedback, non-destructive)</summary>
+          <ol>
+            <li>Put on headphones before enabling Dry or Live FX monitoring (or leave Monitor Off if your interface has hardware direct monitoring).</li>
+            <li>Set Preamp Input Gain so loud strums or vocals peak around -12 to -6 dB without lighting CLIP.</li>
+            <li>Use 1-bar Count-in (plus Punch + Loop Takes for repeated chorus passes). Raw dry PCM is always preserved; adjust offset or comp takes later in the Takes tab.</li>
+          </ol>
+        </details>
       </section>
     </div>
 
@@ -473,6 +855,12 @@ async function record(host: Host) {
   dialog.showModal();
 
   const device = element<HTMLSelectElement>("input-device");
+  const channelsSelect = element<HTMLSelectElement>("rig-channels");
+  const deviceNote = element("rig-device-note");
+  const grantedChip = element("rig-granted-chip");
+  const latencyChip = element("rig-latency-chip");
+  const monitorWarning = element("rig-monitor-warning");
+  const peakHoldEl = element("rig-peak-hold");
   const state = element("record-state");
   const meter = element<HTMLMeterElement>("input-level");
   const meterRms = element("rig-meter-rms");
@@ -486,10 +874,23 @@ async function record(host: Host) {
   const tunerNeedle = element("tuner-needle");
   const presetSelect = element<HTMLSelectElement>("rig-preset");
   const countInSelect = element<HTMLSelectElement>("rig-count-in");
+  const preRollSelect = element<HTMLSelectElement>("rig-preroll");
+  const postRollSelect = element<HTMLSelectElement>("rig-postroll");
+  const punchInput = element<HTMLInputElement>("rig-punch");
+  const punchInInput = element<HTMLInputElement>("rig-punch-in");
+  const punchOutInput = element<HTMLInputElement>("rig-punch-out");
+  const loopRecInput = element<HTMLInputElement>("rig-loop-rec");
+  const unprocessedInput = element<HTMLInputElement>("rig-unprocessed");
   const gainInput = element<HTMLInputElement>("rig-gain");
   const gainOut = element("rig-gain-out");
+  const monGainInput = element<HTMLInputElement>("rig-mon-gain");
+  const monGainOut = element("rig-mon-gain-out");
+  const clickLevelInput = element<HTMLInputElement>("rig-click-level");
+  const clickOut = element("rig-click-out");
   const latencyInput = element<HTMLInputElement>("rig-latency");
   const latencyOut = element("rig-lat-out");
+  const latResetBtn = element<HTMLButtonElement>("rig-lat-reset");
+  const latMeasureBtn = element<HTMLButtonElement>("rig-lat-measure");
   const overdubInput = element<HTMLInputElement>("rig-overdub");
   const start = element<HTMLButtonElement>("start-take");
   const end = element<HTMLButtonElement>("end-take");
@@ -497,18 +898,23 @@ async function record(host: Host) {
   const discard = element<HTMLButtonElement>("discard-take");
   const closeX = element<HTMLButtonElement>("rig-close-x");
 
-  const chunks: Float32Array[] = [];
+  const chunksL: Float32Array[] = [];
+  const chunksR: Float32Array[] = [];
   let session: LiveInputSession | undefined;
   let sink: WebAudioSink | undefined;
   let backing: Transport | undefined;
+  let countInHandles: unknown[] = [];
   let worklet: AudioWorkletNode | undefined;
   let workletLoaded = false;
   let timer: number | undefined;
   let tunerRaf: number | undefined;
   let clipTimer: number | undefined;
+  let peakHold = 0;
+  let peakHoldTime = 0;
   let recording = false;
   let complete = false;
   let released = false;
+  let activePlan = computeRecordingPlan({ project: p, cursorTick: startTick, countInBars: rigPrefs.countInBars });
 
   const setStatus = (text: string, mode: "live" | "recording" | "idle" = "idle") => {
     state.textContent = text;
@@ -516,18 +922,53 @@ async function record(host: Host) {
     state.classList.toggle("is-recording", mode === "recording");
   };
 
+  const updateGrantedAndLatency = (granted?: GrantedInputInfo, latency?: LatencyDisclosure) => {
+    if (granted) {
+      const chLabel = granted.channelCount >= 2 ? `${granted.channelCount}ch stereo` : "1ch mono";
+      const dspLabel = granted.unprocessedGranted ? "raw unprocessed" : "browser DSP active";
+      grantedChip.textContent = `Granted: ${chLabel} · ${Math.round(granted.sampleRate / 100) / 10}kHz · ${dspLabel}`;
+    } else {
+      grantedChip.textContent = "Input: disconnected";
+    }
+    if (latency && latency.reportedMs !== null) {
+      latencyChip.textContent = `Reported audio latency: ${latency.reportedMs} ms · Offset: ${rigPrefs.latencyMs >= 0 ? "+" : ""}${rigPrefs.latencyMs} ms (${rigPrefs.latencySource})`;
+    } else {
+      latencyChip.textContent = `Reported latency: unavailable · Offset: ${rigPrefs.latencyMs >= 0 ? "+" : ""}${rigPrefs.latencyMs} ms (${rigPrefs.latencySource})`;
+    }
+  };
+
   const populateDevices = async (current: LiveInputSession) => {
-    const list = await listAudioInputs();
+    const { inputs, labelsAvailable } = await listAudioInputsDetailed();
     if (current !== session) return;
     const prev = rigPrefs.deviceId || device.value;
     device.innerHTML = `<option value="">System default</option>`;
-    for (const d of list) {
+    for (const d of inputs) {
       if (d.deviceId && d.deviceId !== "default") {
         device.add(new Option(d.label, d.deviceId));
       }
     }
     if (prev && [...device.options].some((o) => o.value === prev)) {
       device.value = prev;
+    }
+    deviceNote.textContent = labelsAvailable
+      ? `${inputs.length} audio input${inputs.length === 1 ? "" : "s"} detected.`
+      : "Browser hid device labels (grant microphone access to list hardware names).";
+  };
+
+  const onVisibilityChange = () => {
+    if (document.visibilityState === "hidden" && !complete) {
+      if (recording && worklet) {
+        worklet.port.postMessage("end");
+        host.status("Tab backgrounded — finalizing captured audio.", true);
+      } else if (session && rigPrefs.monitor !== "off") {
+        // Safety: mute software monitoring if tab is backgrounded; never silently re-enable.
+        rigPrefs.monitor = "off";
+        session.setMonitor("off");
+        for (const b of dialog.querySelectorAll<HTMLButtonElement>("[data-rig-mon]")) {
+          b.setAttribute("aria-pressed", String(b.dataset.rigMon === "off"));
+        }
+        monitorWarning.hidden = true;
+      }
     }
   };
 
@@ -537,6 +978,8 @@ async function record(host: Host) {
       clearInterval(timer);
       timer = undefined;
     }
+    for (const h of countInHandles) sink?.cancel(h);
+    countInHandles = [];
     backing?.dispose();
     backing = undefined;
     if (worklet) {
@@ -551,7 +994,8 @@ async function record(host: Host) {
       }
       worklet = undefined;
     }
-    chunks.length = 0;
+    chunksL.length = 0;
+    chunksR.length = 0;
     const recBtn = document.getElementById("record");
     recBtn?.setAttribute("aria-pressed", "false");
     recBtn?.classList.remove("is-recording");
@@ -561,6 +1005,7 @@ async function record(host: Host) {
     end.disabled = true;
     retake.disabled = true;
     device.disabled = false;
+    channelsSelect.disabled = false;
     discard.textContent = "Close";
   };
 
@@ -576,6 +1021,7 @@ async function record(host: Host) {
       clearTimeout(clipTimer);
       clipTimer = undefined;
     }
+    document.removeEventListener("visibilitychange", onVisibilityChange);
     session?.close();
     session = undefined;
     sink = undefined;
@@ -592,8 +1038,14 @@ async function record(host: Host) {
 
   const fail = (error: unknown) => {
     if (complete) return;
-    close();
-    host.status(error instanceof Error ? error.message : String(error), true);
+    const info = classifyInputError(error);
+    if (info.code === "aborted") {
+      close();
+      return;
+    }
+    setStatus(info.message, "idle");
+    updateGrantedAndLatency(undefined, undefined);
+    host.status(`${info.message} ${info.recovery}`, true);
   };
 
   const activeFx = () => monitorEffects(rigPrefs.monitor, rigPrefs.preset);
@@ -611,8 +1063,16 @@ async function record(host: Host) {
         if (recording && worklet) {
           end.disabled = retake.disabled = true;
           worklet.port.postMessage("end");
-          host.status("Input disconnected. Saving the captured audio.", true);
-        } else fail(Error("Audio input disconnected. Reconnect it and reopen the rig."));
+          host.status("Input disconnected. Saving captured audio without auto-reconnecting.", true);
+        } else {
+          // Never silently reconnect a lost input.
+          current.close();
+          session = undefined;
+          start.disabled = true;
+          setStatus("Input disconnected — reconnect manually", "idle");
+          updateGrantedAndLatency(undefined, undefined);
+          host.status("Audio input disconnected. Reconnect your device and select an input.", true);
+        }
       },
       buildFxChain: (ctx, opts) => {
         const input = ctx.createGain();
@@ -634,17 +1094,22 @@ async function record(host: Host) {
       const info = await current.open({
         deviceId: rigPrefs.deviceId || undefined,
         mode: rigPrefs.mode,
+        channelCount: rigPrefs.channelCount,
+        unprocessed: rigPrefs.unprocessed,
         gainDb: rigPrefs.gainDb,
+        monitorGainDb: rigPrefs.monitorGainDb,
         monitor: "off",
       });
       if (current !== session) return false;
       current.setGainDb(rigPrefs.gainDb);
+      current.setMonitorGainDb(rigPrefs.monitorGainDb);
       current.setMonitor(rigPrefs.monitor, activeFx());
       const ctx = current.getAudioContext();
       if (!ctx) throw Error("Audio input is not ready.");
       sink = new WebAudioSink(ctx);
       await populateDevices(current);
       if (current !== session) return false;
+      updateGrantedAndLatency(info.granted, info.latency);
       start.disabled = false;
       setStatus(`Live · ${info.deviceLabel}`, "live");
       return true;
@@ -668,6 +1133,14 @@ async function record(host: Host) {
         meter.value = Math.min(1, reading.peak);
         meterPeak.style.setProperty("--peak", `${peakPct}%`);
         meterRms.style.setProperty("--rms", `${rmsPct}%`);
+        const nowMs = performance.now();
+        if (reading.peak >= peakHold || nowMs - peakHoldTime > 1500) {
+          peakHold = reading.peak;
+          peakHoldTime = nowMs;
+        }
+        const db = peakHold > 1e-5 ? Math.max(-60, Math.round(20 * Math.log10(peakHold))) : null;
+        peakHoldEl.textContent = db !== null ? `Peak ${db} dB` : "Peak -∞ dB";
+
         if (reading.clipping) {
           clipLed.classList.add("is-clipping");
           if (clipTimer !== undefined) clearTimeout(clipTimer);
@@ -705,10 +1178,23 @@ async function record(host: Host) {
     tunerRaf = requestAnimationFrame(tickLoop);
   };
 
-  clipLed.onclick = () => clipLed.classList.remove("is-clipping");
+  clipLed.onclick = () => {
+    clipLed.classList.remove("is-clipping");
+    peakHold = 0;
+  };
 
   device.onchange = () => {
     rigPrefs.deviceId = device.value;
+    if (!recording) void openPreview().catch(fail);
+  };
+
+  channelsSelect.onchange = () => {
+    rigPrefs.channelCount = Number(channelsSelect.value) === 2 ? 2 : 1;
+    if (!recording) void openPreview().catch(fail);
+  };
+
+  unprocessedInput.onchange = () => {
+    rigPrefs.unprocessed = unprocessedInput.checked;
     if (!recording) void openPreview().catch(fail);
   };
 
@@ -729,6 +1215,7 @@ async function record(host: Host) {
       for (const b of dialog.querySelectorAll<HTMLButtonElement>("[data-rig-mon]")) {
         b.setAttribute("aria-pressed", String(b === btn));
       }
+      monitorWarning.hidden = rigPrefs.monitor === "off";
       session?.setMonitor(rigPrefs.monitor, activeFx());
     };
   }
@@ -745,15 +1232,135 @@ async function record(host: Host) {
     if (countInEl) countInEl.checked = rigPrefs.countInBars > 0;
   };
 
+  preRollSelect.onchange = () => {
+    rigPrefs.preRollBars = Math.max(0, Math.min(2, Number(preRollSelect.value) || 0));
+  };
+
+  postRollSelect.onchange = () => {
+    rigPrefs.postRollBars = Math.max(0, Math.min(2, Number(postRollSelect.value) || 0));
+  };
+
+  punchInput.onchange = () => {
+    rigPrefs.punchEnabled = punchInput.checked;
+    punchInInput.disabled = !rigPrefs.punchEnabled;
+    punchOutInput.disabled = !rigPrefs.punchEnabled;
+    loopRecInput.disabled = !rigPrefs.punchEnabled;
+    if (!rigPrefs.punchEnabled) {
+      rigPrefs.loopRecording = false;
+      loopRecInput.checked = false;
+    }
+  };
+
+  punchInInput.onchange = () => {
+    const v = Math.max(1, Math.round(Number(punchInInput.value) || 1));
+    rigPrefs.punchInBar = v;
+    if (rigPrefs.punchOutBar <= v) {
+      rigPrefs.punchOutBar = v + 1;
+      punchOutInput.value = String(rigPrefs.punchOutBar);
+    }
+  };
+
+  punchOutInput.onchange = () => {
+    const v = Math.max(rigPrefs.punchInBar + 1, Math.round(Number(punchOutInput.value) || rigPrefs.punchInBar + 1));
+    rigPrefs.punchOutBar = v;
+    punchOutInput.value = String(v);
+  };
+
+  loopRecInput.onchange = () => {
+    rigPrefs.loopRecording = loopRecInput.checked;
+  };
+
   gainInput.oninput = () => {
     rigPrefs.gainDb = Number(gainInput.value);
     gainOut.textContent = `${rigPrefs.gainDb >= 0 ? "+" : ""}${rigPrefs.gainDb} dB`;
     session?.setGainDb(rigPrefs.gainDb);
   };
 
+  monGainInput.oninput = () => {
+    rigPrefs.monitorGainDb = Number(monGainInput.value);
+    monGainOut.textContent = `${rigPrefs.monitorGainDb >= 0 ? "+" : ""}${rigPrefs.monitorGainDb} dB`;
+    session?.setMonitorGainDb(rigPrefs.monitorGainDb);
+  };
+
+  clickLevelInput.oninput = () => {
+    const pct = Math.max(0, Math.min(150, Number(clickLevelInput.value) || 0));
+    rigPrefs.clickLevel = pct / 100;
+    clickOut.textContent = `${pct}%`;
+    backing?.setClickGain(rigPrefs.clickLevel);
+  };
+
   latencyInput.oninput = () => {
     rigPrefs.latencyMs = Number(latencyInput.value);
-    latencyOut.textContent = `${rigPrefs.latencyMs} ms`;
+    rigPrefs.latencySource = "manual";
+    latencyOut.textContent = `${rigPrefs.latencyMs >= 0 ? "+" : ""}${rigPrefs.latencyMs} ms`;
+    updateGrantedAndLatency(session?.getGrantedInfo(), session?.getLatencyDisclosure());
+  };
+
+  latResetBtn.onclick = () => {
+    rigPrefs.latencyMs = 0;
+    rigPrefs.latencySource = "manual";
+    latencyInput.value = "0";
+    latencyOut.textContent = "+0 ms";
+    updateGrantedAndLatency(session?.getGrantedInfo(), session?.getLatencyDisclosure());
+  };
+
+  latMeasureBtn.onclick = async () => {
+    if (recording || complete || !session?.getInputNode()) return;
+    const ctx = session.getAudioContext();
+    const inputNode = session.getInputNode();
+    if (!ctx || !inputNode) return;
+    latMeasureBtn.disabled = true;
+    setStatus("Measuring loopback latency…", "live");
+    try {
+      if (!workletLoaded) {
+        await ctx.audioWorklet.addModule(new URL("../audio/capture.js", import.meta.url));
+        workletLoaded = true;
+      }
+      const ref = generateLoopbackTestSignal(ctx.sampleRate, 0.5, 0.05);
+      const refBuf = ctx.createBuffer(1, ref.length, ctx.sampleRate);
+      refBuf.copyToChannel(new Float32Array(ref), 0);
+      const cap = new AudioWorkletNode(ctx, "pocket-capture", { channelCount: 1, channelCountMode: "explicit" });
+      const recChunks: Float32Array[] = [];
+      const playAt = ctx.currentTime + 0.08;
+      const done = new Promise<Float32Array>((resolve) => {
+        cap.port.onmessage = ({ data }) => {
+          if (data === "end") {
+            const total = recChunks.reduce((n, c) => n + c.length, 0);
+            const out = new Float32Array(total);
+            let off = 0;
+            for (const c of recChunks) { out.set(c, off); off += c.length; }
+            resolve(out);
+          } else if (data instanceof Float32Array) {
+            recChunks.push(data);
+          }
+        };
+      });
+      inputNode.connect(cap);
+      cap.connect(ctx.destination);
+      cap.port.postMessage({ type: "start", atSeconds: playAt, channels: 1, stopAtSeconds: playAt + 0.5 });
+      const src = ctx.createBufferSource();
+      src.buffer = refBuf;
+      src.connect(ctx.destination);
+      src.start(playAt);
+      const recorded = await done;
+      try { inputNode.disconnect(cap); cap.disconnect(); cap.port.close(); } catch {}
+      const res = measureLoopbackOffsetMs(ref, recorded, ctx.sampleRate, 250);
+      if (res.kind === "measured" && res.measuredMs !== null) {
+        rigPrefs.latencyMs = Math.round(res.measuredMs);
+        rigPrefs.latencySource = "measured";
+        latencyInput.value = String(rigPrefs.latencyMs);
+        latencyOut.textContent = `+${rigPrefs.latencyMs} ms`;
+        setStatus(`Measured loopback: +${res.measuredMs} ms`, "live");
+      } else {
+        setStatus("Loopback click not detected — keep speakers audible or use loopback cable", "live");
+      }
+      updateGrantedAndLatency(session.getGrantedInfo(), session.getLatencyDisclosure());
+    } catch (err) {
+      setStatus("Loopback test failed", "live");
+      host.status(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      latMeasureBtn.disabled = false;
+    }
   };
 
   overdubInput.onchange = () => {
@@ -761,7 +1368,7 @@ async function record(host: Host) {
   };
 
   discard.onclick = () => {
-    if (recording && chunks.length && !confirm("Discard this unsaved take?")) return;
+    if (recording && chunksL.length && !confirm("Discard this unsaved take?")) return;
     close();
     host.status("Live rig closed.");
   };
@@ -771,6 +1378,16 @@ async function record(host: Host) {
     discard.click();
   };
   window.addEventListener("pagehide", close, { once: true });
+  document.addEventListener("visibilitychange", onVisibilityChange);
+
+  const barToTick = (bar1Based: number) => {
+    const b = Math.max(1, Math.round(bar1Based));
+    let tick = 0;
+    for (let i = 1; i < b; i++) {
+      tick += barTicks(meterMap.signatureAt(tick));
+    }
+    return tick;
+  };
 
   async function beginTake() {
     if (complete || released || recording) return;
@@ -779,8 +1396,9 @@ async function record(host: Host) {
     const inputNode = session?.getInputNode();
     if (!ctx || !inputNode || !sink) throw Error("Audio input is not ready.");
     recording = true;
-    chunks.length = 0;
-    start.disabled = device.disabled = true;
+    chunksL.length = 0;
+    chunksR.length = 0;
+    start.disabled = device.disabled = channelsSelect.disabled = true;
     retake.disabled = true;
     discard.textContent = "Cancel";
     setStatus("Preparing take…", "recording");
@@ -797,22 +1415,34 @@ async function record(host: Host) {
     }
     if (complete || !recording) return;
 
+    const grantedCh = session?.getGrantedInfo()?.channelCount ?? 1;
+    const captureChannels: 1 | 2 = rigPrefs.channelCount === 2 && grantedCh >= 2 ? 2 : 1;
+
+    activePlan = computeRecordingPlan({
+      project: p,
+      cursorTick: startTick,
+      preRollBars: rigPrefs.preRollBars,
+      countInBars: rigPrefs.countInBars,
+      postRollBars: rigPrefs.postRollBars,
+      punchEnabled: rigPrefs.punchEnabled,
+      punchInTick: rigPrefs.punchEnabled ? barToTick(rigPrefs.punchInBar) : undefined,
+      punchOutTick: rigPrefs.punchEnabled ? barToTick(rigPrefs.punchOutBar) : undefined,
+      loopRecording: rigPrefs.loopRecording,
+    });
+
     const node = (worklet = new AudioWorkletNode(ctx, "pocket-capture", {
-      channelCount: 1,
+      channelCount: captureChannels,
       channelCountMode: "explicit",
     }));
     node.onprocessorerror = () =>
       fail(Error("Audio processor stopped unexpectedly."));
-    // The capture node taps input gain before the separate monitor effects path.
+    // The capture node taps input gain BEFORE the separate monitor effects path -> raw dry PCM.
     inputNode.connect(node);
     node.connect(ctx.destination);
 
     const tempo = new TempoMap(p.tempoMap);
     const signature = new MeterMap(p.timeSignatures);
-    const sig = signature.signatureAt(startTick);
-    const beat = (beatTicks(sig) * 60) / (tempo.bpmAt(startTick) * p.ppq);
-    const beats = rigPrefs.countInBars * sig.numerator;
-    const lead = 0.15 + beats * beat;
+    const lead = 0.15 + activePlan.countInSeconds;
 
     backing = new Transport({
       clock: () => ctx.currentTime,
@@ -823,14 +1453,31 @@ async function record(host: Host) {
       startLatencySeconds: lead,
     });
     backing.setMetronome(host.click());
-    backing.seek(startTick);
-    const at = ctx.currentTime + lead;
-    backing.play();
-    for (let i = 0; i < beats; i++) {
-      sink.schedule(
-        { kind: "click", tick: 0, accent: i % sig.numerator === 0 },
-        at - (beats - i) * beat,
-        0.05,
+    backing.setClickGain(rigPrefs.clickLevel);
+    if (activePlan.loopRecording && activePlan.recordEndTick !== null) {
+      backing.setLoop({ startTick: activePlan.recordStartTick, endTick: activePlan.recordEndTick });
+    } else if (activePlan.playbackEndTick !== null) {
+      backing.setEndTick(activePlan.playbackEndTick);
+    }
+    backing.seek(activePlan.playbackStartTick);
+
+    // Capture a single shared AudioContext timestamp for bit-exact backing & worklet alignment.
+    const playbackDownbeatAt = ctx.currentTime + lead;
+    const captureStartAt = playbackDownbeatAt + activePlan.preRollSeconds;
+    const captureStopAt = !activePlan.loopRecording && activePlan.passDurationSeconds !== null
+      ? captureStartAt + activePlan.passDurationSeconds
+      : undefined;
+
+    backing.play(playbackDownbeatAt);
+    for (const h of countInHandles) sink.cancel(h);
+    countInHandles = [];
+    for (const click of activePlan.countInClicks) {
+      countInHandles.push(
+        sink.schedule(
+          { kind: "click", tick: 0, accent: click.accent, gain: rigPrefs.clickLevel },
+          playbackDownbeatAt + click.offsetFromPlaybackStartSeconds,
+          0.05,
+        ),
       );
     }
 
@@ -840,60 +1487,115 @@ async function record(host: Host) {
     start.classList.add("is-recording");
     start.setAttribute("aria-pressed", "true");
 
+    const concat = (arr: Float32Array[]) => {
+      const out = new Float32Array(arr.reduce((n, c) => n + c.length, 0));
+      let off = 0;
+      for (const c of arr) { out.set(c, off); off += c.length; }
+      return out;
+    };
+
     node.port.onmessage = ({ data }) => {
       if (complete || !recording) return;
       if (data === "end") {
         end.disabled = retake.disabled = discard.disabled = true;
-        setStatus("Saving local take…", "idle");
-        const captured = chunks.slice();
+        setStatus("Writing take to local storage…", "idle");
+        const capturedL = concat(chunksL);
+        const capturedR = captureChannels === 2 ? concat(chunksR) : null;
+        const rawChannels = capturedR ? [capturedL, capturedR] : [capturedL];
         stopTake();
-        const rawPcm = new Float32Array(
-          captured.reduce((n, chunk) => n + chunk.length, 0),
-        );
-        let offset = 0;
-        for (const chunk of captured) {
-          rawPcm.set(chunk, offset);
-          offset += chunk.length;
-        }
-        const pcm = trimLatencyOffset(rawPcm, ctx.sampleRate, rigPrefs.latencyMs);
-        if (!pcm.length) {
+
+        if (!capturedL.length) {
           setStatus("Take was empty — ready to try again.", "live");
           discard.disabled = false;
           return;
         }
-        const name =
+
+        const baseName =
           (rigPrefs.mode === "instrument" ? "Guitar Take " : "Mic Take ") +
           (p.tracks.filter((t) => t.kind === "audio").length + 1);
-        const wav = encodeWav([pcm], ctx.sampleRate);
         const targetTrackId =
           canSelectOverdub && overdubInput.checked ? selectedTrack?.id : undefined;
         const trackFx = activeFx();
+        const recordedAt = Date.now();
+        const compGroupId = activePlan.loopRecording ? "comp-" + crypto.randomUUID().slice(0, 8) : undefined;
+        const offsetMs = rigPrefs.latencyMs;
+        const latSource = rigPrefs.latencySource;
+
         releaseAll();
         start.disabled = device.disabled = true;
-        void addTake(host, p, startTick, wav, "audio/wav", name, {
-          targetTrackId,
-          fx: trackFx,
-        })
+
+        const saveWork = async () => {
+          if (activePlan.loopRecording && activePlan.passDurationSeconds !== null) {
+            const passes = sliceLoopPasses(rawChannels, ctx.sampleRate, activePlan.passDurationSeconds, {
+              maxPasses: activePlan.maxPasses,
+              minPartialSeconds: 0.15,
+            });
+            if (!passes.length) throw Error("No complete or usable loop pass was captured.");
+            for (const pass of passes) {
+              const wav = encodeWav(pass.channels, ctx.sampleRate);
+              const passName = `${baseName} · Pass ${pass.passNumber}${pass.partial ? " (partial)" : ""}`;
+              await addTake(host, p, activePlan.recordStartTick, wav, "audio/wav", passName, {
+                parentTrackId: targetTrackId,
+                compGroupId,
+                passNumber: pass.passNumber,
+                recordedAt,
+                offsetCompensationMs: offsetMs,
+                latencySource: latSource,
+                fx: trackFx,
+                forceNewTrack: true,
+                silentStatus: true,
+              });
+            }
+            host.status(`Saved ${passes.length} loop take${passes.length === 1 ? "" : "s"} locally · Open Takes to comp.`);
+          } else {
+            // Preserve dry, untrimmed PCM; apply offset compensation non-destructively via clip metadata.
+            const wav = encodeWav(rawChannels, ctx.sampleRate);
+            await addTake(host, p, activePlan.recordStartTick, wav, "audio/wav", baseName, {
+              targetTrackId,
+              parentTrackId: targetTrackId,
+              passNumber: 1,
+              recordedAt,
+              offsetCompensationMs: offsetMs,
+              latencySource: latSource,
+              fx: trackFx,
+            });
+          }
+        };
+
+        void saveWork()
           .then(close)
           .catch((error) => {
+            const fallbackWav = encodeWav(rawChannels, ctx.sampleRate);
             setStatus("Local save failed — download your take.", "idle");
             discard.disabled = false;
             start.disabled = false;
             start.textContent = "Download take";
-            start.onclick = () => saveFile(name, wav);
+            start.onclick = () => saveFile(baseName, fallbackWav);
             start.focus();
             host.status(String(error), true);
           });
         return;
       }
-      chunks.push(data);
-      if (chunks.length === 1) {
+
+      if (data instanceof Float32Array) {
+        chunksL.push(data);
+      } else if (data && typeof data === "object" && data.type === "chunk" && Array.isArray(data.channels)) {
+        if (data.channels[0] instanceof Float32Array) chunksL.push(data.channels[0]);
+        if (data.channels[1] instanceof Float32Array) chunksR.push(data.channels[1]);
+      }
+      if (chunksL.length === 1) {
         end.disabled = false;
         end.focus();
       }
     };
 
-    node.port.postMessage(at);
+    node.port.postMessage({
+      type: "start",
+      atSeconds: captureStartAt,
+      channels: captureChannels,
+      ...(captureStopAt !== undefined ? { stopAtSeconds: captureStopAt } : {}),
+    });
+
     end.onclick = () => {
       end.disabled = true;
       retake.disabled = true;
@@ -907,16 +1609,25 @@ async function record(host: Host) {
     retake.disabled = false;
 
     timer = window.setInterval(() => {
-      const elapsed = ctx.currentTime - at;
-      const label =
-        elapsed < 0
-          ? beats
-            ? "Count-in · " + Math.min(beats, Math.ceil(-elapsed / beat))
-            : "Ready…"
-          : "● REC " +
-            Math.floor(elapsed / 60) +
-            ":" +
-            String(Math.floor(elapsed % 60)).padStart(2, "0");
+      const elapsed = ctx.currentTime - captureStartAt;
+      let label: string;
+      if (ctx.currentTime < playbackDownbeatAt) {
+        const rem = playbackDownbeatAt - ctx.currentTime;
+        label = activePlan.countInBeats
+          ? "Count-in · " + Math.min(activePlan.countInBeats, Math.ceil(rem / activePlan.countInBeatSeconds))
+          : "Ready…";
+      } else if (elapsed < 0) {
+        label = "Pre-roll · " + Math.max(0.1, -elapsed).toFixed(1) + "s";
+      } else if (activePlan.loopRecording && activePlan.passDurationSeconds) {
+        const passNum = Math.floor(elapsed / activePlan.passDurationSeconds) + 1;
+        label = `● LOOP REC · Pass ${passNum} · ${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, "0")}`;
+      } else {
+        label =
+          "● REC " +
+          Math.floor(elapsed / 60) +
+          ":" +
+          String(Math.floor(elapsed % 60)).padStart(2, "0");
+      }
       if (state.textContent !== label) state.textContent = label;
     }, 60);
   }
@@ -928,13 +1639,36 @@ async function record(host: Host) {
   startMeterLoop();
   void openPreview().catch((err) => {
     if (complete) return;
-    setStatus("Input access needed", "idle");
-    host.status(
-      err instanceof Error ? err.message : "Allow microphone/interface access to use Live Rig.",
-      true,
-    );
+    fail(err);
     start.disabled = false;
   });
+}
+
+/**
+ * Compact Recording Setup Strip rendered inline in Studio when a track is armed.
+ * Requests microphone access ONLY on explicit user click ("Open Live Rig" / "Connect").
+ */
+export function renderRecordingSetupStrip(project: Project): string {
+  const armed = project.tracks.find((t) => t.armed && t.kind === "audio");
+  if (!armed) return "";
+  const meter = new MeterMap(project.timeSignatures);
+  const punchText = rigPrefs.punchEnabled
+    ? `Punch Bar ${rigPrefs.punchInBar}–${rigPrefs.punchOutBar}${rigPrefs.loopRecording ? " (Loop Takes)" : ""}`
+    : "Open take";
+  const latSign = rigPrefs.latencyMs >= 0 ? "+" : "";
+  const chText = rigPrefs.channelCount === 2 ? "Stereo" : "Mono";
+  const modeText = rigPrefs.mode === "instrument" ? "Guitar (Hi-Z)" : "Mic";
+  return `<div class="rec-setup-strip" id="rec-setup-strip" role="region" aria-label="Recording setup strip">
+    <span class="rec-strip-badge">● ARMED · ${escape(armed.name)}</span>
+    <span class="rec-strip-chip">${modeText} · ${chText}</span>
+    <span class="rec-strip-chip">Monitor: <strong>${rigPrefs.monitor.toUpperCase()}</strong></span>
+    <span class="rec-strip-chip">${punchText} · Count-in ${rigPrefs.countInBars}b · ${meter.signatureAt(0).numerator}/${meter.signatureAt(0).denominator}</span>
+    <span class="rec-strip-chip">Offset ${latSign}${rigPrefs.latencyMs} ms (${rigPrefs.latencySource})</span>
+    <span class="rec-strip-actions">
+      <button type="button" class="rec-strip-btn primary" data-act="open-rig">Open Live Rig &amp; Connect</button>
+      <button type="button" class="rec-strip-btn" data-act="disarm-all">Disarm</button>
+    </span>
+  </div>`;
 }
 
 export function setupRecording(host: Host) {
@@ -972,8 +1706,19 @@ export function setupRecording(host: Host) {
     try {
       host.status("Rendering stereo WAV…");
       await prepareAudio(p, host.db);
-      saveFile(p.name, await mixdown(p));
-      host.status("Exported 44.1 kHz stereo WAV.");
+      const res = await renderMixdownDetailed(p);
+      saveFile(p.name, res.wav);
+      const peakStr = Number.isFinite(res.peakDb) ? `${res.peakDb.toFixed(1)} dBFS` : "-∞ dBFS";
+      if (res.clippedSamples > 0 || res.peakDb >= -0.1) {
+        host.status(
+          `Exported ${(res.sampleRate / 1000).toFixed(1)} kHz stereo WAV — clipping warning: peak ${peakStr} (${res.clippedSamples} clipped samples). Lower master or enable limiter.`,
+          true,
+        );
+      } else {
+        host.status(
+          `Exported ${(res.sampleRate / 1000).toFixed(1)} kHz stereo WAV (peak ${peakStr}, ${res.durationSeconds.toFixed(1)}s).`,
+        );
+      }
     } catch (e) {
       fail(e);
     } finally {
@@ -1052,23 +1797,94 @@ export function setupRecording(host: Host) {
       fail(e);
     }
   });
-  window.setInterval(() => {
-    const sink = host.sink();
-    if (!sink || document.hidden) return;
-    for (const meter of document.querySelectorAll<HTMLMeterElement>(
-      ".track-meter",
-    )) {
-      const value = Math.min(1, sink.level(meter.dataset.channel!));
-      if (meter.value !== value) meter.value = value;
+  const peakHold = new Map<string, { l: number; r: number; tL: number; tR: number; clipped: boolean }>();
+  const dbToPct = (lin: number): number => {
+    if (lin <= 1e-4) return 0;
+    const db = 20 * Math.log10(lin);
+    return Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+  };
+
+  document.addEventListener("click", (event) => {
+    const target = event.target as Element | null;
+    const resetOne = target?.closest<HTMLElement>("[data-clip-reset]");
+    if (resetOne) {
+      const id = resetOne.dataset.clipReset!;
+      peakHold.delete(id);
+      resetOne.classList.remove("is-clipped");
+      return;
     }
-    const masterMeters = document.querySelectorAll<HTMLMeterElement>(
-      "#master-meter, [data-master-meter]",
-    );
+    if (target?.closest("[data-act='mixer-reset-clips']")) {
+      peakHold.clear();
+      for (const el of document.querySelectorAll<HTMLElement>("[data-clip-reset]")) {
+        el.classList.remove("is-clipped");
+      }
+    }
+  });
+
+  const updateMeterDom = (id: string, m: { peakL: number; peakR: number; rmsL: number; rmsR: number; clippedL?: boolean; clippedR?: boolean; gainReductionDb?: number }, now: number) => {
+    const prev = peakHold.get(id) ?? { l: 0, r: 0, tL: now, tR: now, clipped: false };
+    if (m.peakL >= prev.l) { prev.l = m.peakL; prev.tL = now; }
+    else if (now - prev.tL > 1200) { prev.l = Math.max(m.peakL, prev.l * 0.92); }
+    if (m.peakR >= prev.r) { prev.r = m.peakR; prev.tR = now; }
+    else if (now - prev.tR > 1200) { prev.r = Math.max(m.peakR, prev.r * 0.92); }
+    if (m.clippedL || m.clippedR) prev.clipped = true;
+    peakHold.set(id, prev);
+
+    const esc = CSS.escape(id);
+    const pL = document.querySelector<HTMLElement>(`[data-peak-l="${esc}"]`);
+    if (pL) pL.style.height = `${dbToPct(m.peakL).toFixed(1)}%`;
+    const pR = document.querySelector<HTMLElement>(`[data-peak-r="${esc}"]`);
+    if (pR) pR.style.height = `${dbToPct(m.peakR).toFixed(1)}%`;
+    const rL = document.querySelector<HTMLElement>(`[data-rms-l="${esc}"]`);
+    if (rL) rL.style.height = `${dbToPct(m.rmsL).toFixed(1)}%`;
+    const rR = document.querySelector<HTMLElement>(`[data-rms-r="${esc}"]`);
+    if (rR) rR.style.height = `${dbToPct(m.rmsR).toFixed(1)}%`;
+    const hL = document.querySelector<HTMLElement>(`[data-hold-l="${esc}"]`);
+    if (hL) hL.style.bottom = `${dbToPct(prev.l).toFixed(1)}%`;
+    const hR = document.querySelector<HTMLElement>(`[data-hold-r="${esc}"]`);
+    if (hR) hR.style.bottom = `${dbToPct(prev.r).toFixed(1)}%`;
+    const clipEl = document.querySelector<HTMLElement>(`[data-clip-reset="${esc}"]`);
+    if (clipEl) clipEl.classList.toggle("is-clipped", prev.clipped);
+    const dbEl = document.querySelector<HTMLElement>(`[data-peak-db="${esc}"]`);
+    if (dbEl) {
+      const peak = Math.max(m.peakL, m.peakR);
+      dbEl.textContent = peak > 1e-4 ? `${(20 * Math.log10(peak)).toFixed(1)} dB` : "-∞ dB";
+    }
+    if (typeof m.gainReductionDb === "number") {
+      const grBar = document.querySelector<HTMLElement>(`[data-gr-meter="${esc}"]`);
+      const grVal = document.querySelector<HTMLElement>(`[data-gr-readout="${esc}"]`);
+      const grAbs = Math.max(0, -m.gainReductionDb);
+      if (grBar) grBar.style.width = `${Math.min(100, (grAbs / 24) * 100).toFixed(1)}%`;
+      if (grVal) grVal.textContent = grAbs > 0.05 ? `-${grAbs.toFixed(1)} dB` : "0.0 dB";
+    }
+  };
+
+  let lastFrame = 0;
+  const tickMeters = (now: number) => {
+    window.requestAnimationFrame(tickMeters);
+    if (document.hidden || now - lastFrame < 33) return;
+    lastFrame = now;
+    const sink = host.sink();
+    if (!sink) return;
+    for (const meter of document.querySelectorAll<HTMLMeterElement>(".track-meter")) {
+      const ch = meter.dataset.channel;
+      if (!ch) continue;
+      const m = sink.readTrackMeter(ch);
+      const value = Math.min(1, Math.max(m.peakL, m.peakR));
+      if (meter.value !== value) meter.value = value;
+      updateMeterDom(ch, m, now);
+    }
+    for (const busId of ["group", "room", "delay", "master"] as const) {
+      const bm = sink.readBusMeter(busId);
+      updateMeterDom(busId, bm, now);
+    }
+    const masterMeters = document.querySelectorAll<HTMLMeterElement>("#master-meter, [data-master-meter]");
     if (masterMeters.length) {
       const peak = Math.min(1, sink.masterPeak());
       for (const m of masterMeters) {
         if (m.value !== peak) m.value = peak;
       }
     }
-  }, 60);
+  };
+  window.requestAnimationFrame(tickMeters);
 }

@@ -44,8 +44,14 @@ export function renderPluck(data: Float32Array, pitch: number) {
     data[i] = (data[i] + noise + body) * Math.min(1, t * 800);
   }
 
-  // Keep raw buffer peaks safely below 0 dBFS across all 128 MIDI pitches.
-  for (let i = 0; i < data.length; i++) data[i] *= 0.68;
+  // Peak-normalize safely below 0 dBFS across all 128 MIDI pitches.
+  let maxAbs = 0;
+  for (let i = 0; i < data.length; i++) {
+    const a = Math.abs(data[i]);
+    if (a > maxAbs) maxAbs = a;
+  }
+  const scale = maxAbs > 0.0001 ? Math.min(0.68, 0.85 / maxAbs) : 0.68;
+  for (let i = 0; i < data.length; i++) data[i] *= scale;
 
   // Apply a 20 ms cosine fade-out at buffer EOF so sustained low notes never click.
   const fadeFrames = Math.min(data.length, Math.round(0.02 * pluckRate));

@@ -30,6 +30,7 @@ export class TempoMap {
     return lo;
   }
 
+  get changeTicks(): readonly number[] { return this.ticks; }
   bpmAt(tick: number): number { return this.bpms[this.index(this.ticks, tick)]; }
 
   tickToSeconds(tick: number): number {

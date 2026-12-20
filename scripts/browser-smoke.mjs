@@ -48,7 +48,9 @@ try {
 
   // The sound picker, FX rack and their previews share track state and the audio clock.
   await click('[data-name="Editor"]');
-  assert.equal(await page.locator("#instrument option").count(), 24);
+  const ids = await page.locator("#instrument option").evaluateAll(options => options.map(o => o.value));
+  assert.ok(ids.length >= 90);
+  assert.equal(new Set(ids).size, ids.length);
   await page.selectOption("#instrument", "piano-felt");
   const signal = () => page.waitForFunction(() => document.querySelector("#master-meter").value > 0.001);
   await action("instrument-preview");

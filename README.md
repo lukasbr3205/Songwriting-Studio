@@ -4,6 +4,14 @@ A local-first songwriting studio for guitarists and singers. Play the eight-bar 
 
 [Studio preview](https://pocket-rehearsal-studio-preview.bracedbison32.chatgpt.site) · [User guide](docs/STUDIO-PREVIEW.md) · [How the code works](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOY.md)
 
+Explore the updated arrangement editor, automation, mixer, take management and interactive assignments. Read the [integrated studio handoff](docs/STUDIO-REVIEW.md) for the latest fixes, test results and remaining work.
+
+## Sounds, melody and ear training
+
+Press **⌘K** or **Ctrl+K** to find an instrument, tone, lesson or session. Try **John Mayer Gravity**, audition the rig, then choose a Studio chord clip and open **Melody**. Use **Send to Studio Track** to add a new take. Lessons now have a quiz in both the app and workbook. Open **Ear Lab → Functional Ear** for a 15-question round.
+
+Read the [Waves 9–11 handoff](docs/WAVES-9-11.md) for controls, verification and development notes.
+
 ## Session videos
 
 Open **Lessons → Session videos** for 14 songwriting and studio sessions, with listening prompts and exercises connected to the course. See the [Gemini and Claude handoff](docs/LESSON-SESSIONS.md) for code, verification and follow-up instructions.
@@ -18,12 +26,12 @@ Open **Studio Guide** in the top bar for the searchable gear reference. See [Wav
 
 ## Shared development
 
-[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/lesson-sessions**, stacked on **feat/codex-wave-8** in [PR #9](https://github.com/lukasbr3205/Songwriting-Studio/pull/9).
+[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/gemini-studio-integration**, stacked on **feat/lesson-sessions** in [PR #10](https://github.com/lukasbr3205/Songwriting-Studio/pull/10).
 
 Use Node 24 with npm. Run the following from a fresh checkout.
 
 ```sh
-git clone --branch feat/lesson-sessions https://github.com/lukasbr3205/Songwriting-Studio.git
+git clone --branch feat/gemini-studio-integration https://github.com/lukasbr3205/Songwriting-Studio.git
 cd Songwriting-Studio
 npm ci
 npm run check

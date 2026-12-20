@@ -432,3 +432,83 @@ function handle(ev: Event) {
 if (typeof document !== "undefined")
   for (const name of ["input", "click", "change"])
     document.addEventListener(name, handle);
+
+
+export interface NotebookAssignmentLink {
+  id: string;
+  lessonId: string;
+  lessonTitle: string;
+  projectId: string;
+  projectName: string;
+  sectionLabel: string;
+  lyricExcerpt: string;
+  reflection: string;
+  savedAt: string;
+}
+
+export function renderSongwritingNotebook(
+  project: Project,
+  links: readonly NotebookAssignmentLink[],
+  groupBy: "project" | "lesson" = "project",
+): string {
+  const entries = current?.book.entries ?? [];
+  const totalRevisions = entries.reduce((sum, e) => sum + e.history.length, 0);
+  const memoCount = project.tracks.filter((t) => t.kind === "audio").reduce((sum, t) => sum + t.clips.length, 0);
+  const titles = entries.map((e) => e.title.trim() || "Untitled");
+
+  const groups = new Map<string, NotebookAssignmentLink[]>();
+  for (const link of links) {
+    const key = groupBy === "lesson" ? link.lessonTitle : link.projectName;
+    const arr = groups.get(key) ?? [];
+    arr.push(link);
+    groups.set(key, arr);
+  }
+
+  const groupHtml =
+    groups.size === 0
+      ? `<p class="hint">No saved lesson assignments yet. Finish a practice reflection in Lessons and click <strong>Save to Songbook &amp; Link Project</strong> to collect your drafts here.</p>`
+      : Array.from(groups.entries())
+          .map(
+            ([heading, items]) => `<article class="nb-group">
+              <h4>${esc(heading)} <span>(${items.length})</span></h4>
+              <ul>${items
+                .map(
+                  (it) => `<li>
+                    <div>
+                      <strong>${esc(groupBy === "lesson" ? it.projectName : it.lessonTitle)}</strong>
+                      <small> · ${esc(it.sectionLabel)}</small>
+                      ${it.reflection ? `<p>${esc(it.reflection.slice(0, 160))}</p>` : ""}
+                    </div>
+                    <div class="nb-item-actions">
+                      <button type="button" data-act="lesson-open" data-lesson="${esc(it.lessonId)}">Return to lesson</button>
+                      <button type="button" data-act="pl-open-linked" data-link-id="${esc(it.id)}">Open project</button>
+                    </div>
+                  </li>`,
+                )
+                .join("")}</ul>
+            </article>`,
+          )
+          .join("");
+
+  return `<section class="panel nb-overview" aria-label="Songwriting Notebook overview">
+    <div class="nb-head">
+      <div>
+        <h2>Songwriting Notebook</h2>
+        <p>Your own titles, revisions, drafts, voice memos, and saved lesson assignments — grouped for returning to unfinished work.</p>
+      </div>
+      <div class="nb-toggle" role="group" aria-label="Group notebook by">
+        <button type="button" class="${groupBy === "project" ? "primary" : ""}" data-act="nb-group" data-group="project" aria-pressed="${groupBy === "project" ? "true" : "false"}">By project</button>
+        <button type="button" class="${groupBy === "lesson" ? "primary" : ""}" data-act="nb-group" data-group="lesson" aria-pressed="${groupBy === "lesson" ? "true" : "false"}">By lesson</button>
+      </div>
+    </div>
+    <div class="nb-stats">
+      <span><strong>${entries.length}</strong> drafts in current song</span>
+      <span><strong>${totalRevisions}</strong> saved revisions</span>
+      <span><strong>${memoCount}</strong> audio memos / takes</span>
+      <span><strong>${links.length}</strong> linked lesson assignments</span>
+    </div>
+    <div class="nb-titles"><strong>Current song sections:</strong> ${esc(titles.join(" · ") || "None yet")}</div>
+    <div class="nb-groups">${groupHtml}</div>
+    <p class="nb-scope-note"><strong>Storage note:</strong> Songbook drafts and audio takes are exported in your portable project backup; lesson progress and ear history stay local to this browser.</p>
+  </section>`;
+}
