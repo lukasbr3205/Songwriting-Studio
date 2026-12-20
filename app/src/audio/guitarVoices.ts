@@ -1,3 +1,4 @@
+import { EXTRA_GUITAR_IDS, renderGuitarPluckedVoice } from "./catalog/guitarsPlucked.ts";
 // Zero-dependency Web Audio synthesis for distinct guitar voices with
 // articulation and fingerstyle dynamics. Compatible with both AudioContext
 // and OfflineAudioContext.
@@ -11,6 +12,7 @@ export const GUITAR_VOICE_IDS = [
   "guitar-12string",
   "guitar-jazz",
   "guitar-muted",
+  ...EXTRA_GUITAR_IDS,
 ] as const;
 
 export type GuitarVoiceId = typeof GUITAR_VOICE_IDS[number];
@@ -19,6 +21,14 @@ export interface GuitarArticulation {
   palmMute?: boolean;
   fingerstyle?: boolean;
   strumOffsetSec?: number;
+  /** Pluck position along string (0.08 = bridge bright, 0.42 = warm neck). */
+  pluckPosition?: number;
+  /** Suppresses pick transient and softens attack for hammer-on / pull-off / legato. */
+  legato?: boolean;
+  /** Deterministic seed (e.g. from trackId + tick + pitch) so loops & offline exports agree without machine-gunning. */
+  eventSeed?: number;
+  /** Additional damping multiplier (>1 shorter decay, <1 longer sustain). */
+  dampRatio?: number;
 }
 
 const GUITAR_VOICE_SET: ReadonlySet<string> = new Set<string>(GUITAR_VOICE_IDS);
@@ -33,7 +43,7 @@ const MIN_GAIN = 0.0001;
 const STRING_SAMPLE_RATE = 32000;
 const MAX_BUFFER_BANK_ENTRIES = 128;
 
-type StringBufferProfile = "steel" | "nylon" | "electric" | "jazz";
+type StringBufferProfile = "steel" | "nylon" | "electric" | "jazz" | "muted";
 
 interface StringRenderSpec {
   durationSec: number;
@@ -121,6 +131,23 @@ const STRING_SPECS: Record<StringBufferProfile, StringRenderSpec> = {
     bodyDecay: 55,
     attackSlope: 420,
     bufferScale: 0.66,
+  },
+  muted: {
+    durationSec: 1.4,
+    maxPartials: 14,
+    pluckPos: 0.16,
+    rolloffExp: 1.72,
+    stiffness: 0.00009,
+    dampBase: 5.2,
+    dampFreqDiv: 240,
+    dampPartialSq: 0.34,
+    transientNoise: 0.22,
+    transientDecay: 420,
+    bodyHz: 168,
+    bodyAmp: 0.21,
+    bodyDecay: 72,
+    attackSlope: 1100,
+    bufferScale: 0.68,
   },
 };
 
@@ -305,8 +332,8 @@ function createCancelHandle(
   envGain: GainNode,
   startAt: number,
   onEnded?: () => void,
-): () => void {
-  let stopped = false;
+): (when?: number) => void {
+  let stopTime = Infinity;
 
   let disconnected = false;
   const disconnectAll = () => {
@@ -330,12 +357,11 @@ function createCancelHandle(
     };
   }
 
-  return () => {
-    if (stopped) return;
-    stopped = true;
-
-    const rawNow = ctx.currentTime;
-    const now = Number.isFinite(rawNow) ? Math.max(0, rawNow) : 0;
+  return (when = ctx.currentTime) => {
+    const clock = Number.isFinite(ctx.currentTime) ? Math.max(0, ctx.currentTime) : 0;
+    const now = Number.isFinite(when) ? Math.max(clock, when) : clock;
+    if (disconnected || now >= stopTime) return;
+    stopTime = now;
     const param = envGain.gain;
 
     try {
@@ -393,7 +419,7 @@ export function renderGuitarVoice(
   voiceId: GuitarVoiceId,
   articulation?: GuitarArticulation,
   onEnded?: () => void,
-): () => void {
+): (when?: number) => void {
   const safeVel = normalizeVelocity(velocity);
   if (safeVel <= 0) return () => {};
 
@@ -409,11 +435,20 @@ export function renderGuitarVoice(
   const rawDur = Number.isFinite(durationSec) ? clamp(durationSec, 0.025, 12) : 0.5;
   const normVel = clamp(safeVel, 0, 1);
 
+  const expanded = renderGuitarPluckedVoice(
+    ctx, dest, voiceId, safePitch, safeStart, rawDur, normVel, onEnded, articulation,
+  );
+  if (expanded) return expanded;
+
   const palmMute = voiceId === "guitar-muted" || Boolean(articulation?.palmMute);
   const fingerstyle = Boolean(articulation?.fingerstyle);
+  const legato = Boolean(articulation?.legato);
+  const seedRaw = Number.isFinite(articulation?.eventSeed) ? (articulation!.eventSeed! >>> 0) : 0;
+  const seedHash = seedRaw ? (((Math.imul(seedRaw ^ 0x9e3779b9, 0x85ebca6b) >>> 0) / 4294967296) * 2 - 1) : 0;
+  const seedHash2 = seedRaw ? (((Math.imul((seedRaw + 17) ^ 0xc2b2ae35, 0x27d4eb2f) >>> 0) / 4294967296) * 2 - 1) : 0;
   const nyquist = ((Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0 ? ctx.sampleRate : 44100)) * 0.45;
   const resolvedVoice: Exclude<GuitarVoiceId, "guitar"> =
-    voiceId === "guitar" ? "guitar-steel" : voiceId === "guitar-muted" ? "guitar-clean" : voiceId;
+    voiceId === "guitar" ? "guitar-steel" : voiceId;
 
   const sources: AudioScheduledSourceNode[] = [];
   const nodes: AudioNode[] = [];
@@ -618,6 +653,35 @@ export function renderGuitarVoice(
       break;
     }
 
+    case "guitar-muted": {
+      const { src, durationSec: bufDur } = createStringSource(ctx, safePitch, "muted", 0);
+      src.connect(voiceIn);
+      sources.push(src);
+      nodes.push(src);
+      maxBufDur = bufDur;
+
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.setValueAtTime(clampFreq(95, nyquist), safeStart);
+      hp.Q.setValueAtTime(0.7, safeStart);
+      const body = createPeaking(ctx, 185, 1.5, 3.4, nyquist, safeStart);
+      const scoop = createPeaking(ctx, 680, 1.1, -2.5, nyquist, safeStart);
+      voiceIn.connect(hp).connect(body).connect(scoop);
+      nodes.push(hp, body, scoop);
+      chainHead = scoop;
+
+      basePeakScale = 0.23;
+      attackSec = 0.0014;
+      releaseSec = 0.028;
+      sustainRatio = 0.16;
+      decayWindow = 0.11;
+      brightStartHz = Math.max(fundamental * 1.5, 1350 + 1850 * normVel);
+      warmEndHz = Math.max(fundamental * 1.2, 720 + 620 * normVel);
+      toneQ = 0.9;
+      filterDecaySec = 0.14;
+      break;
+    }
+
     case "guitar-jazz": {
       const { src, durationSec: bufDur } = createStringSource(ctx, safePitch, "jazz", 0);
       src.connect(voiceIn);
@@ -645,10 +709,33 @@ export function renderGuitarVoice(
   }
 
   // Apply fingerstyle & palm-mute tonal and envelope adjustments.
+  if (seedRaw && sources[0] && "detune" in sources[0]) {
+    try { (sources[0] as AudioBufferSourceNode).detune.setValueAtTime(seedHash * 1.5, safeStart); } catch { /* ignore */ }
+  }
+  if (typeof articulation?.pluckPosition === "number" && Number.isFinite(articulation.pluckPosition)) {
+    const pos = clamp(articulation.pluckPosition, 0.08, 0.45);
+    const brightFactor = clamp(1.22 - (pos - 0.12) * 1.35, 0.68, 1.32);
+    brightStartHz *= brightFactor;
+    warmEndHz *= (0.5 + 0.5 * brightFactor);
+  }
+  if (seedRaw) {
+    brightStartHz *= 1 + seedHash2 * 0.045;
+    basePeakScale *= 1 + seedHash * 0.035;
+  }
   if (fingerstyle) {
     brightStartHz *= 0.72;
     warmEndHz *= 0.78;
     basePeakScale *= 0.94;
+  }
+  if (legato) {
+    attackSec = Math.max(attackSec, 0.011);
+    brightStartHz *= 0.68;
+    basePeakScale *= 0.88;
+  }
+  if (typeof articulation?.dampRatio === "number" && Number.isFinite(articulation.dampRatio) && articulation.dampRatio > 0) {
+    const dr = clamp(articulation.dampRatio, 0.35, 3.0);
+    decayWindow /= dr;
+    releaseSec = clamp(releaseSec / Math.sqrt(dr), 0.018, 0.25);
   }
 
   if (palmMute) {

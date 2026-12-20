@@ -155,7 +155,7 @@ small {
     display: none;
   }
   body {
-    font-size: 10pt;
+    font-size: 9.5pt;
     background: white;
     print-color-adjust: exact;
   }
@@ -164,9 +164,13 @@ small {
     width: 148mm;
     height: 209mm;
     min-height: 0;
-    padding: 11mm;
+    padding: 9.5mm 10.5mm;
     box-shadow: none;
     break-after: page;
+  }
+  article.enrichment-sheet {
+    height: auto;
+    min-height: 209mm;
   }
   article:last-child {
     break-after: auto;
@@ -174,26 +178,41 @@ small {
   .running,
   small,
   h3 {
-    font-size: 8pt;
+    font-size: 7.8pt;
+  }
+  .running {
+    padding-bottom: 8px;
   }
   .lead {
-    line-height: 1.4;
+    font-size: 1.08em;
+    line-height: 1.36;
   }
   h2 {
-    font-size: 21pt;
+    font-size: 18.5pt;
+    margin: 3px 0 8px;
+  }
+  h3 {
+    margin: 9px 0 4px;
+  }
+  p {
+    margin: 0 0 8px;
   }
   .lesson {
-    margin-top: 11px;
+    margin-top: 8px;
   }
   td,
   th {
     padding: 3px 6px;
   }
   table {
-    margin: 8px 0 12px;
+    margin: 6px 0 10px;
+    font-size: 0.88em;
+  }
+  .journal {
+    padding: 8px 0 4px;
   }
   .rule {
-    height: 23px;
+    height: 19px;
   }
   small {
     margin-top: 4px;

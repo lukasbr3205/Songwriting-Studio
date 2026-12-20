@@ -466,3 +466,138 @@
   .gtr-idea-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gtr-idea-tools button { white-space: normal; padding-inline: .25rem; }
 }
+
+/* Step 07: Guitar A/B compare strip & string-by-time picking matrix */
+.gtr-compare-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin: 8px 0;
+  border: 1px solid var(--border, #2b3242);
+  border-radius: 10px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.03));
+}
+.gtr-ab-locks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.gtr-ab-play {
+  font-size: 0.78rem;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--accent, #5ea3ff);
+  background: rgba(94, 163, 255, 0.14);
+  color: inherit;
+  cursor: pointer;
+}
+.gtr-ab-empty {
+  font-size: 0.76rem;
+  opacity: 0.65;
+  padding: 0 4px;
+}
+.gtr-sung-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+}
+.gtr-matrix {
+  margin: 8px 0;
+  border: 1px solid var(--border, #2b3242);
+  border-radius: 10px;
+  padding: 8px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.025));
+}
+.gtr-mx-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.78rem;
+}
+.gtr-len-group {
+  display: inline-flex;
+  gap: 4px;
+}
+.gtr-len-btn {
+  padding: 2px 7px;
+  font-size: 0.74rem;
+  border-radius: 6px;
+  border: 1px solid var(--border, #2b3242);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.gtr-len-btn.on {
+  background: var(--accent, #5ea3ff);
+  color: #0b1018;
+  border-color: transparent;
+  font-weight: 600;
+}
+.gtr-mx-scroll {
+  overflow-x: auto;
+}
+.gtr-mx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.74rem;
+}
+.gtr-mx-table th,
+.gtr-mx-table td {
+  text-align: center;
+  padding: 2px;
+}
+.gtr-mx-table th[scope="row"] {
+  text-align: left;
+  white-space: nowrap;
+  padding-right: 6px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+.gtr-mx-cell,
+.gtr-mx-vel {
+  width: 24px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid var(--border, #2b3242);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.74rem;
+  line-height: 1;
+}
+.gtr-mx-cell.on {
+  background: var(--accent, #5ea3ff);
+  color: #0b1018;
+  border-color: transparent;
+  font-weight: 700;
+}
+.gtr-mx-cell.muted {
+  opacity: 0.4;
+  border-style: dashed;
+}
+.gtr-mx-vel.f {
+  border-color: #f59e0b;
+  color: #f59e0b;
+  font-weight: 700;
+}
+.gtr-mx-vel.p {
+  opacity: 0.65;
+}
+.gtr-mx-summary {
+  margin-top: 6px;
+  font-size: 0.76rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  opacity: 0.9;
+}
+.gtr-mx-warn {
+  color: #f59e0b;
+}

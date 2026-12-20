@@ -5,52 +5,55 @@ import { pluckSource } from "./pluck.ts";
 import { renderEpianoVoice, renderAnalogSynthVoice, renderClapHit } from "./synthVoices.ts";
 import { isGuitarVoice, renderGuitarVoice } from "./guitarVoices.ts";
 import { renderBankVoice } from "./instrumentBank.ts";
-import { Channel } from "./mix.ts";
+import type { Effects, Project } from "../storage/project.ts";
+import type { TempoMap } from "./tempo.ts";
+import { MixGraph, type MixGraphOptions, type StereoMeterReading } from "./mixGraph.ts";
 export const samples = new Map<string, AudioBuffer>();
 type AudioEv = Extract<TransportEvent, { kind: "audio" }>;
 type NoteEv = Extract<TransportEvent, { kind: "note" }>;
 interface Voice { stop(at?: number): void; end: number }
-
-const dbToGain = (db: number) => Math.pow(10, db / 20);
 const midiToHz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 export class WebAudioSink implements Sink {
   readonly ctx: AudioContext | OfflineAudioContext;
-  private channels = new Map<string,Channel>();
+  readonly graph: MixGraph;
   private master: GainNode;
-  private masterAnalyser?: AnalyserNode;
-  private masterSamples?: Float32Array<ArrayBuffer>;
   private voices = new Set<Voice>();
+  private liveVoices = new Map<number, Voice>();
+  private liveOrder: number[] = [];
+  private heldPitches = new Set<number>();
+  private sustainedPitches = new Set<number>();
+  private sustainDown = false;
+  private openHatVoices = new Map<string, Voice>();
+  private scheduledPitchVoices = new Map<string, Voice>();
+  private scheduledGuitarVoices = new Map<string, Voice[]>();
   private noise?: AudioBuffer;
+  private static readonly MAX_LIVE_VOICES = 36;
 
-  constructor(ctx: AudioContext | OfflineAudioContext, masterGain = 0.8) {
+  constructor(ctx: AudioContext | OfflineAudioContext, masterGain = 0.8, options: MixGraphOptions = {}) {
     this.ctx = ctx;
-    this.master = ctx.createGain();
-    this.master.gain.value = masterGain;
-    const comp = ctx.createDynamicsCompressor();
-    if (comp.threshold) comp.threshold.value = -3;
-    if (comp.knee) comp.knee.value = 6;
-    if (comp.ratio) comp.ratio.value = 8;
-    if (comp.attack) comp.attack.value = 0.002;
-    if (comp.release) comp.release.value = 0.15;
-    const isOffline = typeof OfflineAudioContext !== "undefined" && ctx instanceof OfflineAudioContext;
-    if (!isOffline && typeof ctx.createAnalyser === "function") {
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 1024;
-      this.masterAnalyser = analyser;
-      this.masterSamples = new Float32Array(new ArrayBuffer(1024 * 4));
-      this.master.connect(comp).connect(analyser).connect(ctx.destination);
-    } else {
-      this.master.connect(comp).connect(ctx.destination);
+    this.graph = new MixGraph(ctx, options);
+    this.master = this.graph.masterInput;
+    if (masterGain !== 0.8) {
+      this.graph.masterGain.gain.setValueAtTime(masterGain, ctx.currentTime);
     }
   }
 
   now(): number { return this.ctx.currentTime; }
+  get sampleRate(): number { return this.ctx.sampleRate; }
+  get contextState(): string { return this.ctx.state; }
+  get activeVoiceCount(): number { return this.voices.size; }
   resume(): Promise<void> { return this.ctx.state === "running" ? Promise.resolve() : this.ctx.resume(); }
 
   schedule(ev: TransportEvent, when: number, durationSeconds: number): unknown {
-    const t = Math.max(when, this.ctx.currentTime);
-    const voice = ev.kind === "audio" ? this.sample(ev, t, durationSeconds, t - when) : ev.kind === "click" ? this.click(ev.accent, t) : ev.drum ? this.drum(ev, t) : this.tone(ev, t, durationSeconds);
+    const now = this.ctx.currentTime;
+    // Drop stale percussive/click attacks after tab throttling or suspended AudioContext wake to avoid flam bursts.
+    if ((ev.kind === "click" || (ev.kind === "note" && ev.drum)) && when < now - 0.05) {
+      return { end: now, stop() {} };
+    }
+    const t = Math.max(when, now);
+    if (ev.kind === "note" && !(ev.velocity > 0)) return { end: t, stop() {} };
+    const voice = ev.kind === "audio" ? this.sample(ev, t, durationSeconds, t - when) : ev.kind === "click" ? this.click(ev.accent, t, ev.gain ?? 1) : ev.drum ? this.drum(ev, t) : this.tone(ev, t, durationSeconds);
     if (voice.end > t) this.voices.add(voice);
     return voice;
   }
@@ -61,48 +64,236 @@ export class WebAudioSink implements Sink {
     const t = this.ctx.currentTime;
     for (const v of this.voices) v.stop(t);
     this.voices.clear();
-    for (const channel of this.channels.values()) channel.disconnect();
-    this.channels.clear();
+    this.openHatVoices.clear();
+    this.scheduledPitchVoices.clear();
+    this.scheduledGuitarVoices.clear();
+    this.graph.resetTrackChannels(110);
   }
 
   resetTracks() { this.silence(); }
-  level(id: string) { return this.channels.get(id)?.peak() ?? 0; }
-  masterPeak(): number {
-    if (!this.masterAnalyser || !this.masterSamples) return 0;
-    this.masterAnalyser.getFloatTimeDomainData(this.masterSamples);
-    let peak = 0;
-    for (let i = 0; i < this.masterSamples.length; i++) {
-      const a = Math.abs(this.masterSamples[i]);
-      if (a > peak) peak = a;
+
+  dispose(): void {
+    const t = this.ctx.currentTime;
+    for (const v of this.voices) v.stop(t);
+    this.voices.clear();
+    this.liveVoices.clear();
+    this.liveOrder = [];
+    this.heldPitches.clear();
+    this.sustainedPitches.clear();
+    this.openHatVoices.clear();
+    this.scheduledPitchVoices.clear();
+    this.scheduledGuitarVoices.clear();
+    this.graph.dispose();
+  }
+
+  syncProject(project: Project, bpm?: number): void {
+    this.graph.syncProject(project, bpm);
+  }
+
+  setLiveTrackParam(trackId: string, param: "gainDb" | "pan" | "inputTrimDb" | "sendRoom" | "sendDelay", value: number, preFader = false): void {
+    this.graph.setLiveTrackParam(trackId, param, value, preFader);
+  }
+
+  setLiveBusParam(busId: "group" | "room" | "delay" | "master", param: "gainDb" | "pan", value: number): void {
+    this.graph.setLiveBusParam(busId, param, value);
+  }
+
+  scheduleAutomationWindow(project: Project, tempo: TempoMap, windowStartTick: number, windowEndTick: number, anchorTick: number, anchorTime: number): void {
+    this.graph.scheduleAutomationWindow(project, tempo, windowStartTick, windowEndTick, anchorTick, anchorTime);
+  }
+
+  applyAutomationAtTick(project: Project, tick: number): void {
+    this.graph.applyAutomationAtTick(project, tick);
+  }
+
+  readTrackMeter(id: string): StereoMeterReading {
+    return this.graph.readTrackMeter(id);
+  }
+
+  readBusMeter(busId: "group" | "room" | "delay" | "master"): StereoMeterReading {
+    return this.graph.readBusMeter(busId);
+  }
+
+  /** Discrete live-performance note-on with polyphony cap (36 voices) and safe volume. */
+  noteOn(opts: {
+    pitch: number;
+    velocity: number;
+    trackId?: string;
+    instrument?: string;
+    drum?: boolean;
+    gainDb?: number;
+    pan?: number;
+    fx?: Effects;
+    when?: number;
+  }): void {
+    const pitch = Math.max(0, Math.min(127, Math.round(opts.pitch)));
+    const velocity = Math.max(0, Math.min(127, Math.round(opts.velocity)));
+    if (velocity <= 0) {
+      this.noteOff(pitch);
+      return;
     }
-    return peak;
+    const now = this.ctx.currentTime;
+    const when = typeof opts.when === "number" && Number.isFinite(opts.when) ? Math.max(now, opts.when) : now;
+    // Release any existing voice on this pitch to avoid stacking identical oscillators
+    const prev = this.liveVoices.get(pitch);
+    if (prev) {
+      prev.stop(when);
+      this.voices.delete(prev);
+      this.liveVoices.delete(pitch);
+      this.liveOrder = this.liveOrder.filter((p) => p !== pitch);
+    }
+    // Enforce polyphony cap with oldest-voice stealing
+    while (this.liveOrder.length >= WebAudioSink.MAX_LIVE_VOICES) {
+      const oldest = this.liveOrder.shift();
+      if (oldest === undefined) break;
+      const v = this.liveVoices.get(oldest);
+      if (v) { v.stop(when); this.voices.delete(v); }
+      this.liveVoices.delete(oldest);
+      this.sustainedPitches.delete(oldest);
+    }
+    const ev: NoteEv = {
+      kind: "note",
+      tick: 0,
+      durationTicks: 480,
+      pitch,
+      velocity,
+      trackId: opts.trackId ?? "live-keys",
+      instrument: opts.instrument ?? "piano",
+      drum: Boolean(opts.drum),
+      gainDb: Math.min(-3, opts.gainDb ?? -4),
+      pan: opts.pan ?? 0,
+      ...(opts.fx ? { fx: opts.fx } : {}),
+    };
+    const voice = ev.drum ? this.drum(ev, when) : this.tone(ev, when, 12);
+    if (voice.end > when) this.voices.add(voice);
+    if (!ev.drum) {
+      this.liveVoices.set(pitch, voice);
+      this.liveOrder.push(pitch);
+      this.heldPitches.add(pitch);
+      this.sustainedPitches.delete(pitch);
+    }
+  }
+
+  /** Discrete live-performance note-off respecting sustain pedal CC64. */
+  noteOff(pitch: number, when?: number): void {
+    const p = Math.max(0, Math.min(127, Math.round(pitch)));
+    this.heldPitches.delete(p);
+    if (this.sustainDown) {
+      if (this.liveVoices.has(p)) this.sustainedPitches.add(p);
+      return;
+    }
+    const v = this.liveVoices.get(p);
+    if (v) {
+      const t = typeof when === "number" && Number.isFinite(when) ? Math.max(this.ctx.currentTime, when) : this.ctx.currentTime;
+      v.stop(t);
+      this.voices.delete(v);
+      this.liveVoices.delete(p);
+      this.liveOrder = this.liveOrder.filter((x) => x !== p);
+    }
+  }
+
+  /** Toggle sustain pedal (CC64). Releasing sustain stops all non-held sustained voices. */
+  setSustain(down: boolean): void {
+    this.sustainDown = down;
+    if (!down) {
+      const t = this.ctx.currentTime;
+      for (const p of [...this.sustainedPitches]) {
+        if (!this.heldPitches.has(p)) {
+          const v = this.liveVoices.get(p);
+          if (v) { v.stop(t); this.voices.delete(v); }
+          this.liveVoices.delete(p);
+          this.liveOrder = this.liveOrder.filter((x) => x !== p);
+        }
+        this.sustainedPitches.delete(p);
+      }
+    }
+  }
+
+  /** All-notes-off safety control: stops all live and scheduled voices and clears sustain state. */
+  panic(): void {
+    this.sustainDown = false;
+    this.heldPitches.clear();
+    this.sustainedPitches.clear();
+    this.liveVoices.clear();
+    this.liveOrder = [];
+    this.openHatVoices.clear();
+    this.scheduledPitchVoices.clear();
+    this.scheduledGuitarVoices.clear();
+    this.silence();
+  }
+  level(id: string): number {
+    const m = this.graph.readTrackMeter(id);
+    return Math.max(m.peakL, m.peakR);
+  }
+
+  masterPeak(): number {
+    const m = this.graph.readBusMeter("master");
+    return Math.max(m.peakL, m.peakR);
   }
 
   private bus(ev: NoteEv | AudioEv): GainNode {
-    let channel = this.channels.get(ev.trackId);
-    if (!channel) {
-      channel = new Channel(this.master, ev.fx);
-      this.channels.set(ev.trackId, channel);
-    }
-    return channel.input;
+    return this.graph.ensureTrackChannel(ev.trackId, { gainDb: ev.gainDb, pan: ev.pan, fx: ev.fx }).input;
   }
 
   private sample(ev: AudioEv, at: number, dur: number, late: number): Voice {
     const buffer = samples.get(ev.audioId);
-    const offset = ev.offsetSeconds + late;
-    if (!buffer || offset >= buffer.duration || dur <= late) return { stop() {}, end: at };
-    const length = Math.min(buffer.duration - offset, dur - late);
-    const gain = dbToGain(ev.gainDb);
-    const { input, nodes } = this.out(ev.pan, 0, at, this.bus(ev));
+    if (!buffer) return { stop() {}, end: at };
+    let playAt = at;
+    let offset = ev.offsetSeconds + late;
+    let targetDur = dur - late;
+    if (late <= 0 && typeof ev.startAdjustSeconds === "number" && ev.startAdjustSeconds < 0) {
+      const pull = Math.min(-ev.startAdjustSeconds, offset, Math.max(0, playAt - this.ctx.currentTime));
+      if (pull > 0) {
+        playAt -= pull;
+        offset -= pull;
+        targetDur += pull;
+      }
+    }
+    if (typeof ev.endExtendSeconds === "number" && ev.endExtendSeconds > 0) {
+      targetDur += ev.endExtendSeconds;
+    }
+    if (offset >= buffer.duration || targetDur <= 0) return { stop() {}, end: playAt };
+    const length = Math.min(buffer.duration - offset, targetDur);
+    const gain = 1;
+    const { input, nodes } = this.out(0, 0, playAt, this.bus(ev));
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
     src.connect(input);
-    const fade = Math.min(length / 2, 0.003);
-    input.gain.linearRampToValueAtTime(gain, at + fade);
-    input.gain.setValueAtTime(gain, at + length - fade);
-    input.gain.linearRampToValueAtTime(0, at + length);
-    src.start(at, offset, length);
-    return this.make([src], nodes, input, at, at + length);
+
+    const defaultFade = Math.min(length / 2, 0.003);
+    let fadeIn = ev.fadeInSeconds !== undefined ? Math.max(0.001, ev.fadeInSeconds) : defaultFade;
+    let fadeOut = ev.fadeOutSeconds !== undefined ? Math.max(0.001, ev.fadeOutSeconds) : defaultFade;
+    if (fadeIn + fadeOut > length) {
+      const scale = length / (fadeIn + fadeOut);
+      fadeIn *= scale;
+      fadeOut *= scale;
+    }
+
+    const useEqualPower = ev.fadeCurve === "equal-power" && typeof input.gain.setValueCurveAtTime === "function";
+    if (useEqualPower && fadeIn > 0.0005) {
+      const steps = 64;
+      const curveIn = new Float32Array(steps);
+      for (let i = 0; i < steps; i++) curveIn[i] = Math.sin((i / (steps - 1)) * (Math.PI / 2)) * gain;
+      input.gain.setValueCurveAtTime(curveIn, playAt, fadeIn);
+    } else {
+      input.gain.linearRampToValueAtTime(gain, playAt + fadeIn);
+    }
+
+    const fadeOutStart = playAt + Math.max(fadeIn, length - fadeOut);
+    if (fadeOutStart > playAt + fadeIn + 1e-6) {
+      input.gain.setValueAtTime(gain, fadeOutStart);
+    }
+    if (useEqualPower && fadeOut > 0.0005) {
+      const steps = 64;
+      const curveOut = new Float32Array(steps);
+      for (let i = 0; i < steps; i++) curveOut[i] = Math.cos((i / (steps - 1)) * (Math.PI / 2)) * gain;
+      input.gain.setValueCurveAtTime(curveOut, fadeOutStart, Math.max(0.0005, playAt + length - fadeOutStart));
+    } else {
+      input.gain.linearRampToValueAtTime(0, playAt + length);
+    }
+
+    src.start(playAt, offset, length);
+    return this.make([src], nodes, input, playAt, playAt + length);
   }
 
   private out(pan: number, gain: number, at: number, bus = this.master): { input: GainNode; nodes: AudioNode[] } {
@@ -150,12 +341,12 @@ export class WebAudioSink implements Sink {
 
   private tone(ev: NoteEv, at: number, dur: number): Voice {
     const ctx = this.ctx;
-    const vel = (ev.velocity / 127) * dbToGain(ev.gainDb);
+    const vel = ev.velocity / 127;
     // Keep the original steel-string downstroke; picked chords use the softer
     // finger attack, including when the track uses the default acoustic model.
     if (ev.fingerstyle || !["guitar", "piano", "epiano", "synth", "pad", "bass", "drums"].includes(ev.instrument)) {
       const safeDur = Number.isFinite(dur) ? Math.max(0.025, dur) : 0.4;
-      const { input, nodes } = this.out(ev.pan, dbToGain(ev.gainDb), at, this.bus(ev));
+      const { input, nodes } = this.out(0, 1, at, this.bus(ev));
       const ended = () => {
         for (const node of nodes) node.disconnect();
         this.voices.delete(voice);
@@ -163,11 +354,42 @@ export class WebAudioSink implements Sink {
       // Both renderers also accept normalized velocities. Normalize here so
       // MIDI velocities 1 and 2 never become full-volume accents.
       const velocity = ev.velocity / 127;
+      // Prevent repeated notes on the same track & pitch from stacking indefinitely.
+      const chokeKey = `${ev.trackId}:${ev.pitch}`;
+      const prevSame = this.scheduledPitchVoices.get(chokeKey);
+      if (prevSame && prevSame.end > at) {
+        try { prevSame.stop(at); } catch { /* already stopped */ }
+        // Keep it cancellable until the scheduled fade has actually ended.
+        prevSame.end = at;
+      }
+      // Deterministic event seed (trackId + tick + pitch) so loop and offline export agree bit-for-bit.
+      let h = 2166136261;
+      for (let i = 0; i < ev.trackId.length; i++) h = Math.imul(h ^ ev.trackId.charCodeAt(i), 16777619);
+      const eventSeed = (Math.imul(h ^ (ev.tick >>> 0), 16777619) ^ (ev.pitch * 2654435761)) >>> 0;
+      const isGtr = isGuitarVoice(ev.instrument);
       const stop = isGuitarVoice(ev.instrument)
-        ? renderGuitarVoice(ctx, input, ev.pitch, at, safeDur, velocity, ev.instrument, { fingerstyle: ev.fingerstyle }, ended)
+        ? renderGuitarVoice(ctx, input, ev.pitch, at, safeDur, velocity, ev.instrument, { fingerstyle: ev.fingerstyle, eventSeed }, ended)
         : renderBankVoice(ctx, input, ev.instrument, ev.pitch, at, safeDur, velocity, ended);
       const voice: Voice = { end: at + safeDur + 0.45, stop: stop ?? ended };
-      if (stop) return voice;
+      if (stop) {
+        this.scheduledPitchVoices.set(chokeKey, voice);
+        if (isGtr) {
+          let list = this.scheduledGuitarVoices.get(ev.trackId);
+          if (!list) list = [];
+          // Earlier notes can outlast newer ones. Discard all expired or choked voices.
+          list = list.filter((v) => v.end > at);
+          this.scheduledGuitarVoices.set(ev.trackId, list);
+          if (list.length >= 6) {
+            const oldest = list.shift();
+            if (oldest) {
+              try { oldest.stop(at); } catch { /* already stopped */ }
+              oldest.end = at;
+            }
+          }
+          list.push(voice);
+        }
+        return voice;
+      }
       ended();
     }
     if (ev.instrument === "guitar") {
@@ -179,7 +401,7 @@ export class WebAudioSink implements Sink {
       const safeDur = Math.min(rawDur, Math.max(0.025, bufDur - release - 0.015));
       const gain = Math.max(0.0001, vel * 0.34);
       const spread = ((Math.min(76, Math.max(40, ev.pitch)) - 58) / 18) * 0.18;
-      const pan = Math.max(-1, Math.min(1, ev.pan + spread));
+      const pan = Math.max(-1, Math.min(1, spread));
       const { input, nodes } = this.out(pan, gain, at, this.bus(ev));
       const color = ctx.createBiquadFilter();
       color.type = "lowpass";
@@ -203,22 +425,20 @@ export class WebAudioSink implements Sink {
       return this.make([src], nodes, input, at, end + 0.015);
     }
     if (ev.instrument === "epiano" || ev.instrument === "synth") {
-      const { input, nodes } = this.out(ev.pan, 1, at, this.bus(ev));
-      const voice = ev.instrument === "epiano"
-        ? renderEpianoVoice(ctx, input, midiToHz(ev.pitch), at, dur, vel)
-        : renderAnalogSynthVoice(ctx, input, midiToHz(ev.pitch), at, dur, vel);
-      return {
-        end: voice.end,
-        stop(when?: number) {
-          voice.stop(when);
-          for (const n of nodes) { try { n.disconnect(); } catch {} }
-        },
+      const { input, nodes } = this.out(0, 1, at, this.bus(ev));
+      const ended = () => {
+        for (const node of nodes) node.disconnect();
+        this.voices.delete(voice);
       };
+      const voice = ev.instrument === "epiano"
+        ? renderEpianoVoice(ctx, input, midiToHz(ev.pitch), at, dur, vel, ended)
+        : renderAnalogSynthVoice(ctx, input, midiToHz(ev.pitch), at, dur, vel, ended);
+      return voice;
     }
     const pad = ev.instrument === "pad";
     const bass = ev.instrument === "bass";
     const peak = vel * (pad ? 0.16 : bass ? 0.5 : 0.3);
-    const { input, nodes } = this.out(ev.pan, 0.0001, at, this.bus(ev));
+    const { input, nodes } = this.out(0, 0.0001, at, this.bus(ev));
     const attack = Math.min(dur / 2, pad ? 0.08 : 0.005);
     const release = pad ? 0.25 : bass ? 0.08 : 0.2;
     const end = at + Math.max(dur, 0.05);
@@ -263,31 +483,81 @@ export class WebAudioSink implements Sink {
     return this.noise;
   }
 
-  /** General-MIDI style drum map: 35/36 kick, 37-40 snare/rim/clap, 42/44/46 hats, 49/57 crash, 41-50 toms. */
+  /** General-MIDI style drum map with distinct kick, rim, snare, clap, choked hats, toms, crash, and ride. */
   private drum(ev: NoteEv, at: number): Voice {
     const ctx = this.ctx;
-    const vel = (ev.velocity / 127) * dbToGain(ev.gainDb);
-    const { input, nodes } = this.out(ev.pan, vel * 0.6, at, this.bus(ev));
+    const vel = ev.velocity / 127;
+    const { input, nodes } = this.out(0, vel * 0.6, at, this.bus(ev));
     const p = ev.pitch;
     const sources: AudioScheduledSourceNode[] = [];
     let end = at + 0.2;
     if (p === 35 || p === 36) {
+      // Kick: punchy pitch drop + sub body
       const o = ctx.createOscillator();
-      o.frequency.setValueAtTime(150, at);
-      o.frequency.exponentialRampToValueAtTime(45, at + 0.12);
-      input.gain.setValueAtTime(vel * 0.9, at);
+      o.frequency.setValueAtTime(p === 35 ? 135 : 155, at);
+      o.frequency.exponentialRampToValueAtTime(44, at + 0.12);
+      input.gain.setValueAtTime(vel * 0.92, at);
       input.gain.exponentialRampToValueAtTime(0.0001, at + 0.28);
       o.connect(input); o.start(at); o.stop(at + 0.3);
       sources.push(o); end = at + 0.3;
+    } else if (p === 37) {
+      // Rimshot / Side-Stick: crisp resonant wooden click (distinct from snare)
+      const o = ctx.createOscillator();
+      o.type = "triangle";
+      o.frequency.setValueAtTime(920, at);
+      o.frequency.exponentialRampToValueAtTime(420, at + 0.028);
+      const clickGain = ctx.createGain();
+      clickGain.gain.setValueAtTime(vel * 0.65, at);
+      clickGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.042);
+      o.connect(clickGain).connect(input);
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer();
+      const f = ctx.createBiquadFilter();
+      f.type = "bandpass";
+      f.frequency.value = 3400;
+      f.Q.value = 4.0;
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(vel * 0.4, at);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.032);
+      n.connect(f).connect(nGain).connect(input);
+      input.gain.setValueAtTime(1, at);
+      o.start(at); o.stop(at + 0.05);
+      n.start(at); n.stop(at + 0.045);
+      nodes.push(clickGain, f, nGain);
+      sources.push(o, n);
+      end = at + 0.055;
     } else if (p === 39) {
-      const voice = renderClapHit(ctx, input, this.noiseBuffer(), at, vel);
-      return {
-        end: voice.end,
-        stop(when?: number) {
-          voice.stop(when);
-          for (const n of nodes) { try { n.disconnect(); } catch {} }
-        },
-      };
+      const voice = renderClapHit(ctx, input, this.noiseBuffer(), at, vel, () => {
+        for (const node of nodes) node.disconnect();
+        this.voices.delete(voice);
+      });
+      return voice;
+    } else if (p === 38 || p === 40) {
+      // Snare: tonal shell body + snappy wire noise
+      const body = ctx.createOscillator();
+      body.type = "triangle";
+      body.frequency.setValueAtTime(p === 40 ? 210 : 185, at);
+      body.frequency.exponentialRampToValueAtTime(115, at + 0.09);
+      const bodyGain = ctx.createGain();
+      bodyGain.gain.setValueAtTime(vel * 0.52, at);
+      bodyGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.13);
+      body.connect(bodyGain).connect(input);
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer();
+      const f = ctx.createBiquadFilter();
+      f.type = "bandpass";
+      f.frequency.value = p === 40 ? 2400 : 1950;
+      f.Q.value = 1.1;
+      const wireGain = ctx.createGain();
+      wireGain.gain.setValueAtTime(vel * 0.68, at);
+      wireGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.19);
+      n.connect(f).connect(wireGain).connect(input);
+      input.gain.setValueAtTime(1, at);
+      body.start(at); body.stop(at + 0.15);
+      n.start(at); n.stop(at + 0.21);
+      nodes.push(bodyGain, f, wireGain);
+      sources.push(body, n);
+      end = at + 0.21;
     } else if (p >= 41 && p <= 50 && p !== 42 && p !== 44 && p !== 46 && p !== 49) {
       const o = ctx.createOscillator();
       o.frequency.setValueAtTime(midiToHz(p + 12), at);
@@ -296,26 +566,67 @@ export class WebAudioSink implements Sink {
       input.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
       o.connect(input); o.start(at); o.stop(at + 0.32);
       sources.push(o); end = at + 0.32;
+    } else if (p === 51 || p === 53 || p === 59) {
+      // Ride cymbal: metallic ping + shimmering decay
+      const ping = ctx.createOscillator();
+      ping.type = "square";
+      ping.frequency.setValueAtTime(p === 53 ? 1180 : 880, at);
+      const pingF = ctx.createBiquadFilter();
+      pingF.type = "bandpass";
+      pingF.frequency.value = 4600;
+      pingF.Q.value = 3.0;
+      const pingG = ctx.createGain();
+      pingG.gain.setValueAtTime(vel * 0.26, at);
+      pingG.gain.exponentialRampToValueAtTime(0.0001, at + 0.38);
+      ping.connect(pingF).connect(pingG).connect(input);
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer();
+      const nf = ctx.createBiquadFilter();
+      nf.type = "highpass";
+      nf.frequency.value = 6200;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(vel * 0.22, at);
+      ng.gain.exponentialRampToValueAtTime(0.0001, at + 0.44);
+      n.connect(nf).connect(ng).connect(input);
+      input.gain.setValueAtTime(1, at);
+      ping.start(at); ping.stop(at + 0.42);
+      n.start(at); n.stop(at + 0.46);
+      nodes.push(pingF, pingG, nf, ng);
+      sources.push(ping, n);
+      end = at + 0.46;
     } else {
+      // Hi-hats (42/44 closed/pedal choke 46 open) and Crash (49/57)
+      if (p === 42 || p === 44) {
+        const openV = this.openHatVoices.get(ev.trackId);
+        if (openV) {
+          openV.stop(at);
+          this.openHatVoices.delete(ev.trackId);
+        }
+      }
       const n = ctx.createBufferSource();
       n.buffer = this.noiseBuffer();
       const f = ctx.createBiquadFilter();
-      const hat = p === 42 || p === 44 || p === 46 || p === 49 || p === 51 || p === 57;
+      const hat = p === 42 || p === 44 || p === 46 || p === 49 || p === 57;
       f.type = hat ? "highpass" : "bandpass";
-      f.frequency.value = hat ? 7000 : 1800;
-      const len = p === 46 ? 0.25 : p === 49 || p === 57 ? 0.8 : hat ? 0.05 : 0.18;
-      input.gain.setValueAtTime(vel * (hat ? 0.35 : 0.7), at);
+      f.frequency.value = p === 49 || p === 57 ? 5600 : p === 44 ? 6400 : hat ? 7600 : 1800;
+      const len = p === 46 ? 0.28 : p === 49 || p === 57 ? 0.85 : p === 44 ? 0.07 : hat ? 0.045 : 0.16;
+      input.gain.setValueAtTime(vel * (hat ? 0.36 : 0.65), at);
       input.gain.exponentialRampToValueAtTime(0.0001, at + len);
       n.connect(f).connect(input); n.start(at); n.stop(at + len + 0.02);
       nodes.push(f); sources.push(n); end = at + len + 0.02;
+      const voice = this.make(sources, nodes, input, at, end);
+      if (p === 46) this.openHatVoices.set(ev.trackId, voice);
+      return voice;
     }
     return this.make(sources, nodes, input, at, end);
   }
 
-  private click(accent: boolean, at: number): Voice {
+  private click(accent: boolean, at: number, gainScale = 1): Voice {
+    const scale = Math.max(0, Math.min(2, Number.isFinite(gainScale) ? gainScale : 1));
+    if (scale <= 0.001) return { stop() {}, end: at };
     const ctx = this.ctx;
     const { input, nodes } = this.out(0, 0.0001, at);
-    input.gain.setValueAtTime(accent ? 0.5 : 0.3, at);
+    input.gain.setValueAtTime((accent ? 0.5 : 0.3) * scale, at);
     input.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
     const o = ctx.createOscillator();
     o.type = "square";

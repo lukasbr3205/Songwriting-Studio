@@ -1020,6 +1020,54 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     proTip:
       "Export a WAV mix as a reference too. Compare the first downbeat and a late chorus against the imported tracks, then mute the reference while mixing.",
   },
+  {
+    id: "vocal-guitar-mix-recipes",
+    title: "Mixing Vocals & Guitar Together",
+    category: "Studio Tools",
+    plainEnglish: "Practical starting chains to make acoustic guitar, electric guitar, and lead vocals sit together without fighting.",
+    whatItDoes: "Carves complementary EQ pockets, controls vocal dynamics gently, and glues vocal + guitar inside one shared Room Return instead of stacking separate reverbs.",
+    controls: [
+      { name: "Lead Vocal", description: "HPF 90 Hz · Mid Bell -2 dB @ 350 Hz (Q 1.4) · Presence +2 dB @ 3.5 kHz · Opto Comp (-18 dB, 3:1, 15 ms attack) · Room Send 18%." },
+      { name: "Acoustic Guitar", description: "HPF 110 Hz · Mid Bell -2.5 dB @ 2.8 kHz (Q 1.2) to leave space for the voice · Gentle VCA Comp (2.5:1) · Pan L25 or R25 · Room Send 14%." },
+      { name: "Electric Guitar", description: "Clean Twin or Tweed Crunch · HPF 100 Hz · LPF 7.5 kHz · Delay Send 15% (1/8 synced) · Route guitars to Group Bus to ride them together." },
+      { name: "Chorus Ride (Automation)", description: "Open Mixer -> Automation -> Volume on Lead Vocal and draw a +1.5 to +2.5 dB lift into the chorus downbeat." }
+    ],
+    whenToUse: "When your vocal sounds buried behind strummed guitar or your demo feels dry and disconnected.",
+    safeStartingSettings: "Start with faders around -6 dB so the Master peak stays below -3 dBFS before adding effects.",
+    proTip: "Always toggle A/B in the FX Rack to check that your EQ/compression actually improves clarity instead of just sounding louder."
+  },
+  {
+    id: "common-mixing-mistakes",
+    title: "Common Home-Demo Mixing Mistakes",
+    category: "Studio Tools",
+    plainEnglish: "The five fastest ways a good song gets muddy, harsh, or fatiguing—and how to fix each in ten seconds.",
+    whatItDoes: "Highlights gain-staging, mud buildup, reverb wash, over-compression, and clipping traps so you keep your mixes punchy and open.",
+    controls: [
+      { name: "Muddy Low-Mids (200–400 Hz)", description: "Acoustic guitar body and vocal chest voice collide here. Use HPF (80–120 Hz) and a gentle -2 dB Mid Bell dip on the guitar." },
+      { name: "Too Many Separate Reverbs", description: "Putting different reverbs on every track smears the groove. Send vocal and guitar to the single shared Room Return instead." },
+      { name: "Over-Compressing Vocals", description: "Watch the GR meter: 3–6 dB of gain reduction sounds natural; >12 dB brings up room noise and harsh sibilance." },
+      { name: "Red Master Clip LED", description: "If the Master CLIP LED lights up, pull down your track faders or Group Bus—don't rely on WAV hard-clipping." }
+    ],
+    whenToUse: "Whenever a mix sounds smaller, harsher, or muddier after adding plugins than it did dry.",
+    safeStartingSettings: "Keep Master peaks around -3 to -1 dBFS and check your mix at low speaker/headphone volume.",
+    proTip: "Mute your reverb/delay returns for 10 seconds while balancing faders—if the dry balance works, the wet mix will shine."
+  },
+  {
+    id: "daw-stem-midi-import",
+    title: "Exporting Aligned WAV Stems & MIDI",
+    category: "Studio Tools",
+    plainEnglish: "How to move your finished demo into Logic, Reaper, Ableton, or GarageBand with every bar locked in sync.",
+    whatItDoes: "Exports 16-bit PCM stereo WAV stems (44.1 kHz or 48 kHz) starting from the same 0:00 origin with a controlled tail, plus Standard MIDI (.mid) with tempo and meter.",
+    controls: [
+      { name: "Dry Linear Stems", description: "Uncheck 'Include track effects' to bypass inserts, shared returns, and nonlinear master limiting—dry stems sum mathematically to the dry mix." },
+      { name: "Processed Stems", description: "Keep effects checked to print amp/EQ/comp tone. Note: nonlinear master bus compression and shared returns mean processed stems will not null against the full stereo mix." },
+      { name: "DAW Import Steps", description: "Create a session matching your song BPM & sample rate, drag all unzipped WAVs to Bar 1 Beat 1 (0:00), and drag the .mid file to Bar 1 if you want editable MIDI." }
+    ],
+    whenToUse: "When handing tracks to a collaborator, mix engineer, or moving a finished Pocket Rehearsal demo into a desktop DAW.",
+    safeStartingSettings: "44.1 kHz (or 48 kHz for video), 2 s tail (4 s if using long reverb/delay), and Master peak below -1 dBFS.",
+    proTip: "Pocket Rehearsal exports open-standard WAV + MIDI files (not proprietary .band/.als bundles) so your music opens cleanly in any DAW years from now."
+  },
+
 ] as const;
 
 const CATEGORY_BADGE_CLASS: Readonly<Record<GuideCategory, string>> = {

@@ -197,3 +197,20 @@ dialog.rehearsal {
     gap: 6px;
   }
 }
+
+html[data-theme="light"] dialog.rehearsal,
+html[data-theme="light"] .rh-stage {
+  background: var(--pr-surface, #fcfbf8);
+  color: var(--pr-ink, #1e2226);
+  border-color: var(--pr-border, #cfc8ba);
+}
+
+html[data-theme="light"] .rh-now,
+html[data-theme="light"] .rh-cue {
+  color: var(--pr-ink, #1e2226);
+}
+
+html[data-theme="light"] .rh-next,
+html[data-theme="light"] .rh-meta {
+  color: var(--pr-muted, #525a62);
+}

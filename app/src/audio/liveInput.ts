@@ -10,10 +10,88 @@ export interface LiveInputConfig {
   mode: InputMode;
   gainDb: number;
   monitor: MonitorMode;
+  /** Separate monitor level in dB (-36..+6), independent of preamp input gain and track fader. */
+  monitorGainDb?: number;
+  /** Requested channel count (1 = mono default, 2 = stereo where supported). */
+  channelCount?: 1 | 2;
+  /** Request unprocessed raw music audio when available (default true). */
+  unprocessed?: boolean;
   fxPreset?: string;
   fx?: MonitorEffects;
-  /** Optional override for microphone mode (defaults to true for "microphone", always false for "instrument"). */
+  /** Optional override for microphone mode (defaults to false when unprocessed=true, always false for "instrument"). */
   noiseSuppression?: boolean;
+}
+
+export interface GrantedInputInfo {
+  deviceId: string;
+  deviceLabel: string;
+  channelCount: number;
+  sampleRate: number;
+  echoCancellation: boolean | null;
+  noiseSuppression: boolean | null;
+  autoGainControl: boolean | null;
+  unprocessedGranted: boolean;
+}
+
+export interface LatencyDisclosure {
+  baseLatencyMs: number | null;
+  outputLatencyMs: number | null;
+  reportedMs: number | null;
+  kind: "reported" | "unavailable";
+}
+
+export interface InputErrorInfo {
+  code: "denied" | "busy" | "not-found" | "overconstrained" | "aborted" | "unsupported" | "unknown";
+  message: string;
+  recovery: string;
+}
+
+export function classifyInputError(err: unknown): InputErrorInfo {
+  const name = err && typeof err === "object" && "name" in err ? String((err as { name?: unknown }).name) : "";
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  if (name === "AbortError") {
+    return { code: "aborted", message: "Input request cancelled.", recovery: "Click Connect Input when ready." };
+  }
+  if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") {
+    return {
+      code: "denied",
+      message: "Microphone access was denied by the browser.",
+      recovery: "Allow microphone access in your browser site settings, then click Connect Input.",
+    };
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return {
+      code: "busy",
+      message: "Audio input is busy or in use by another app.",
+      recovery: "Close other apps using the interface or select another input device.",
+    };
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return {
+      code: "not-found",
+      message: "No matching audio input device was found.",
+      recovery: "Plug in your interface or microphone and refresh devices.",
+    };
+  }
+  if (name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError") {
+    return {
+      code: "overconstrained",
+      message: "Selected input does not support the requested channel or format.",
+      recovery: "Try switching back to Mono or Default Input.",
+    };
+  }
+  if (msg.toLowerCase().includes("https") || msg.toLowerCase().includes("microphone access")) {
+    return {
+      code: "unsupported",
+      message: msg || "Browser audio input is unavailable.",
+      recovery: "Open Pocket Rehearsal on HTTPS or localhost in a supported browser.",
+    };
+  }
+  return {
+    code: "unknown",
+    message: msg || "Could not open audio input.",
+    recovery: "Check your audio interface connection and click Connect Input to retry.",
+  };
 }
 
 export interface FxChainHandle {
@@ -192,28 +270,42 @@ function buildFallbackFxChain(
   };
 }
 
-export async function listAudioInputs(): Promise<Array<{ deviceId: string; label: string }>> {
+export interface DetailedAudioInputs {
+  inputs: Array<{ deviceId: string; label: string; groupId?: string }>;
+  labelsAvailable: boolean;
+}
+
+export async function listAudioInputsDetailed(): Promise<DetailedAudioInputs> {
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) {
-    return [];
+    return { inputs: [], labelsAvailable: false };
   }
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
     const seen = new Set<string>();
-    const inputs: Array<{ deviceId: string; label: string }> = [];
+    const inputs: Array<{ deviceId: string; label: string; groupId?: string }> = [];
+    let labelsAvailable = false;
     for (const device of devices) {
       if (device.kind !== "audioinput" || !device.deviceId || seen.has(device.deviceId)) {
         continue;
       }
       seen.add(device.deviceId);
+      const rawLabel = device.label.trim();
+      if (rawLabel) labelsAvailable = true;
       inputs.push({
         deviceId: device.deviceId,
-        label: device.label.trim() || `Audio Input ${inputs.length + 1}`,
+        label: rawLabel || `Audio Input ${inputs.length + 1}`,
+        ...(device.groupId ? { groupId: device.groupId } : {}),
       });
     }
-    return inputs;
+    return { inputs, labelsAvailable };
   } catch {
-    return [];
+    return { inputs: [], labelsAvailable: false };
   }
+}
+
+export async function listAudioInputs(): Promise<Array<{ deviceId: string; label: string }>> {
+  const { inputs } = await listAudioInputsDetailed();
+  return inputs.map(({ deviceId, label }) => ({ deviceId, label }));
 }
 
 export class LiveInputSession {
@@ -232,12 +324,15 @@ export class LiveInputSession {
   private meterBuffer: Float32Array<ArrayBuffer>;
 
   private monitorMode: MonitorMode = "off";
+  private monitorGainDb = 0;
   private monitorGain?: GainNode;
   private monitorTapTarget?: AudioNode;
   private fxChain?: FxChainHandle;
   private fxPreset?: string;
   private fxParams?: MonitorEffects;
   private monitorTeardownTimer?: ReturnType<typeof setTimeout>;
+  private grantedInfo?: GrantedInputInfo;
+  private latencyInfo: LatencyDisclosure = { baseLatencyMs: null, outputLatencyMs: null, reportedMs: null, kind: "unavailable" };
 
   private gainDb = 0;
 
@@ -249,7 +344,7 @@ export class LiveInputSession {
     this.meterBuffer = new Float32Array(this.analyserFftSize);
   }
 
-  async open(config: LiveInputConfig): Promise<{ sampleRate: number; deviceLabel: string }> {
+  async open(config: LiveInputConfig): Promise<{ sampleRate: number; deviceLabel: string; granted: GrantedInputInfo; latency: LatencyDisclosure }> {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       throw new Error("Audio input requires a browser with microphone access on HTTPS or localhost.");
     }
@@ -259,12 +354,14 @@ export class LiveInputSession {
     const generation = this.generation;
 
     const isInstrument = config.mode === "instrument";
+    const wantUnprocessed = config.unprocessed !== false;
+    const requestedChannels = config.channelCount === 2 ? 2 : 1;
     const audioConstraints: MediaTrackConstraints = {
       ...(config.deviceId ? { deviceId: { exact: config.deviceId } } : {}),
-      channelCount: 1,
+      channelCount: requestedChannels === 2 ? { ideal: 2 } : 1,
       echoCancellation: false,
       autoGainControl: false,
-      noiseSuppression: isInstrument ? false : (config.noiseSuppression ?? true),
+      noiseSuppression: isInstrument ? false : (config.noiseSuppression ?? !wantUnprocessed),
     };
 
     const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
@@ -311,11 +408,49 @@ export class LiveInputSession {
       this.fxParams = config.fx;
 
       this.setGainDb(config.gainDb);
+      if (config.monitorGainDb !== undefined) this.setMonitorGainDb(config.monitorGainDb);
       // Default to "off" to prevent speaker feedback unless explicitly enabled.
       this.setMonitor(config.monitor ?? "off", config.fx, config.fxPreset);
 
-      const deviceLabel = stream.getAudioTracks()[0]?.label?.trim() || "Audio Input";
-      return { sampleRate: ctx.sampleRate, deviceLabel };
+      const audioTrack = stream.getAudioTracks()[0];
+      const settings = typeof audioTrack?.getSettings === "function" ? audioTrack.getSettings() : {};
+      const deviceLabel = audioTrack?.label?.trim() || "Audio Input";
+      const echoCancellation = typeof settings.echoCancellation === "boolean" ? settings.echoCancellation : null;
+      const noiseSuppression = typeof settings.noiseSuppression === "boolean" ? settings.noiseSuppression : null;
+      const autoGainControl = typeof settings.autoGainControl === "boolean" ? settings.autoGainControl : null;
+      const granted: GrantedInputInfo = {
+        deviceId: typeof settings.deviceId === "string" ? settings.deviceId : (config.deviceId ?? ""),
+        deviceLabel,
+        channelCount: typeof settings.channelCount === "number" && settings.channelCount >= 1 ? settings.channelCount : requestedChannels,
+        sampleRate: typeof settings.sampleRate === "number" && settings.sampleRate > 0 ? settings.sampleRate : ctx.sampleRate,
+        echoCancellation,
+        noiseSuppression,
+        autoGainControl,
+        unprocessedGranted: echoCancellation === false && noiseSuppression === false && autoGainControl === false,
+      };
+      this.grantedInfo = granted;
+
+      const baseSec = typeof (ctx as AudioContext & { baseLatency?: number }).baseLatency === "number"
+        && Number.isFinite((ctx as AudioContext & { baseLatency?: number }).baseLatency)
+        ? (ctx as AudioContext & { baseLatency?: number }).baseLatency!
+        : null;
+      const outSec = typeof (ctx as AudioContext & { outputLatency?: number }).outputLatency === "number"
+        && Number.isFinite((ctx as AudioContext & { outputLatency?: number }).outputLatency)
+        && (ctx as AudioContext & { outputLatency?: number }).outputLatency! > 0
+        ? (ctx as AudioContext & { outputLatency?: number }).outputLatency!
+        : null;
+      const reportedMs = baseSec !== null || outSec !== null
+        ? Math.round(((baseSec ?? 0) + (outSec ?? 0)) * 1000 * 10) / 10
+        : null;
+      const latency: LatencyDisclosure = {
+        baseLatencyMs: baseSec !== null ? Math.round(baseSec * 1000 * 10) / 10 : null,
+        outputLatencyMs: outSec !== null ? Math.round(outSec * 1000 * 10) / 10 : null,
+        reportedMs,
+        kind: reportedMs !== null ? "reported" : "unavailable",
+      };
+      this.latencyInfo = latency;
+
+      return { sampleRate: ctx.sampleRate, deviceLabel, granted, latency };
     } catch (error) {
       if (generation === this.generation) this.close();
       throw error;
@@ -354,8 +489,9 @@ export class LiveInputSession {
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const monitorGain = ctx.createGain();
+    const targetMonGain = dbToGain(this.monitorGainDb);
     monitorGain.gain.setValueAtTime(0, now);
-    monitorGain.gain.linearRampToValueAtTime(1, now + MONITOR_RAMP_SECONDS);
+    monitorGain.gain.linearRampToValueAtTime(targetMonGain, now + MONITOR_RAMP_SECONDS);
     monitorGain.connect(ctx.destination);
 
     if (mode === "dry") {
@@ -397,6 +533,25 @@ export class LiveInputSession {
       samples: this.meterBuffer,
     };
   }
+
+  setMonitorGainDb(db: number): void {
+    const safeDb = Number.isFinite(db) ? clamp(db, -36, 6) : 0;
+    this.monitorGainDb = safeDb;
+    if (!this.monitorGain || !this.ctx || this.monitorMode === "off") return;
+    const linear = dbToGain(safeDb);
+    const now = this.ctx.currentTime;
+    try {
+      this.monitorGain.gain.cancelScheduledValues(now);
+      this.monitorGain.gain.setTargetAtTime(linear, now, 0.015);
+    } catch {
+      this.monitorGain.gain.value = linear;
+    }
+  }
+
+  getMonitorMode(): MonitorMode { return this.monitorMode; }
+  getGrantedInfo(): GrantedInputInfo | undefined { return this.grantedInfo; }
+  getLatencyDisclosure(): LatencyDisclosure { return this.latencyInfo; }
+  isOpen(): boolean { return Boolean(this.stream && this.ctx); }
 
   getAudioContext(): AudioContext | undefined {
     return this.ctx;
@@ -454,6 +609,8 @@ export class LiveInputSession {
     }
 
     this.monitorMode = "off";
+    this.grantedInfo = undefined;
+    this.latencyInfo = { baseLatencyMs: null, outputLatencyMs: null, reportedMs: null, kind: "unavailable" };
     this.meterBuffer.fill(0);
   }
 

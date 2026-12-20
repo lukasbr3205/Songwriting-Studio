@@ -1,3 +1,4 @@
+import { syncedDelaySeconds } from "./automation.ts";
 import { applyExtendedStudioChain, hasExtendedCompressor, type ExtendedStudioFx } from "./ampRack.ts";
 // Pure Web Audio API channel-strip plugins, presets, and shared DSP chain builder.
 // Zero DOM dependencies — usable by both Track Channels (mix.ts) and Live Input Monitoring (liveInput.ts).
@@ -179,6 +180,8 @@ export const FX_PRESET_LABELS: Record<FxPresetId, string> = {
 
 export interface PluginChainHandle {
   disconnect(): void;
+  getGainReductionDb?: () => number;
+  nodeCount?: number;
 }
 
 const DRIVE_CURVE_SAMPLES = 2048;
@@ -250,10 +253,12 @@ export function buildPluginChain(
   output: AudioNode,
   fx: Record<string, number | string | boolean | undefined>,
   makeImpulse: (ctx: BaseAudioContext) => AudioBuffer,
+  bpm = 120,
 ): PluginChainHandle {
   const nodes: AudioNode[] = [];
   const oscillators: OscillatorNode[] = [];
   const inputTargets: AudioNode[] = [];
+  let legacyComp: DynamicsCompressorNode | null = null;
 
   const track = <T extends AudioNode>(node: T): T => {
     nodes.push(node);
@@ -267,10 +272,15 @@ export function buildPluginChain(
   };
 
   let last: AudioNode = input;
+  const bypassEq = fx.bypassEq === true;
+  const bypassAmp = fx.bypassAmp === true;
+  const bypassComp = fx.bypassComp === true;
+  const bypassMod = fx.bypassMod === true;
+  const bypassSpace = fx.bypassSpace === true;
 
   // 1. High-Pass Filter (Low Cut) — removes mud/rumble before EQ, drive, and dynamics
   const hpf = readParam(fx, "hpf");
-  if (hpf > 0) {
+  if (hpf > 0 && !bypassEq) {
     const filter = track(ctx.createBiquadFilter());
     filter.type = "highpass";
     filter.frequency.value = clamp(hpf, 20, 400);
@@ -278,49 +288,52 @@ export function buildPluginChain(
     last = connect(last, filter);
   }
 
-  // 2. 3-Band EQ (Low Shelf 200 Hz, Mid Bell 1200 Hz, High Shelf 4000 Hz)
-  const low = readParam(fx, "low");
-  if (low !== 0) {
-    const filter = track(ctx.createBiquadFilter());
-    filter.type = "lowshelf";
-    filter.frequency.value = 200;
-    filter.gain.value = low;
-    last = connect(last, filter);
-  }
+  // 2. Parametric EQ (Low Shelf 200 Hz, Sweepable Mid Bell, High Shelf 4000 Hz, Presence Bell)
+  if (!bypassEq) {
+    const low = readParam(fx, "low");
+    if (low !== 0) {
+      const filter = track(ctx.createBiquadFilter());
+      filter.type = "lowshelf";
+      filter.frequency.value = 200;
+      filter.gain.value = low;
+      last = connect(last, filter);
+    }
 
-  const mid = readParam(fx, "mid");
-  if (mid !== 0) {
-    const filter = track(ctx.createBiquadFilter());
-    filter.type = "peaking";
-    filter.frequency.value = 1200;
-    filter.Q.value = 1.0;
-    filter.gain.value = mid;
-    last = connect(last, filter);
-  }
+    const mid = readParam(fx, "mid");
+    if (mid !== 0) {
+      const filter = track(ctx.createBiquadFilter());
+      const midFreq = typeof fx.midFreq === "number" && Number.isFinite(fx.midFreq) ? fx.midFreq : 1200;
+      const midQ = typeof fx.midQ === "number" && Number.isFinite(fx.midQ) ? fx.midQ : 1.0;
+      filter.type = "peaking";
+      filter.frequency.value = clamp(midFreq, 200, Math.min(6000, ctx.sampleRate * 0.45));
+      filter.Q.value = clamp(midQ, 0.3, 8);
+      filter.gain.value = mid;
+      last = connect(last, filter);
+    }
 
-  const high = readParam(fx, "high");
-  if (high !== 0) {
-    const filter = track(ctx.createBiquadFilter());
-    filter.type = "highshelf";
-    filter.frequency.value = 4000;
-    filter.gain.value = high;
-    last = connect(last, filter);
-  }
+    const high = readParam(fx, "high");
+    if (high !== 0) {
+      const filter = track(ctx.createBiquadFilter());
+      filter.type = "highshelf";
+      filter.frequency.value = 4000;
+      filter.gain.value = high;
+      last = connect(last, filter);
+    }
 
-  // A sweepable bell, bypassed by default for existing projects.
-  if (typeof fx.presence === "number" && Number.isFinite(fx.presence) && fx.presence !== 0) {
-    const presence = track(ctx.createBiquadFilter());
-    const hz = typeof fx.presenceHz === "number" && Number.isFinite(fx.presenceHz) ? fx.presenceHz : 3600;
-    presence.type = "peaking";
-    presence.frequency.value = clamp(hz, 1000, Math.min(8000, ctx.sampleRate * 0.45));
-    presence.gain.value = clamp(fx.presence, -12, 12);
-    presence.Q.value = 1.2;
-    last = connect(last, presence);
+    if (typeof fx.presence === "number" && Number.isFinite(fx.presence) && fx.presence !== 0) {
+      const presence = track(ctx.createBiquadFilter());
+      const hz = typeof fx.presenceHz === "number" && Number.isFinite(fx.presenceHz) ? fx.presenceHz : 3600;
+      presence.type = "peaking";
+      presence.frequency.value = clamp(hz, 1000, Math.min(8000, ctx.sampleRate * 0.45));
+      presence.gain.value = clamp(fx.presence, -12, 12);
+      presence.Q.value = 1.2;
+      last = connect(last, presence);
+    }
   }
 
   // 3. Amp / Tube Drive (asymmetric soft-clipper + 4.5 kHz cabinet LPF + auto makeup attenuation)
   const drive = readParam(fx, "drive");
-  if (drive > 0) {
+  if (drive > 0 && !bypassAmp) {
     const shaper = track(ctx.createWaveShaper());
     shaper.curve = makeDriveCurve(drive);
     shaper.oversample = "2x";
@@ -331,7 +344,6 @@ export function buildPluginChain(
     cab.Q.value = Math.SQRT1_2;
 
     const makeup = track(ctx.createGain());
-    // Compensate for RMS gain rise from soft-clipping so headroom stays controlled
     makeup.gain.value = 1 / (1 + (drive / 100) * 1.4);
 
     last = connect(last, shaper);
@@ -339,23 +351,24 @@ export function buildPluginChain(
     last = connect(last, makeup);
   }
 
-  // 4. Studio Compressor
+  // 4. Legacy Studio Compressor (skipped when pro compressor is active or bypassed)
   const compression = readParam(fx, "compression");
   const proComp = hasExtendedCompressor(fx as ExtendedStudioFx);
-  if (compression > 0 && !proComp) {
+  if (compression > 0 && !proComp && !bypassComp) {
     const comp = track(ctx.createDynamicsCompressor());
     comp.threshold.value = -8 - 0.3 * compression;
     comp.ratio.value = 1 + compression / 12;
     comp.attack.value = 0.01;
     comp.release.value = 0.18;
+    legacyComp = comp;
     last = connect(last, comp);
   }
 
-  // 5. Modulated Chorus (~15 ms ± 4 ms at 0.8 Hz, blended dry/wet inline before sends)
+  // 5. Modulated Chorus (~15 ms ± 4 ms at 0.8 Hz)
   const chorus = readParam(fx, "chorus");
-  if (chorus > 0) {
+  if (chorus > 0 && !bypassMod) {
     const wet = chorus / 100;
-    const sum = track(ctx.createGain());
+    const sumNode = track(ctx.createGain());
 
     const dryGain = track(ctx.createGain());
     dryGain.gain.value = 1 - wet * 0.35;
@@ -379,23 +392,43 @@ export function buildPluginChain(
     lfo.start();
 
     connect(last, dryGain);
-    dryGain.connect(sum);
+    dryGain.connect(sumNode);
 
     connect(last, chorusDelay);
     chorusDelay.connect(wetGain);
-    wetGain.connect(sum);
+    wetGain.connect(sumNode);
 
-    last = sum;
+    last = sumNode;
   }
 
-  // Route all sends through the same final limiter as the dry channel.
-  const sum = fx.limiter === true ? track(ctx.createGain()) : output;
+  // 6. Extended studio chain (amp sims, LPF, tape, VCA/Opto/FET comp, phaser, extended delay)
+  // Placed BEFORE per-track parallel delay/reverb sends so amped & compressed tone feeds space tails.
+  const hasExtended = Boolean(
+    (typeof fx.amp === "string" && fx.amp !== "off" && !bypassAmp) ||
+    (proComp && fx.compression !== 0 && !bypassComp) ||
+    (typeof fx.tape === "number" && fx.tape > 0 && !bypassAmp) ||
+    (typeof fx.phaser === "number" && fx.phaser > 0 && !bypassMod) ||
+    (typeof fx.delayMix === "number" && fx.delayMix > 0 && !bypassSpace) ||
+    (typeof fx.lpf === "number" && fx.lpf < 20000 && !bypassEq),
+  );
+  let extChain: { disconnect: () => void; getGainReductionDb: () => number; nodeCount: number } | undefined;
+  if (hasExtended) {
+    const postExt = track(ctx.createGain());
+    extChain = applyExtendedStudioChain(ctx, last, postExt, { ...fx, limiter: false } as ExtendedStudioFx, bpm);
+    last = postExt;
+  }
 
-  // 6. Parallel Delay Send
+  // Route dry + per-track sends through the same final ceiling limiter.
+  const sum = fx.limiter === true ? track(ctx.createGain()) : output;
+  connect(last, sum);
+
+  // 7. Parallel Delay Send (legacy slider; tempo-synced when delaySync is true)
   const delayAmt = readParam(fx, "delay");
-  if (delayAmt > 0) {
-    const delayNode = track(ctx.createDelay());
-    delayNode.delayTime.value = 0.32;
+  if (delayAmt > 0 && !bypassSpace) {
+    const delayNode = track(ctx.createDelay(2.0));
+    delayNode.delayTime.value = fx.delaySync
+      ? syncedDelaySeconds(bpm, (fx.delayDivision as "1/4" | "1/8" | "1/8d" | "1/16" | "1/4t") ?? "1/8")
+      : 0.32;
 
     const send = track(ctx.createGain());
     send.gain.value = delayAmt / 125;
@@ -410,9 +443,9 @@ export function buildPluginChain(
     feedback.connect(delayNode);
   }
 
-  // 7. Parallel Reverb Send
+  // 8. Parallel Reverb Send (per-track room insert when fx.reverb > 0; shares 1 impulse buffer per ctx)
   const reverbAmt = readParam(fx, "reverb");
-  if (reverbAmt > 0) {
+  if (reverbAmt > 0 && !bypassSpace) {
     const room = track(ctx.createConvolver());
     room.buffer = makeImpulse(ctx);
 
@@ -424,26 +457,18 @@ export function buildPluginChain(
     room.connect(sum);
   }
 
-  // Optional Wave 7 extended studio chain (amp sims, VCA/Opto/FET comp, LPF, tape, phaser, delay, limiter)
-  const hasExtended = Boolean(
-    (typeof fx.amp === "string" && fx.amp !== "off") ||
-    (proComp && fx.compression !== 0) ||
-    (typeof fx.tape === "number" && fx.tape > 0) ||
-    (typeof fx.phaser === "number" && fx.phaser > 0) ||
-    (typeof fx.delayMix === "number" && fx.delayMix > 0) ||
-    (typeof fx.lpf === "number" && fx.lpf < 20000),
-  );
-  let extChain: { disconnect: () => void } | undefined;
-  if (hasExtended) {
-    extChain = applyExtendedStudioChain(ctx, last, sum, { ...fx, limiter: false } as ExtendedStudioFx);
-  } else {
-    // Main dry/processed channel path to output
-    connect(last, sum);
-  }
-  const ceiling = sum === output ? undefined : applyExtendedStudioChain(ctx, sum, output, { limiter: true });
+  const ceiling = sum === output ? undefined : applyExtendedStudioChain(ctx, sum, output, { limiter: true }, bpm);
 
   let disconnected = false;
   return {
+    nodeCount: nodes.length + (extChain?.nodeCount ?? 0) + (ceiling?.nodeCount ?? 0),
+    getGainReductionDb() {
+      if (disconnected) return 0;
+      const extGr = extChain?.getGainReductionDb() ?? 0;
+      const legGr = legacyComp && typeof legacyComp.reduction === "number" && Number.isFinite(legacyComp.reduction)
+        ? legacyComp.reduction : 0;
+      return Math.min(0, extGr, legGr);
+    },
     disconnect() {
       if (disconnected) return;
       disconnected = true;
@@ -473,4 +498,91 @@ export function buildPluginChain(
       }
     },
   };
+}
+
+
+/**
+ * Computes the exact combined frequency response (in dB) of the active EQ stages
+ * (HPF, Low Shelf 200 Hz, Mid Bell midFreq/midQ, High Shelf 4 kHz, Presence Bell, LPF)
+ * using the standard RBJ Audio EQ Cookbook biquad transfer functions matching Web Audio BiquadFilterNode.
+ */
+function biquadMagDb(
+  type: "highpass" | "lowpass" | "lowshelf" | "highshelf" | "peaking",
+  f0: number,
+  Q: number,
+  gainDb: number,
+  freq: number,
+  sr: number,
+): number {
+  const w0 = (2 * Math.PI * Math.min(f0, sr * 0.45)) / sr;
+  const cosW0 = Math.cos(w0);
+  const sinW0 = Math.sin(w0);
+  const A = Math.pow(10, gainDb / 40);
+  const alpha = sinW0 / (2 * Math.max(0.1, Q));
+  let b0 = 1, b1 = 0, b2 = 0, a0 = 1, a1 = 0, a2 = 0;
+
+  if (type === "highpass") {
+    b0 = (1 + cosW0) / 2; b1 = -(1 + cosW0); b2 = (1 + cosW0) / 2;
+    a0 = 1 + alpha; a1 = -2 * cosW0; a2 = 1 - alpha;
+  } else if (type === "lowpass") {
+    b0 = (1 - cosW0) / 2; b1 = 1 - cosW0; b2 = (1 - cosW0) / 2;
+    a0 = 1 + alpha; a1 = -2 * cosW0; a2 = 1 - alpha;
+  } else if (type === "peaking") {
+    b0 = 1 + alpha * A; b1 = -2 * cosW0; b2 = 1 - alpha * A;
+    a0 = 1 + alpha / A; a1 = -2 * cosW0; a2 = 1 - alpha / A;
+  } else if (type === "lowshelf") {
+    const sq = 2 * Math.sqrt(A) * (sinW0 / Math.SQRT2);
+    b0 = A * ((A + 1) - (A - 1) * cosW0 + sq);
+    b1 = 2 * A * ((A - 1) - (A + 1) * cosW0);
+    b2 = A * ((A + 1) - (A - 1) * cosW0 - sq);
+    a0 = (A + 1) + (A - 1) * cosW0 + sq;
+    a1 = -2 * ((A - 1) + (A + 1) * cosW0);
+    a2 = (A + 1) + (A - 1) * cosW0 - sq;
+  } else if (type === "highshelf") {
+    const sq = 2 * Math.sqrt(A) * (sinW0 / Math.SQRT2);
+    b0 = A * ((A + 1) + (A - 1) * cosW0 + sq);
+    b1 = -2 * A * ((A - 1) + (A + 1) * cosW0);
+    b2 = A * ((A + 1) + (A - 1) * cosW0 - sq);
+    a0 = (A + 1) - (A - 1) * cosW0 + sq;
+    a1 = 2 * ((A - 1) - (A + 1) * cosW0);
+    a2 = (A + 1) - (A - 1) * cosW0 - sq;
+  }
+
+  const w = (2 * Math.PI * freq) / sr;
+  const cosW = Math.cos(w), sinW = Math.sin(w);
+  const cos2W = Math.cos(2 * w), sin2W = Math.sin(2 * w);
+  const numRe = (b0 + b1 * cosW + b2 * cos2W) / a0;
+  const numIm = (-b1 * sinW - b2 * sin2W) / a0;
+  const denRe = (1 + (a1 / a0) * cosW + (a2 / a0) * cos2W);
+  const denIm = (-(a1 / a0) * sinW - (a2 / a0) * sin2W);
+  const magSq = (numRe * numRe + numIm * numIm) / Math.max(1e-18, denRe * denRe + denIm * denIm);
+  return 10 * Math.log10(Math.max(1e-12, magSq));
+}
+
+export function computeEqResponseCurve(
+  fx: Record<string, number | string | boolean | undefined>,
+  frequencies: readonly number[],
+  sampleRate = 48000,
+): number[] {
+  if (fx.bypassEq === true) return frequencies.map(() => 0);
+  const hpf = readParam(fx, "hpf");
+  const low = readParam(fx, "low");
+  const mid = readParam(fx, "mid");
+  const midFreq = typeof fx.midFreq === "number" && Number.isFinite(fx.midFreq) ? clamp(fx.midFreq, 200, 6000) : 1200;
+  const midQ = typeof fx.midQ === "number" && Number.isFinite(fx.midQ) ? clamp(fx.midQ, 0.3, 8) : 1.0;
+  const high = readParam(fx, "high");
+  const presence = typeof fx.presence === "number" && Number.isFinite(fx.presence) ? clamp(fx.presence, -12, 12) : 0;
+  const presenceHz = typeof fx.presenceHz === "number" && Number.isFinite(fx.presenceHz) ? clamp(fx.presenceHz, 1000, 8000) : 3600;
+  const lpf = typeof fx.lpf === "number" && Number.isFinite(fx.lpf) ? clamp(fx.lpf, 1200, 20000) : 20000;
+
+  return frequencies.map((f) => {
+    let db = 0;
+    if (hpf > 0) db += biquadMagDb("highpass", clamp(hpf, 20, 400), Math.SQRT1_2, 0, f, sampleRate);
+    if (low !== 0) db += biquadMagDb("lowshelf", 200, Math.SQRT1_2, low, f, sampleRate);
+    if (mid !== 0) db += biquadMagDb("peaking", midFreq, midQ, mid, f, sampleRate);
+    if (high !== 0) db += biquadMagDb("highshelf", 4000, Math.SQRT1_2, high, f, sampleRate);
+    if (presence !== 0) db += biquadMagDb("peaking", presenceHz, 1.2, presence, f, sampleRate);
+    if (lpf < 20000) db += biquadMagDb("lowpass", lpf, Math.SQRT1_2, 0, f, sampleRate);
+    return Math.max(-36, Math.min(24, db));
+  });
 }

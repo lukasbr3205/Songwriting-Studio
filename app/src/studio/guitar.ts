@@ -11,9 +11,10 @@ import {
   transposeChord,
 } from "../theory/chords.ts";
 import { identify } from "../theory/identify.ts";
-import { parsePattern, presets, tuning } from "../theory/pattern.ts";
+import { formatPattern, parsePattern, parsePatternSteps, presets, tuning } from "../theory/pattern.ts";
+import { analyzePatternOnVoicing } from "./picking.ts";
 import { parseChordToken, parseProgression } from "./editing.ts";
-import { LIMITS, PPQ, type ChordClip, type Mode } from "../storage/project.ts";
+import { LIMITS, PPQ, type ChordClip, type Mode, type PickingStepSpec } from "../storage/project.ts";
 
 export { tuning };
 
@@ -211,6 +212,9 @@ export interface GuitarWorkbenchSnapshot {
   instrument: string;
   adoptedSymbol: string | null;
   patternError: string | null;
+  rootOverride?: string | null;
+  writtenSymbol?: string | null;
+  stepSpecs?: PickingStepSpec[];
 }
 
 export interface GuitarPanelContext {
@@ -248,6 +252,40 @@ function validateCurrentPattern(): string | null {
     return null;
   } catch (err) {
     return (err as Error).message;
+  }
+}
+
+let rootOverride: string | null = null;
+let reverseOrientation = false;
+let stepSpecs: PickingStepSpec[] = [];
+export interface LockedShapeSlot { frets: number[]; capo: number; label: string; }
+let lockedShapeA: LockedShapeSlot | null = null;
+let lockedShapeB: LockedShapeSlot | null = null;
+let sungNoteMidi: number | null = null;
+
+export function guitarCompareState() {
+  return {
+    slotA: lockedShapeA ? { ...lockedShapeA, frets: [...lockedShapeA.frets] } : null,
+    slotB: lockedShapeB ? { ...lockedShapeB, frets: [...lockedShapeB.frets] } : null,
+    sungNoteMidi,
+    instrument,
+    pattern: activePatternString(),
+    stepTicks,
+    stepSpecs: stepSpecs.map((st) => ({ ...st, tokens: [...st.tokens] })),
+  };
+}
+
+function syncStepSpecsFromPatternText() {
+  try {
+    const parsed = parsePatternSteps(patternText);
+    stepSpecs = parsed.map((p, idx) => {
+      const prev = stepSpecs[idx];
+      return prev
+        ? { tokens: p.tokens, ...(prev.velocity !== undefined ? { velocity: prev.velocity } : {}), ...(prev.accent !== undefined ? { accent: prev.accent } : {}), ...(prev.sustainSteps !== undefined ? { sustainSteps: prev.sustainSteps } : {}) }
+        : p;
+    });
+  } catch {
+    // Keep last valid specs while user types.
   }
 }
 
@@ -425,6 +463,7 @@ function chordMatches(frets: number[], symbol: string) {
     soundingPitches(frets, capo),
     adoptedSymbol ?? symbol,
     keyPrefersFlats(lastKey, lastMode),
+    rootOverride ?? undefined,
   ).slice(0, 5);
 }
 
@@ -446,6 +485,9 @@ export function guitarWorkbenchState(
     instrument,
     adoptedSymbol: info ? (chordMatches(frets, info.symbol)[0] ?? null) : null,
     patternError: validateCurrentPattern(),
+    rootOverride,
+    writtenSymbol: info && capo > 0 && chordMatches(frets, info.symbol)[0] ? transposeChord(chordMatches(frets, info.symbol)[0], -capo) : null,
+    stepSpecs: patternPreset === "strum" ? undefined : (stepSpecs.length ? stepSpecs.map((st) => ({ ...st, tokens: [...st.tokens] })) : undefined),
   };
 }
 
@@ -573,13 +615,14 @@ function renderFretboard(
     );
   }
 
+  const strOrder = reverseOrientation ? [5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5];
   const notesRow =
-    '<div class="gtr-notes-row" aria-hidden="true"><span class="gtr-fret-num" aria-hidden="true"></span>' +
-    frets
+    '<div class="gtr-notes-row" aria-label="Sounding pitches per string"><span class="gtr-fret-num" aria-hidden="true"></span>' +
+    strOrder
       .map(
-        (f, i) =>
+        (i) =>
           "<span>" +
-          esc(f < 0 ? "×" : noteName(tuning[i] + capo + f, flats)) +
+          esc(frets[i] < 0 ? "×" : noteName(tuning[i] + capo + frets[i], flats)) +
           "</span>",
       )
       .join("") +
@@ -587,15 +630,16 @@ function renderFretboard(
 
   const stringHeader =
     '<div class="gtr-strings-row" aria-hidden="true"><span></span>' +
-    STRING_NAMES.map((s, i) => "<span>" + (6 - i) + " · " + s + "</span>").join(
+    strOrder.map((i) => "<span>" + (6 - i) + " · " + STRING_NAMES[i] + "</span>").join(
       "",
     ) +
     "</div>";
 
   return (
-    '<div class="gtr-board" id="gtr-board" role="group" aria-label="' +
-    esc(name + " shape, low to high, " + labels) +
+    '<div class="gtr-board' + (reverseOrientation ? ' is-reversed' : '') + '" id="gtr-board" role="group" aria-label="' +
+    esc(name + " shape, " + (reverseOrientation ? "high to low" : "low to high") + ", " + labels) +
     '">' +
+    stringHeader +
     nutRow +
     rows.join("") +
     notesRow +
@@ -690,6 +734,165 @@ function libraryAction(act: string) {
   document.querySelector<HTMLElement>("#guitar-grips :focus")?.scrollIntoView({ block: "nearest" });
 }
 
+
+const SUNG_NOTE_OPTIONS: ReadonlyArray<{ midi: number | null; label: string }> = [
+  { midi: null, label: "No sung drone" },
+  { midi: 57, label: "A3" },
+  { midi: 59, label: "B3" },
+  { midi: 60, label: "C4" },
+  { midi: 62, label: "D4" },
+  { midi: 64, label: "E4" },
+  { midi: 65, label: "F4" },
+  { midi: 67, label: "G4" },
+  { midi: 69, label: "A4" },
+  { midi: 71, label: "B4" },
+  { midi: 72, label: "C5" },
+];
+
+function renderCompareStrip(_frets: number[], _flats: boolean): string {
+  const sungOpts = SUNG_NOTE_OPTIONS.map(
+    (o) =>
+      '<option value="' +
+      (o.midi === null ? "" : String(o.midi)) +
+      '"' +
+      (sungNoteMidi === o.midi ? " selected" : "") +
+      ">" +
+      esc(o.label) +
+      "</option>",
+  ).join("");
+  const slotA = lockedShapeA
+    ? '<button type="button" class="gtr-ab-play" data-act="gtr-audition-ab" data-slot="A" title="Audition locked shape A">▶ A: ' +
+      esc(lockedShapeA.label) +
+      " (" +
+      esc(lockedShapeA.frets.map((f) => (f < 0 ? "x" : String(f))).join("")) +
+      (lockedShapeA.capo ? " c" + lockedShapeA.capo : "") +
+      ")</button>"
+    : '<span class="gtr-ab-empty">A: empty</span>';
+  const slotB = lockedShapeB
+    ? '<button type="button" class="gtr-ab-play" data-act="gtr-audition-ab" data-slot="B" title="Audition locked shape B">▶ B: ' +
+      esc(lockedShapeB.label) +
+      " (" +
+      esc(lockedShapeB.frets.map((f) => (f < 0 ? "x" : String(f))).join("")) +
+      (lockedShapeB.capo ? " c" + lockedShapeB.capo : "") +
+      ")</button>"
+    : '<span class="gtr-ab-empty">B: empty</span>';
+  return (
+    '<div class="gtr-compare-strip" aria-label="A/B voicing compare against sung note">' +
+    '<div class="gtr-ab-locks">' +
+    '<button type="button" data-gtr-act="lock-a" title="Lock current voicing to slot A">Lock A</button>' +
+    '<button type="button" data-gtr-act="lock-b" title="Lock current voicing to slot B">Lock B</button>' +
+    slotA +
+    slotB +
+    "</div>" +
+    '<label class="gtr-sung-field">Sung note <select id="gtr-sung-note" aria-label="Sustained sung note for A/B compare">' +
+    sungOpts +
+    "</select></label>" +
+    "</div>"
+  );
+}
+
+const MATRIX_ROWS: ReadonlyArray<{ token: string; label: string }> = [
+  { token: "B", label: "B (Bass)" },
+  { token: "A", label: "A (Alt)" },
+  { token: "6", label: "6 · E" },
+  { token: "5", label: "5 · A" },
+  { token: "4", label: "4 · D" },
+  { token: "3", label: "3 · G" },
+  { token: "2", label: "2 · B" },
+  { token: "1", label: "1 · e" },
+];
+
+function renderPickingMatrix(frets: number[]): string {
+  syncStepSpecsFromPatternText();
+  const specs = stepSpecs.length ? stepSpecs : [{ tokens: ["B"] }, { tokens: ["3"] }, { tokens: ["2"] }, { tokens: ["1"] }];
+  const lenBtns = [4, 6, 8, 12, 16]
+    .map(
+      (len) =>
+        '<button type="button" class="gtr-len-btn' +
+        (specs.length === len ? " on" : "") +
+        '" data-gtr-act="pat-len" data-len="' +
+        len +
+        '" aria-pressed="' +
+        (specs.length === len ? "true" : "false") +
+        '">' +
+        len +
+        "</button>",
+    )
+    .join("");
+  const headCells = specs
+    .map((_, i) => '<th scope="col">' + (i + 1) + "</th>")
+    .join("");
+  const rowsHtml = MATRIX_ROWS.map((row) => {
+    const cells = specs
+      .map((st, si) => {
+        const active = st.tokens.includes(row.token);
+        const isMutedString =
+          /^[1-6]$/.test(row.token) && frets[6 - Number(row.token)] < 0;
+        return (
+          '<td><button type="button" class="gtr-mx-cell' +
+          (active ? " on" : "") +
+          (isMutedString ? " muted" : "") +
+          '" data-gtr-act="mx-toggle" data-step="' +
+          si +
+          '" data-mx-token="' +
+          row.token +
+          '" aria-pressed="' +
+          (active ? "true" : "false") +
+          '" title="Step ' +
+          (si + 1) +
+          " · " +
+          row.label +
+          (isMutedString ? " (muted in current voicing)" : "") +
+          '">' +
+          (active ? (st.tokens.length > 1 ? "+" : "●") : "·") +
+          "</button></td>"
+        );
+      })
+      .join("");
+    return '<tr><th scope="row">' + esc(row.label) + "</th>" + cells + "</tr>";
+  }).join("");
+  const velCells = specs
+    .map((st, si) => {
+      const label = st.accent === true ? "f" : st.velocity !== undefined && st.velocity < 60 ? "p" : "m";
+      return (
+        '<td><button type="button" class="gtr-mx-vel ' +
+        label +
+        '" data-gtr-act="mx-vel" data-step="' +
+        si +
+        '" title="Step ' +
+        (si + 1) +
+        ' dynamic (click to cycle m / f / p)">' +
+        label +
+        "</button></td>"
+      );
+    })
+    .join("");
+  const analysis = analyzePatternOnVoicing(frets, capo, activePatternString());
+  const previewLine =
+    '<div class="gtr-mx-summary">' +
+    '<span' +
+    (analysis.silentSteps.length > 0 || analysis.bassDoubled ? ' class="gtr-mx-warn"' : "") +
+    ">" +
+    esc(analysis.summary) +
+    "</span>" +
+    "</div>";
+  return (
+    '<div class="gtr-matrix" aria-label="Fingerstyle string-by-time editor">' +
+    '<div class="gtr-mx-bar"><span>Steps</span><div class="gtr-len-group">' +
+    lenBtns +
+    "</div></div>" +
+    '<div class="gtr-mx-scroll"><table class="gtr-mx-table"><thead><tr><th>Str</th>' +
+    headCells +
+    "</tr></thead><tbody>" +
+    rowsHtml +
+    '<tr class="gtr-mx-vel-row"><th scope="row">Dyn</th>' +
+    velCells +
+    "</tr></tbody></table></div>" +
+    previewLine +
+    "</div>"
+  );
+}
+
 function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
   lastDraft = draft;
   lastKey = key;
@@ -739,7 +942,9 @@ function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
         .join("")
     : frets.every((f) => f < 0)
       ? '<span class="gtr-badge">Select notes on the fretboard</span>'
-      : '<span class="gtr-badge">Custom voicing</span>';
+      : new Set(soundingPitches(frets, capo).map((p) => p % 12)).size < 3
+        ? '<span class="gtr-badge">Sparse / dyad (2 pitch classes)</span>'
+        : '<span class="gtr-badge">Custom voicing (unrecognized cluster)</span>';
 
   const presetChoices: [string, string][] = [
     ...presetEntries.map(([label]) => [label, label] as [string, string]),
@@ -810,6 +1015,7 @@ function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
     ">›</button>" +
     '<button type="button" class="gtr-quick-btn" data-gtr-act="mute-all" title="Mute all six strings">Mute all</button>' +
     '<button type="button" class="gtr-quick-btn" data-gtr-act="open-all" title="Set all six strings open">Open all</button>' +
+    '<button type="button" class="gtr-quick-btn" data-gtr-act="flip-board" aria-pressed="' + reverseOrientation + '" title="Flip board between Low→High and Player POV">' + (reverseOrientation ? "e → E" : "E → e") + '</button>' +
     '<button type="button" class="gtr-reset-btn" data-gtr-act="reset"' +
     (isCustomVoicing ? "" : " disabled") +
     ">Reset shape</button>" +
@@ -818,7 +1024,16 @@ function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
     '<div class="gtr-recog" id="gtr-recog" role="group" aria-label="Recognized chords">' +
     '<span class="gtr-recog-label">Sounds:</span>' +
     chipsHtml +
+    (() => {
+      const pcs = [...new Set(soundingPitches(frets, capo).map((p) => p % 12))].sort((a, b) => a - b);
+      if (pcs.length < 3) return "";
+      const names = pcs.map((pc) => noteName(60 + pc, flats).replace(/\d+$/, ""));
+      return '<label class="gtr-root-pick">Root <select id="guitar-root-override" aria-label="Choose chord root"><option value=""' + (!rootOverride ? " selected" : "") + '>Auto</option>' +
+        names.map((rn) => '<option value="' + esc(rn) + '"' + (rootOverride === rn ? " selected" : "") + '>' + esc(rn) + '</option>').join("") +
+        '</select></label>';
+    })() +
     "</div>" +
+    renderCompareStrip(frets, flats) +
     '<small class="gtr-hint">Tap a fret again to mute. Use the nut for open strings (○) or mute (×). Arrow keys move, Space toggles a note.' +
     (capo ? " · frets relative to capo " + capo : "") +
     "</small>" +
@@ -843,7 +1058,7 @@ function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
     "</select></label>" +
     "</div>" +
     (patternPreset !== "strum"
-      ? '<label class="gtr-pattern-field">Fingerstyle · string order <input id="gtr-pattern-input" type="text" spellcheck="false" autocomplete="off" maxlength="' +
+      ? renderPickingMatrix(frets) + '<label class="gtr-pattern-field">Fingerstyle · string order <input id="gtr-pattern-input" type="text" spellcheck="false" autocomplete="off" maxlength="' +
         LIMITS.maxPatternLength +
         '" value="' +
         esc(patternText) +
@@ -888,6 +1103,9 @@ function grips(draft: string, key: string, ctx: GuitarPanelContext): string {
     '<button type="button" data-act="gtr-apply-clip"' +
     (disableActions || !hasClip ? " disabled" : "") +
     ">Apply pattern to clip</button>" +
+    '<button type="button" data-act="gtr-apply-section"' +
+    (disableActions || !hasClip ? " disabled" : "") +
+    ' title="Apply picking pattern to all chords in this section">Apply to section</button>' +
     '<button type="button" data-act="gtr-add-track"' +
     (disableActions || !hasClip ? " disabled" : "") +
     ">Add guitar track</button>" +
@@ -1071,10 +1289,9 @@ if (typeof document !== "undefined") {
         return;
       capo = nextCapo;
       variation = 0;
-      customFrets = currentDraft.trim()
-        ? null
-        : (customFrets?.map((f) => (f + capo > LIMITS.maxFret ? -1 : f)) ??
-          null);
+      customFrets = customFrets
+        ? customFrets.map((f) => (f >= 0 && f + capo > LIMITS.maxFret ? -1 : f))
+        : null;
       adoptedSymbol = null;
       const info = currentFretsFor(currentDraft);
       if (info) fitWindow(info.frets);
@@ -1109,6 +1326,11 @@ if (typeof document !== "undefined") {
       patternError = validateCurrentPattern();
     } else if (x.id === "gtr-step-ticks") {
       stepTicks = Number(x.value);
+    } else if (x.id === "guitar-root-override") {
+      rootOverride = x.value || null;
+      adoptedSymbol = null;
+    } else if (x.id === "gtr-sung-note") {
+      sungNoteMidi = x.value ? Number(x.value) : null;
     }
     rerenderGrips("#" + x.id);
   });
@@ -1144,6 +1366,9 @@ if (typeof document !== "undefined") {
       next[str] = next[str] === fret ? -1 : fret;
       customFrets = next;
       adoptedSymbol = null;
+      if (next[str] >= 0) {
+        document.dispatchEvent(new CustomEvent("gtr-pluck-string", { detail: { pitch: tuning[str] + capo + next[str], instrument } }));
+      }
       rerenderGrips(fbKey ? '[data-fb-key="' + fbKey + '"]' : undefined);
     } else if (act === "nut" && info) {
       const str = Number(btn.dataset.str);
@@ -1229,6 +1454,57 @@ if (typeof document !== "undefined") {
         '#gtr-recog [data-gtr-act="adopt"]',
         '[data-act="gtr-apply-chord"]',
       ]);
+    } else if (act === "flip-board") {
+      reverseOrientation = !reverseOrientation;
+      rerenderGrips('[data-gtr-act="flip-board"]', reverseOrientation ? "Player POV: high e to low E" : "Standard view: low E to high e");
+    } else if ((act === "lock-a" || act === "lock-b") && info) {
+      const rec = chordMatches(info.frets, info.symbol)[0] ?? "Custom";
+      const slot: LockedShapeSlot = { frets: [...info.frets], capo, label: rec };
+      if (act === "lock-a") lockedShapeA = slot;
+      else lockedShapeB = slot;
+      rerenderGrips('[data-gtr-act="' + act + '"]', "Locked " + rec + " to " + (act === "lock-a" ? "A" : "B"));
+    } else if (act === "pat-len") {
+      const targetLen = Number(btn.dataset.len);
+      if (Number.isInteger(targetLen) && targetLen >= 1 && targetLen <= 64) {
+        syncStepSpecsFromPatternText();
+        const cur = stepSpecs.length ? [...stepSpecs] : parsePatternSteps(presets["Travis picking"]);
+        while (cur.length < targetLen) cur.push({ tokens: [] });
+        stepSpecs = cur.slice(0, targetLen);
+        patternPreset = "custom";
+        patternText = formatPattern(stepSpecs);
+        patternError = validateCurrentPattern();
+        rerenderGrips('[data-gtr-act="pat-len"][data-len="' + targetLen + '"]');
+      }
+    } else if (act === "mx-toggle") {
+      const si = Number(btn.dataset.step);
+      const tok = btn.dataset.mxToken ?? "";
+      syncStepSpecsFromPatternText();
+      if (Number.isInteger(si) && si >= 0 && si < stepSpecs.length && /^[1-6BA]$/.test(tok)) {
+        const cur = stepSpecs[si];
+        const has = cur.tokens.includes(tok);
+        cur.tokens = has ? cur.tokens.filter((t) => t !== tok) : [...cur.tokens, tok];
+        patternPreset = "custom";
+        patternText = formatPattern(stepSpecs);
+        patternError = validateCurrentPattern();
+        rerenderGrips('[data-gtr-act="mx-toggle"][data-step="' + si + '"][data-mx-token="' + tok + '"]');
+      }
+    } else if (act === "mx-vel") {
+      const si = Number(btn.dataset.step);
+      syncStepSpecsFromPatternText();
+      if (Number.isInteger(si) && si >= 0 && si < stepSpecs.length) {
+        const cur = stepSpecs[si];
+        if (cur.accent === true) {
+          cur.accent = false;
+          cur.velocity = 48;
+        } else if (cur.velocity !== undefined && cur.velocity < 60) {
+          delete cur.accent;
+          delete cur.velocity;
+        } else {
+          cur.accent = true;
+          delete cur.velocity;
+        }
+        rerenderGrips('[data-gtr-act="mx-vel"][data-step="' + si + '"]');
+      }
     }
   });
 

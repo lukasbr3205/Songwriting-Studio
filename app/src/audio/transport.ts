@@ -5,9 +5,24 @@ import type { TempoMap, MeterMap } from "./tempo.ts";
 import type { Effects } from "../storage/project.ts";
 
 export type TransportEvent =
-  | { kind: "audio"; tick: number; durationTicks: number; trackId: string; audioId: string; offsetSeconds: number; gainDb: number; pan: number; fx?: Effects }
+  | {
+      kind: "audio";
+      tick: number;
+      durationTicks: number;
+      trackId: string;
+      audioId: string;
+      offsetSeconds: number;
+      gainDb: number;
+      pan: number;
+      fx?: Effects;
+      fadeInSeconds?: number;
+      fadeOutSeconds?: number;
+      fadeCurve?: "equal-power" | "linear";
+      startAdjustSeconds?: number;
+      endExtendSeconds?: number;
+    }
   | { kind: "note"; fingerstyle?: boolean; fx?: Effects; tick: number; durationTicks: number; trackId: string; instrument: string; drum: boolean; pitch: number; velocity: number; gainDb: number; pan: number }
-  | { kind: "click"; tick: number; accent: boolean };
+  | { kind: "click"; tick: number; accent: boolean; gain?: number };
 
 /** Must return events with fromTick <= tick < toTick. */
 export type EventProvider = (fromTick: number, toTick: number, chase?: boolean) => TransportEvent[];
@@ -19,7 +34,7 @@ export interface Sink {
   cancel(handle: unknown): void;
   /** Stop everything currently sounding (used on pause, stop, seek). */
   silence(): void;
-  /** Opt into restarting sustained events when editing or seeking. */
+  /** Opt into restarting sustained events when seeking or resetting tracks. */
   resetTracks?(): void;
 }
 
@@ -38,10 +53,18 @@ export interface TransportOptions {
   tickIntervalMs?: number;
   startLatencySeconds?: number;
   onStateChange?: (state: TransportState) => void;
+  /** Invoked whenever a playback window [from, to) is scheduled on the audio clock (for AudioParam automation). */
+  onWindowScheduled?: (fromTick: number, toTick: number, anchorTick: number, anchorTime: number) => void;
 }
 
 interface Anchor { tick: number; time: number }
-interface Pending { handle: unknown; when: number; tick: number }
+interface Pending {
+  handle: unknown;
+  when: number;
+  tick: number;
+  endTick: number;
+  kind: TransportEvent["kind"];
+}
 
 const defaultTimer: Timer = {
   setInterval: (fn, ms) => globalThis.setInterval(fn, ms),
@@ -59,6 +82,7 @@ export class Transport {
   private intervalMs: number;
   private latency: number;
   private onState?: (s: TransportState) => void;
+  private onWindowScheduled?: (fromTick: number, toTick: number, anchorTick: number, anchorTime: number) => void;
 
   private _state: TransportState = "stopped";
   private idleTick = 0;
@@ -68,6 +92,7 @@ export class Transport {
   private handle: unknown = undefined;
   private loop: LoopRegion | null = null;
   private metronome = false;
+  private clickGain = 1;
   private endTick: number | null = null;
 
   constructor(o: TransportOptions) {
@@ -78,9 +103,11 @@ export class Transport {
     this.intervalMs = o.tickIntervalMs ?? 25;
     this.latency = o.startLatencySeconds ?? 0.05;
     this.onState = o.onStateChange;
+    this.onWindowScheduled = o.onWindowScheduled;
   }
 
   get state(): TransportState { return this._state; }
+  get pendingCount(): number { return this.pending.length; }
 
   /** Current playhead in ticks. Safe to call every animation frame. */
   positionTick(): number {
@@ -89,9 +116,40 @@ export class Transport {
   }
   positionSeconds(): number { return this.tempo.tickToSeconds(this.positionTick()); }
 
-  play(): void {
+  /**
+   * Map a calibrated AudioContext timestamp (seconds) to its exact musical tick
+   * across tempo changes and loop wraps. Returns null when not playing or when
+   * `audioTime` precedes the first playback anchor (e.g. during count-in lead-in).
+   */
+  tickAtAudioTime(audioTime: number): number | null {
+    if (this._state !== "playing" || !this.anchors.length) return null;
+    if (!Number.isFinite(audioTime)) return null;
+    const first = this.anchors[0];
+    if (audioTime < first.time - 1e-6) return null;
+    let a = first;
+    for (const c of this.anchors) if (c.time <= audioTime) a = c; else break;
+    const elapsed = Math.max(0, audioTime - a.time);
+    const rawSec = this.tempo.tickToSeconds(a.tick) + elapsed;
+    if (this.loop && a.tick < this.loop.endTick) {
+      const loopEndSec = this.tempo.tickToSeconds(this.loop.endTick);
+      if (rawSec >= loopEndSec) {
+        const loopStartSec = this.tempo.tickToSeconds(this.loop.startTick);
+        const loopSpanSec = loopEndSec - loopStartSec;
+        if (loopSpanSec > 0) {
+          const wrappedSec = loopStartSec + ((rawSec - loopStartSec) % loopSpanSec);
+          return this.tempo.secondsToTick(wrappedSec);
+        }
+      }
+    }
+    return this.tempo.secondsToTick(rawSec);
+  }
+
+  play(startAtAudioTime?: number): void {
     if (this._state === "playing") return;
-    this.anchors = [{ tick: this.idleTick, time: this.clock() + this.latency }];
+    const anchorTime = typeof startAtAudioTime === "number" && Number.isFinite(startAtAudioTime)
+      ? startAtAudioTime
+      : this.clock() + this.latency;
+    this.anchors = [{ tick: this.idleTick, time: anchorTime }];
     this.scheduledUntil = this.idleTick;
     this.setState("playing");
     this.handle = this.timer.setInterval(() => this.pump(), this.intervalMs);
@@ -117,21 +175,78 @@ export class Transport {
     if (this._state === "playing") {
       this.cancelUnstarted();
       this.sink.silence();
-      this.reanchor(tick);
+      this.reanchorSeek(tick);
     } else this.idleTick = tick;
   }
 
   setLoop(loop: LoopRegion | null): void {
     if (loop && !(loop.endTick > loop.startTick && loop.startTick >= 0)) throw new RangeError("Loop end must be after loop start");
     this.loop = loop ? { ...loop } : null;
-    this.reschedule();
+    if (this._state === "playing") {
+      const now = this.clock();
+      if (this.loop) {
+        // Cancel any unstarted events or future notes that would bleed past a newly shortened loop end
+        const keep: Pending[] = [];
+        for (const p of this.pending) {
+          if (p.when > now || p.endTick > this.loop.endTick) this.sink.cancel(p.handle);
+          else keep.push(p);
+        }
+        this.pending = keep;
+      }
+      this.replanFrom(this.tickAt(now));
+    }
   }
-  setMetronome(on: boolean): void { this.metronome = on; this.reschedule(); }
-  setTempoMap(t: TempoMap): void { this.reanchorWith(() => { this.tempo = t; }); }
-  setMeterMap(m: MeterMap): void { this.reanchorWith(() => { this.meter = m; }); }
+
+  setMetronome(on: boolean): void {
+    if (this.metronome === on) return;
+    this.metronome = on;
+    if (this._state !== "playing") return;
+    const now = this.clock();
+    if (!on) {
+      // Cancel only future click events; never disturb sounding musical notes or FX channels
+      const keep: Pending[] = [];
+      for (const p of this.pending) {
+        if (p.kind === "click" && p.when > now) this.sink.cancel(p.handle);
+        else keep.push(p);
+      }
+      this.pending = keep;
+      return;
+    }
+    this.replanFrom(this.tickAt(now), true);
+  }
+
+  setClickGain(gain: number): void {
+    const clamped = Number.isFinite(gain) ? Math.max(0, Math.min(2, gain)) : 1;
+    if (this.clickGain === clamped) return;
+    this.clickGain = clamped;
+    if (this._state === "playing" && this.metronome) {
+      this.replanFrom(this.tickAt(this.clock()), true);
+    }
+  }
+
+  getClickGain(): number { return this.clickGain; }
+
+  setTempoMap(t: TempoMap): void { this.replanWith(() => { this.tempo = t; }); }
+  setMeterMap(m: MeterMap): void { this.replanWith(() => { this.meter = m; }); }
   setProvider(p: EventProvider): void { this.provider = p; this.reschedule(); }
+
   /** Playback stops by itself when it reaches this tick (ignored while looping). */
-  setEndTick(t: number | null): void { this.endTick = t; }
+  setEndTick(t: number | null): void {
+    if (t !== null && !(Number.isFinite(t) && t >= 0)) {
+      throw new RangeError(`End tick must be null or >= 0, got ${t}`);
+    }
+    this.endTick = t;
+    if (this._state === "playing" && t !== null && !this.loop) {
+      const now = this.clock();
+      const keep: Pending[] = [];
+      for (const p of this.pending) {
+        if (p.when > now && p.tick >= t) this.sink.cancel(p.handle);
+        else keep.push(p);
+      }
+      this.pending = keep;
+      if (this.tickAt(now) >= t) this.finishAtEnd();
+    }
+  }
 
   dispose(): void { this.stop(); }
 
@@ -142,7 +257,7 @@ export class Transport {
     this.pending = this.pending.filter((p) => p.when >= now - 0.5);
     const horizon = now + this.lookahead;
 
-    for (let guard = 0; guard < 64; guard++) {
+    for (let guard = 0; guard < 128; guard++) {
       const a = this.anchors[this.anchors.length - 1];
       const aSec = this.tempo.tickToSeconds(a.tick);
       if (horizon <= a.time) break;
@@ -165,7 +280,7 @@ export class Transport {
     // forget anchors that are fully in the past
     while (this.anchors.length > 1 && this.anchors[1].time <= now) this.anchors.shift();
 
-    if (this.endTick !== null && !this.loop && this.tickAt(now) >= this.endTick) this.stop();
+    if (this.endTick !== null && !this.loop && this.tickAt(now) >= this.endTick) this.finishAtEnd();
   }
 
   // ---- internals ----
@@ -177,22 +292,40 @@ export class Transport {
     return this.tempo.secondsToTick(this.tempo.tickToSeconds(a.tick) + elapsed);
   }
 
-  private scheduleWindow(from: number, to: number, a: Anchor, aSec: number): void {
-    const events: TransportEvent[] = [...this.provider(from, to, from === a.tick)];
-    if (this.metronome) for (const c of this.meter.clicks(from, to)) events.push({ kind: "click", tick: c.tick, accent: c.accent });
+  private scheduleWindow(from: number, to: number, a: Anchor, aSec: number, clicksOnly = false): void {
+    if (to <= from) return;
+    if (!clicksOnly) {
+      this.onWindowScheduled?.(from, to, a.tick, a.time);
+    }
+    const events: TransportEvent[] = clicksOnly
+      ? []
+      : [...this.provider(from, to, from === a.tick)];
+    if (this.metronome) {
+      for (const c of this.meter.clicks(from, to)) {
+        events.push({ kind: "click", tick: c.tick, accent: c.accent, ...(this.clickGain !== 1 ? { gain: this.clickGain } : {}) });
+      }
+    }
     events.sort((x, y) => x.tick - y.tick);
     const loop = this.loop;
     for (const ev of events) {
       const when = a.time + (this.tempo.tickToSeconds(ev.tick) - aSec);
       let dur = 0.05;
+      let endTick = ev.tick;
       if (ev.kind !== "click") {
         let end = ev.tick + ev.durationTicks;
         if (loop && a.tick < loop.endTick && end > loop.endTick) end = loop.endTick;
+        endTick = end;
         dur = Math.max(0.001, this.tempo.tickToSeconds(end) - this.tempo.tickToSeconds(ev.tick));
       }
-      this.pending.push({ handle: this.sink.schedule(ev, when, dur), when, tick: ev.tick });
+      this.pending.push({
+        handle: this.sink.schedule(ev, when, dur),
+        when,
+        tick: ev.tick,
+        endTick,
+        kind: ev.kind,
+      });
     }
-    this.scheduledUntil = to;
+    if (!clicksOnly) this.scheduledUntil = to;
   }
 
   /** Cancel everything that has not started sounding yet and forget all pending handles. */
@@ -202,10 +335,18 @@ export class Transport {
     this.pending = [];
   }
 
-  /** Cancel scheduled events at or after `fromTick` so they can be planned again. */
-  private cancelFromTick(fromTick: number): void {
+  /** Cancel only future scheduled events at or after `fromTick` (or not yet started). */
+  private cancelFuture(fromTick: number, clicksOnly = false): void {
+    const now = this.clock();
     const keep: Pending[] = [];
-    for (const p of this.pending) { if (p.tick >= fromTick) this.sink.cancel(p.handle); else keep.push(p); }
+    for (const p of this.pending) {
+      const matchKind = !clicksOnly || p.kind === "click";
+      if (matchKind && p.when > now && (p.tick >= fromTick || !clicksOnly)) {
+        this.sink.cancel(p.handle);
+      } else {
+        keep.push(p);
+      }
+    }
     this.pending = keep;
   }
 
@@ -216,13 +357,18 @@ export class Transport {
     this.anchors = [];
   }
 
-  /**
-   * Plan events again from `tickExact` (the playhead). Events are on integer ticks, so planning restarts at the
-   * next whole tick and everything already scheduled at or after it is cancelled first: no event is doubled or lost.
-   */
-  private reanchor(tickExact: number): void {
+  /** Natural completion at endTick: stop scheduling without hard-cutting release tails. */
+  private finishAtEnd(): void {
+    this.cancelUnstarted();
+    if (this.handle !== undefined) { this.timer.clearInterval(this.handle); this.handle = undefined; }
+    this.anchors = [];
+    this.idleTick = 0;
+    this.setState("stopped");
+  }
+
+  /** Hard reanchor used only on explicit seek() while playing. */
+  private reanchorSeek(tickExact: number): void {
     const from = Math.ceil(tickExact - 1e-6);
-    this.cancelFromTick(from);
     this.cancelUnstarted();
     this.sink.resetTracks?.();
     const lead = Math.max(0, this.tempo.tickToSeconds(from) - this.tempo.tickToSeconds(Math.max(0, tickExact)));
@@ -231,17 +377,52 @@ export class Transport {
     this.pump();
   }
 
-  /** Re-plan future events from the current position (after loop/metronome/provider edits). Sinks supporting resetTracks will chase sustained notes. */
-  private reschedule(): void {
-    if (this._state !== "playing") return;
-    this.reanchor(this.tickAt(this.clock()));
+  /**
+   * Non-destructive replan for live edits (metronome, loop, tempo, meter, provider).
+   * Preserves sounding voices and FX channels, avoids adding start latency,
+   * and normalizes exclusive loop-end boundaries cleanly.
+   */
+  private replanFrom(tickExact: number, clicksOnly = false): void {
+    const now = this.clock();
+    let from = Math.ceil(tickExact - 1e-6);
+    let lead = Math.max(0, this.tempo.tickToSeconds(from) - this.tempo.tickToSeconds(Math.max(0, tickExact)));
+    // If looping and playhead is right at the exclusive loop end, fold cleanly to loop start
+    if (this.loop && tickExact < this.loop.endTick && from >= this.loop.endTick) {
+      lead = Math.max(0, this.tempo.tickToSeconds(this.loop.endTick) - this.tempo.tickToSeconds(Math.max(0, tickExact)));
+      from = this.loop.startTick;
+    }
+    if (clicksOnly) {
+      this.cancelFuture(from, true);
+      const a: Anchor = { tick: from, time: now + lead };
+      const aSec = this.tempo.tickToSeconds(a.tick);
+      const horizon = now + this.lookahead;
+      let windowEnd = this.tempo.secondsToTick(aSec + Math.max(0, horizon - a.time));
+      if (this.loop && a.tick < this.loop.endTick && windowEnd > this.loop.endTick) {
+        windowEnd = this.loop.endTick;
+      } else if (this.endTick !== null && !this.loop && windowEnd > this.endTick) {
+        windowEnd = this.endTick;
+      }
+      if (windowEnd > from) this.scheduleWindow(from, windowEnd, a, aSec, true);
+      return;
+    }
+    this.cancelFuture(from, false);
+    // If an event right at `from` already sounded at `when <= now`, do not schedule it a second time.
+    const startedAtFrom = this.pending.some((p) => p.tick === from && p.when <= now);
+    this.anchors = [{ tick: from, time: now + lead }];
+    this.scheduledUntil = startedAtFrom ? from + 1 : from;
+    this.pump();
   }
 
-  private reanchorWith(swap: () => void): void {
+  private reschedule(): void {
+    if (this._state !== "playing") return;
+    this.replanFrom(this.tickAt(this.clock()));
+  }
+
+  private replanWith(swap: () => void): void {
     if (this._state !== "playing") { swap(); return; }
     const tick = this.tickAt(this.clock()); // convert with the old map before swapping
     swap();
-    this.reanchor(tick);
+    this.replanFrom(tick);
   }
 
   private setState(s: TransportState): void {

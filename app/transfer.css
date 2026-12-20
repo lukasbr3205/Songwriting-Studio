@@ -137,3 +137,21 @@
     min-height: 44px;
   }
 }
+
+html[data-theme="light"] .stem-dialog,
+html[data-theme="light"] .stem-card {
+  background: var(--pr-surface, #fcfbf8);
+  color: var(--pr-ink, #1e2226);
+  border-color: var(--pr-border, #cfc8ba);
+}
+
+html[data-theme="light"] .stem-list {
+  background: var(--pr-recessed, #eae5db);
+  border-color: var(--pr-border, #cfc8ba);
+  color: var(--pr-ink, #1e2226);
+}
+
+html[data-theme="light"] .stem-note,
+html[data-theme="light"] .stem-meta {
+  color: var(--pr-muted, #525a62);
+}

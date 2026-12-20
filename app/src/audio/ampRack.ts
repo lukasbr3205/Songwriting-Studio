@@ -3,6 +3,7 @@
 // 100% backward-compatible extension of `Effects` from `../storage/project.ts`.
 
 import type { Effects } from "../storage/project.ts";
+import { syncedDelaySeconds } from "./automation.ts";
 
 export type AmpModel =
   | "off"
@@ -705,7 +706,8 @@ export function applyExtendedStudioChain(
   input: AudioNode,
   output: AudioNode,
   fx: ExtendedStudioFx,
-): { disconnect: () => void } {
+  bpm = 120,
+): { disconnect: () => void; getGainReductionDb: () => number; nodeCount: number } {
   const nodes: AudioNode[] = [];
   const oscillators: OscillatorNode[] = [];
   const inputTargets: AudioNode[] = [];
@@ -722,6 +724,7 @@ export function applyExtendedStudioChain(
   };
 
   let last: AudioNode = input;
+  let activeComp: DynamicsCompressorNode | null = null;
 
   // 1. Pro Amp & Speaker Cabinet Stack
   const ampSpec = fx.amp ? AMP_MODEL_MAP.get(fx.amp) : undefined;
@@ -799,7 +802,7 @@ export function applyExtendedStudioChain(
   // 2. Extended Low-Pass Filter (1200..20000 Hz)
   if (typeof fx.lpf === "number" && Number.isFinite(fx.lpf)) {
     const lpfHz = clamp(fx.lpf, 1200, 20000, 20000);
-    if (lpfHz < 20000) {
+    if (lpfHz < 20000 && fx.bypassEq !== true) {
       const lpf = track(ctx.createBiquadFilter());
       lpf.type = "lowpass";
       lpf.frequency.value = safeFreq(ctx, lpfHz, 1200);
@@ -810,7 +813,7 @@ export function applyExtendedStudioChain(
 
   // 3. Tape Saturation Warmth (0..1)
   const tape = clamp(fx.tape, 0, 100, 0) / 100;
-  if (tape > 0) {
+  if (tape > 0 && fx.bypassAmp !== true) {
     // Gentle pre-emphasis into tape hysteresis
     const preEmph = track(ctx.createBiquadFilter());
     preEmph.type = "highshelf";
@@ -848,7 +851,7 @@ export function applyExtendedStudioChain(
 
   // 4. Pro Studio Compressor (VCA / Opto / FET) + Makeup Gain
   const amount = clamp(fx.compression, 0, 100, 100) / 100;
-  if (amount > 0 && hasExtendedCompressor(fx)) {
+  if (amount > 0 && hasExtendedCompressor(fx) && fx.bypassComp !== true) {
     const compSpec = (fx.compModel ? COMP_MODEL_MAP.get(fx.compModel) : undefined) ?? COMP_MODELS[0];
     const threshold = clamp(fx.compThreshold, -48, 0, compSpec.defaultThreshold);
     const ratio = clamp(fx.compRatio, 1, 20, compSpec.defaultRatio);
@@ -857,6 +860,7 @@ export function applyExtendedStudioChain(
     const makeupDb = clamp(fx.compMakeup, 0, 12, compSpec.defaultMakeup);
 
     const comp = track(ctx.createDynamicsCompressor());
+    activeComp = comp;
     comp.threshold.value = threshold;
     comp.knee.value = compSpec.knee;
     comp.ratio.value = 1 + amount * (ratio - 1);
@@ -873,7 +877,7 @@ export function applyExtendedStudioChain(
 
   // 5. 4-Stage Modulated All-Pass Phaser (0..1)
   const phaser = clamp(fx.phaser, 0, 100, 0) / 100;
-  if (phaser > 0) {
+  if (phaser > 0 && fx.bypassMod !== true) {
     const sum = track(ctx.createGain());
     const dryGain = track(ctx.createGain());
     dryGain.gain.value = 1 - phaser * 0.3;
@@ -919,8 +923,10 @@ export function applyExtendedStudioChain(
 
   // 6. Extended Studio Delay (delayTime 0.05..0.8s, delayFeedback 0..0.75, delayMix 0..100%)
   const delayMix = clamp(fx.delayMix, 0, 100, 0) / 100;
-  if (delayMix > 0) {
-    const delayTime = clamp(fx.delayTime, 0.05, 0.8, 0.32);
+  if (delayMix > 0 && fx.bypassSpace !== true) {
+    const delayTime = fx.delaySync
+      ? syncedDelaySeconds(bpm, fx.delayDivision ?? "1/8")
+      : clamp(fx.delayTime, 0.05, 0.8, 0.32);
     const delayFeedback = clamp(fx.delayFeedback, 0, 0.75, 0.3);
 
     const sum = track(ctx.createGain());
@@ -930,7 +936,7 @@ export function applyExtendedStudioChain(
     const wetGain = track(ctx.createGain());
     wetGain.gain.value = delayMix;
 
-    const delayNode = track(ctx.createDelay(1.0));
+    const delayNode = track(ctx.createDelay(2.0));
     delayNode.delayTime.value = delayTime;
 
     // Gentle high-frequency damping in the feedback loop for warm studio echoes
@@ -981,6 +987,12 @@ export function applyExtendedStudioChain(
 
   let disconnected = false;
   return {
+    nodeCount: nodes.length,
+    getGainReductionDb() {
+      if (disconnected || !activeComp) return 0;
+      const r = activeComp.reduction;
+      return typeof r === "number" && Number.isFinite(r) ? r : 0;
+    },
     disconnect() {
       if (disconnected) return;
       disconnected = true;

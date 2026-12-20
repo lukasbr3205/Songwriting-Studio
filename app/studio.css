@@ -1166,3 +1166,554 @@ footer {
 .lessons h3 {
   margin-top: 8px;
 }
+
+
+/* Step 01: Actionable notices, local recovery banner, and opt-in diagnostics dialog */
+.app-notice,
+.recovery-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 16px;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+}
+.app-notice[hidden],
+.recovery-banner[hidden] {
+  display: none !important;
+}
+.app-notice {
+  background: rgba(185, 28, 28, 0.14);
+  color: inherit;
+  border-left: 4px solid #ef4444;
+}
+.recovery-banner {
+  background: rgba(217, 119, 6, 0.14);
+  color: inherit;
+  border-left: 4px solid #f59e0b;
+}
+.notice-copy {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.notice-copy strong {
+  display: block;
+  margin-bottom: 2px;
+}
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.notice-actions button {
+  padding: 5px 10px;
+  font-size: 0.82rem;
+}
+#diagnostics-dialog {
+  max-width: min(560px, calc(100vw - 24px));
+  width: 100%;
+}
+.diag-privacy {
+  font-size: 0.85rem;
+  opacity: 0.82;
+  margin: 0 0 12px;
+}
+.diag-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.diag-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  font-size: 0.82rem;
+}
+.diag-item small {
+  display: block;
+  opacity: 0.72;
+  margin-bottom: 2px;
+}
+.diag-item code {
+  font-size: 0.86rem;
+  word-break: break-word;
+}
+.diag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+@media (max-width: 480px) {
+  .app-notice,
+  .recovery-banner {
+    padding: 10px 12px;
+  }
+}
+
+/* ==========================================================================
+   Step 09 / 10: Practice Lab, 4-State Progress, Interactive Exercises,
+   Import Preview Modal, Functional Ear Coaching & Songwriting Notebook
+   (Token-driven for both Graphite Dark and Warm Paper Light themes)
+   ========================================================================== */
+.pl-nav-panel {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+.pl-top-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.pl-next-card,
+.pl-resume-card,
+.pl-jump-banner,
+.pl-studio-return,
+.pl-storage-scope,
+.pl-storage-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-lg, 6px);
+  border: 1px solid var(--pr-border, var(--border));
+  background: var(--pr-surface, var(--surface));
+  color: var(--pr-ink, var(--ink));
+}
+.pl-next-card strong,
+.pl-resume-card strong {
+  display: block;
+  font-size: 1rem;
+  margin: 2px 0;
+}
+.pl-kicker {
+  display: inline-block;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pr-accent, var(--accent));
+  font-weight: 700;
+}
+.pl-next-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pl-storage-scope {
+  display: block;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--pr-muted, var(--muted));
+  background: var(--pr-recessed, var(--panel2));
+}
+.pl-storage-warning {
+  border-color: var(--pr-accent, #b45309);
+  background: var(--pr-accent-soft, rgba(245, 158, 11, 0.14));
+  color: var(--pr-ink, var(--ink));
+  font-size: 0.86rem;
+}
+.pl-path-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+}
+.pl-path-card {
+  text-align: left;
+  padding: 12px;
+  border-radius: var(--r-lg, 6px);
+  border: 1px solid var(--pr-border, var(--border));
+  background: var(--pr-surface, var(--surface));
+  color: var(--pr-ink, var(--ink));
+  cursor: pointer;
+  display: grid;
+  gap: 6px;
+  white-space: normal;
+  height: auto;
+  min-width: 0;
+  align-content: start;
+  overflow: hidden;
+  line-height: 1.4;
+}
+.pl-path-card.is-active {
+  border-color: var(--pr-accent, var(--accent));
+  background: var(--pr-accent-soft, rgba(229, 169, 60, 0.14));
+}
+.pl-path-card__top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+.pl-path-card p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--pr-muted, var(--muted));
+  line-height: 1.38;
+}
+.pl-path-card__skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pl-path-card__skills span {
+  font-size: 0.72rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--pr-border-subtle, var(--border));
+  background: var(--pr-recessed, var(--panel2));
+  color: var(--pr-ink, var(--ink));
+}
+.pl-lesson-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 10px 0;
+  font-size: 0.88rem;
+}
+.pl-state-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.pl-state-pill {
+  font-size: 0.76rem;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--pr-border, var(--border));
+  background: var(--pr-recessed, var(--panel2));
+  color: var(--pr-ink, var(--ink));
+}
+.pl-state-pill.is-done {
+  border-color: var(--pr-play, #2f855a);
+  background: rgba(63, 184, 139, 0.18);
+  color: var(--pr-ink, var(--ink));
+  font-weight: 600;
+}
+.pl-state-note {
+  font-size: 0.82rem;
+  color: var(--pr-muted, var(--muted));
+  margin: 4px 0 12px;
+}
+.pl-exercise-card {
+  margin: 14px 0 18px;
+  display: grid;
+  gap: 12px;
+}
+.pl-ex-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.pl-ex-header h2 {
+  margin: 2px 0 0;
+}
+.pl-ex-desc {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+.pl-step-row,
+.pl-step-edits,
+.pl-ex-actions,
+.pl-syllable-row,
+.pl-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.pl-step-chip {
+  padding: 5px 10px;
+  border-radius: var(--r-md, 5px);
+  font-size: 0.82rem;
+  border: 1px solid var(--pr-border-subtle, var(--border));
+  background: var(--pr-recessed, var(--panel2));
+  color: var(--pr-ink, var(--ink));
+}
+.pl-step-select {
+  display: grid;
+  gap: 4px;
+  font-size: 0.82rem;
+}
+.pl-choice-grid,
+.pl-voicing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+.pl-voicing-card {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+.pl-choice-btn {
+  flex: 1;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--r-md, 5px);
+  border: 1px solid var(--pr-border, var(--border));
+  background: var(--pr-recessed, var(--panel2));
+  color: var(--pr-ink, var(--ink));
+  display: grid;
+  gap: 3px;
+  white-space: normal;
+  height: auto;
+  min-width: 0;
+  align-content: start;
+  overflow: hidden;
+  line-height: 1.4;
+}
+.pl-choice-btn.is-selected {
+  border-color: var(--pr-accent, var(--accent));
+  background: var(--pr-accent-soft, rgba(229, 169, 60, 0.16));
+}
+.pl-syllable {
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--pr-border, var(--border));
+  background: var(--pr-recessed, var(--panel2));
+  color: var(--pr-ink, var(--ink));
+  font-weight: 600;
+}
+.pl-syllable.is-stressed {
+  border-color: var(--pr-accent, var(--accent));
+  background: var(--pr-accent, var(--accent));
+  color: var(--pr-accent-ink, #171a1d);
+}
+.pl-ex-feedback,
+.pl-ex-hint,
+.pl-ex-listen-q {
+  padding: 10px 12px;
+  border-radius: var(--r-md, 5px);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  background: var(--pr-recessed, var(--panel2));
+  border: 1px solid var(--pr-border, var(--border));
+  color: var(--pr-ink, var(--ink));
+}
+.pl-ex-feedback.is-pass {
+  border-color: var(--pr-play, #2f855a);
+  background: rgba(63, 184, 139, 0.16);
+}
+.pl-ex-feedback.is-hint {
+  border-color: var(--pr-accent, #b45309);
+  background: var(--pr-accent-soft, rgba(245, 158, 11, 0.14));
+}
+.pl-ex-feedback p {
+  margin: 4px 0 0;
+}
+.pl-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 10, 14, 0.68);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 90;
+}
+.pl-preview-modal {
+  width: min(560px, 100%);
+  background: var(--pr-surface, var(--surface));
+  color: var(--pr-ink, var(--ink));
+  border: 1px solid var(--pr-border, var(--border));
+  border-radius: var(--r-lg, 6px);
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.35);
+}
+.pl-preview-dl {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 0.88rem;
+}
+.pl-preview-dl dt {
+  color: var(--pr-muted, var(--muted));
+}
+.pl-preview-dl dd {
+  margin: 0;
+}
+.pl-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pl-links-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pl-link-item {
+  padding: 10px 12px;
+  border-radius: var(--r-md, 5px);
+  border: 1px solid var(--pr-border, var(--border));
+  background: var(--pr-recessed, var(--panel2));
+  color: var(--pr-ink, var(--ink));
+  display: grid;
+  gap: 4px;
+}
+.pl-link-item__top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.pl-link-badge {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--pr-border, var(--border));
+  background: var(--pr-surface, var(--surface));
+  color: var(--pr-ink, var(--ink));
+  font-weight: 600;
+}
+.pl-link-badge.is-ok {
+  border-color: var(--pr-play, #2f855a);
+  background: rgba(63, 184, 139, 0.18);
+}
+.pl-link-badge.is-warn {
+  border-color: var(--pr-accent, #b45309);
+  background: var(--pr-accent-soft, rgba(245, 158, 11, 0.18));
+}
+.pl-link-badge.is-missing {
+  border-color: var(--pr-rec, #c53030);
+  background: var(--pr-rec-soft, rgba(226, 91, 106, 0.18));
+}
+.fet-kbd-hint {
+  font-size: 0.78rem;
+  color: var(--pr-muted, var(--muted));
+  margin: 6px 0 10px;
+}
+.fet-sing-status {
+  font-size: 0.84rem;
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: var(--r-md, 5px);
+  background: var(--pr-recessed, var(--panel2));
+  border: 1px solid var(--pr-border, var(--border));
+  color: var(--pr-ink, var(--ink));
+}
+.fet-feel-card__context {
+  font-size: 0.88rem;
+  line-height: 1.45;
+  margin: 6px 0;
+}
+.fet-deg4-compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.fet-history-card {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: var(--r-lg, 6px);
+  border: 1px solid var(--pr-border, var(--border));
+  background: var(--pr-surface, var(--surface));
+  color: var(--pr-ink, var(--ink));
+  display: grid;
+  gap: 10px;
+}
+.fet-history-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+.fet-history-card__sub {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  color: var(--pr-muted, var(--muted));
+}
+.fet-history-card__actions,
+.fet-history-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+.fet-deg4-lab {
+  font-size: 0.84rem;
+  padding-top: 6px;
+  border-top: 1px solid var(--pr-border-subtle, var(--border));
+}
+.nb-overview {
+  margin-top: 18px;
+  display: grid;
+  gap: 12px;
+}
+.nb-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.nb-toggle,
+.nb-stats,
+.nb-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.nb-group ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.nb-group li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--r-md, 5px);
+  background: var(--pr-recessed, var(--panel2));
+  border: 1px solid var(--pr-border, var(--border));
+  color: var(--pr-ink, var(--ink));
+}
+.nb-scope-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--pr-muted, var(--muted));
+}
+@media (max-width: 640px) {
+  .lesson-filter {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .pl-preview-dl {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-path-card,
+  .pl-choice-btn,
+  .pl-syllable,
+  .pl-preview-modal {
+    transition: none !important;
+    animation: none !important;
+  }
+}

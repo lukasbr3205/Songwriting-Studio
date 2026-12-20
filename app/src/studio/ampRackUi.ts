@@ -4,7 +4,8 @@ import {
   hasExtendedCompressor,
   STUDIO_FX_PRESETS,
 } from "../audio/ampRack.ts";
-import type { Effects } from "../storage/project.ts";
+import { computeEqResponseCurve } from "../audio/plugins.ts";
+import type { DelayDivision, Effects } from "../storage/project.ts";
 // Pure, XSS-safe UI renderer for the Pro Amp & Studio FX Strip.
 // Zero DOM dependencies — designed to sit cleanly inside the track inspector or Mixer/FX drawer.
 
@@ -32,6 +33,8 @@ export type ProFxSliderKey =
   | "hpf"
   | "low"
   | "mid"
+  | "midFreq"
+  | "midQ"
   | "high"
   | "lpf"
   | "tape"
@@ -41,7 +44,18 @@ export type ProFxSliderKey =
   | "delayTime"
   | "reverb";
 
-export type ProFxKey = ProFxSliderKey | "amp" | "compModel" | "limiter";
+export type ProFxKey =
+  | ProFxSliderKey
+  | "amp"
+  | "compModel"
+  | "limiter"
+  | "delaySync"
+  | "delayDivision"
+  | "bypassEq"
+  | "bypassComp"
+  | "bypassAmp"
+  | "bypassSpace"
+  | "bypassMod";
 
 export interface SelectOption<T extends string = string> {
   readonly value: T;
@@ -56,7 +70,7 @@ export interface SliderParamMeta {
   readonly max: number;
   readonly step: number;
   readonly defaultValue: number;
-  readonly unit: "pct" | "db" | "signed-db" | "ratio" | "hz" | "khz" | "ms";
+  readonly unit: "pct" | "db" | "signed-db" | "ratio" | "hz" | "khz" | "ms" | "q";
 }
 
 export interface ProFxPreset {
@@ -92,6 +106,14 @@ export const COMP_MODELS: readonly SelectOption<CompModelId>[] = [
   { value: "vca", label: "VCA", hint: "Tight, transparent bus glue" },
   { value: "opto", label: "Opto", hint: "Smooth, musical leveling" },
   { value: "fet", label: "FET", hint: "Fast, punchy transient grab" },
+] as const;
+
+export const DELAY_DIVISIONS: readonly SelectOption<DelayDivision>[] = [
+  { value: "1/16", label: "1/16", hint: "Sixteenth note slap" },
+  { value: "1/8", label: "1/8", hint: "Eighth note rhythmic" },
+  { value: "1/8d", label: "1/8 dotted", hint: "Dotted eighth groove" },
+  { value: "1/4t", label: "1/4 triplet", hint: "Quarter triplet bounce" },
+  { value: "1/4", label: "1/4", hint: "Quarter note echo" },
 ] as const;
 
 export const PRO_FX_SLIDERS: Readonly<Record<ProFxSliderKey, SliderParamMeta>> =
@@ -206,12 +228,30 @@ export const PRO_FX_SLIDERS: Readonly<Record<ProFxSliderKey, SliderParamMeta>> =
     },
     mid: {
       key: "mid",
-      label: "Mid",
+      label: "Mid Bell",
       min: -12,
       max: 12,
       step: 0.5,
       defaultValue: 0,
       unit: "signed-db",
+    },
+    midFreq: {
+      key: "midFreq",
+      label: "Mid Freq",
+      min: 200,
+      max: 6000,
+      step: 10,
+      defaultValue: 1000,
+      unit: "khz",
+    },
+    midQ: {
+      key: "midQ",
+      label: "Mid Q",
+      min: 0.3,
+      max: 8,
+      step: 0.1,
+      defaultValue: 1,
+      unit: "q",
     },
     high: {
       key: "high",
@@ -669,6 +709,8 @@ export function formatFxReadout(key: ProFxSliderKey, value: number): string {
     }
     case "ms":
       return `${Math.round(value * 1000)} ms`;
+    case "q":
+      return `Q ${value.toFixed(1)}`;
   }
 }
 
@@ -713,7 +755,13 @@ export function countActiveProFx(fx: Record<string, unknown>): number {
 export function detectProFxPreset(fx: Record<string, unknown>): string {
   for (const preset of PRO_FX_PRESETS) {
     let matches = !Object.keys(fx).some(
-      (k) => !Object.hasOwn(preset.values, k) && fx[k] !== 0 && fx[k] !== false,
+      (k) =>
+        !Object.hasOwn(preset.values, k) &&
+        fx[k] !== 0 &&
+        fx[k] !== false &&
+        !(k === "midFreq" && fx[k] === 1000) &&
+        !(k === "midQ" && fx[k] === 1) &&
+        !(k === "delayDivision" && fx[k] === "1/8"),
     );
     for (const [k, expected] of Object.entries(preset.values)) {
       const key = k as ProFxKey;
@@ -732,8 +780,8 @@ export function detectProFxPreset(fx: Record<string, unknown>): string {
           matches = false;
           break;
         }
-      } else {
-        if (readSliderValue(fx, key) !== expected) {
+      } else if (Object.hasOwn(PRO_FX_SLIDERS, key)) {
+        if (readSliderValue(fx, key as ProFxSliderKey) !== expected) {
           matches = false;
           break;
         }
@@ -742,6 +790,77 @@ export function detectProFxPreset(fx: Record<string, unknown>): string {
     if (matches) return preset.id;
   }
   return "flat";
+}
+
+function readBool(fx: Record<string, unknown>, key: string): boolean {
+  const raw = fx[key];
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "number") return raw > 0;
+  if (typeof raw === "string") return raw === "true" || raw === "1" || raw === "on";
+  return false;
+}
+
+function readDelayDivision(fx: Record<string, unknown>): DelayDivision {
+  const raw = fx.delayDivision;
+  if (typeof raw === "string") {
+    const match = DELAY_DIVISIONS.find((d) => d.value === raw);
+    if (match) return match.value;
+  }
+  return "1/8";
+}
+
+function renderBypassBtn(trackId: string, key: "bypassAmp" | "bypassComp" | "bypassEq" | "bypassSpace", label: string, bypassed: boolean): string {
+  return (
+    `<button type="button" class="amp-bypass-btn${bypassed ? " is-bypassed" : ""}" ` +
+    `data-fx-bypass="${key}" data-track="${escapeHtml(trackId)}" aria-pressed="${bypassed ? "true" : "false"}" ` +
+    `title="${bypassed ? `Enable ${escapeHtml(label)}` : `Bypass ${escapeHtml(label)}`}">${bypassed ? "Bypassed" : "On"}</button>`
+  );
+}
+
+/** Render a truthful RBJ biquad EQ magnitude curve SVG (20 Hz - 20 kHz, -15 to +15 dB). */
+export function renderEqResponseSvg(fx: Record<string, unknown>): string {
+  const W = 280;
+  const H = 82;
+  const padX = 10;
+  const padY = 8;
+  const plotW = W - padX * 2;
+  const plotH = H - padY * 2;
+  const logMin = Math.log10(20);
+  const logMax = Math.log10(20000);
+  const freqs: number[] = [];
+  for (let i = 0; i < 48; i++) {
+    freqs.push(Math.pow(10, logMin + (i / 47) * (logMax - logMin)));
+  }
+  const mags = computeEqResponseCurve(fx as Record<string, number | string | boolean | undefined>, freqs, 44100);
+  const toX = (hz: number) =>
+    padX + ((Math.log10(Math.max(20, Math.min(20000, hz))) - logMin) / (logMax - logMin)) * plotW;
+  const toY = (db: number) => {
+    const clamped = Math.max(-15, Math.min(15, db));
+    return padY + ((15 - clamped) / 30) * plotH;
+  };
+  const zeroY = toY(0);
+  const pathD = freqs
+    .map((hz, i) => `${i === 0 ? "M" : "L"}${toX(hz).toFixed(1)},${toY(mags[i]).toFixed(1)}`)
+    .join(" ");
+  const fillD = `${pathD} L${toX(freqs[freqs.length - 1]).toFixed(1)},${zeroY.toFixed(1)} L${toX(freqs[0]).toFixed(1)},${zeroY.toFixed(1)} Z`;
+  const gridFreqs = [100, 1000, 10000];
+  const gridLines = gridFreqs
+    .map((hz) => {
+      const x = toX(hz).toFixed(1);
+      const lbl = hz >= 1000 ? `${hz / 1000}k` : `${hz}`;
+      return `<line x1="${x}" y1="${padY}" x2="${x}" y2="${H - padY}" class="eq-grid-line" /><text x="${x}" y="${H - 1}" class="eq-grid-lbl">${lbl}</text>`;
+    })
+    .join("");
+  const bypassed = readBool(fx, "bypassEq");
+  return (
+    `<div class="amp-eq-curve-wrap${bypassed ? " is-bypassed" : ""}" data-eq-curve>` +
+    `<svg class="amp-eq-curve" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="EQ frequency response curve">` +
+    gridLines +
+    `<line x1="${padX}" y1="${zeroY.toFixed(1)}" x2="${W - padX}" y2="${zeroY.toFixed(1)}" class="eq-zero-line" />` +
+    `<path d="${fillD}" class="eq-curve-fill" />` +
+    `<path d="${pathD}" class="eq-curve-stroke" />` +
+    `</svg></div>`
+  );
 }
 
 function renderHelpLink(href: string, label: string): string {
@@ -792,7 +911,7 @@ function renderSelectControl<T extends string>(
   trackId: string,
   trackName: string,
   domPrefix: string,
-  key: "amp" | "compModel",
+  key: "amp" | "compModel" | "delayDivision",
   label: string,
   currentValue: T,
   options: readonly SelectOption<T>[],
@@ -831,7 +950,7 @@ function renderToggleControl(
   trackId: string,
   trackName: string,
   domPrefix: string,
-  key: "limiter",
+  key: "limiter" | "delaySync",
   label: string,
   checked: boolean,
 ): string {
@@ -864,6 +983,7 @@ export function renderProFxRack(
   trackName: string,
   fx: Record<string, unknown>,
   canAudition = false,
+  abActive = false,
 ): string {
   const safeFx: Record<string, unknown> =
     fx && typeof fx === "object" ? fx : {};
@@ -875,11 +995,17 @@ export function renderProFxRack(
   const currentPreset = detectProFxPreset(safeFx);
 
   const ampModel = readAmpModel(safeFx);
-  const ampActive = ampModel !== "off";
+  const bypassAmp = readBool(safeFx, "bypassAmp");
+  const bypassComp = readBool(safeFx, "bypassComp");
+  const bypassEq = readBool(safeFx, "bypassEq");
+  const bypassSpace = readBool(safeFx, "bypassSpace");
+  const delaySync = readBool(safeFx, "delaySync");
+  const delayDivision = readDelayDivision(safeFx);
+  const ampActive = ampModel !== "off" && !bypassAmp;
 
   const compModel = readCompModel(safeFx);
   const compAmt = readSliderValue(safeFx, "compression");
-  const compActive = compAmt > 0;
+  const compActive = compAmt > 0 && !bypassComp;
 
   const eqActive =
     readSliderValue(safeFx, "hpf") > 0 ||
@@ -929,6 +1055,7 @@ export function renderProFxRack(
     `<option value="flat"${!activeModules ? " selected" : ""}>Flat · Reset effects</option>` +
     presetGroupsHtml +
     `</select>` +
+    `<button type="button" class="amp-ab-btn${abActive ? " is-b" : ""}" data-act="fx-ab" data-track="${safeTrackId}" aria-pressed="${abActive ? "true" : "false"}" title="Level-matched A/B compare (Processed vs Dry)">${abActive ? "A/B: Dry (B)" : "A/B: FX (A)"}</button>` +
     (canAudition
       ? '<button type="button" data-act="instrument-preview" title="Preview this sound through the current effects">Hear FX</button>'
       : "") +
@@ -942,6 +1069,7 @@ export function renderProFxRack(
     `<div class="pro-fx-module-head">` +
     `<span class="pro-fx-led" aria-hidden="true"></span>` +
     `<span class="pro-fx-module-title">Amp &amp; Cab Sim</span>` +
+    renderBypassBtn(trackId, "bypassAmp", "Amp & Cab", bypassAmp) +
     renderHelpLink("./guide.html#amps", "Amp and Cabinet Simulator guide") +
     `</div>` +
     `<div class="pro-fx-controls">` +
@@ -966,6 +1094,7 @@ export function renderProFxRack(
     `<div class="pro-fx-module-head">` +
     `<span class="pro-fx-led" aria-hidden="true"></span>` +
     `<span class="pro-fx-module-title">Compressor</span>` +
+    renderBypassBtn(trackId, "bypassComp", "Compressor", bypassComp) +
     renderHelpLink("./guide.html#compressor", "Compressor guide") +
     `</div>` +
     `<div class="pro-fx-controls">` +
@@ -978,6 +1107,11 @@ export function renderProFxRack(
       compModel,
       COMP_MODELS,
     ) +
+    `<div class="amp-gr-row" aria-label="Compressor gain reduction">` +
+    `<span class="amp-gr-label">GR</span>` +
+    `<div class="amp-gr-track"><div class="amp-gr-fill" data-gr-meter="${safeTrackId}" style="width:0%"></div></div>` +
+    `<output class="amp-readout amp-gr-val" data-gr-readout="${safeTrackId}">0.0 dB</output>` +
+    `</div>` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "compression") +
     `<div class="pro-fx-control-pair">` +
     renderSliderControl(
@@ -999,10 +1133,12 @@ export function renderProFxRack(
     `<legend class="sr-only">4-Band EQ and Filters</legend>` +
     `<div class="pro-fx-module-head">` +
     `<span class="pro-fx-led" aria-hidden="true"></span>` +
-    `<span class="pro-fx-module-title">4-Band EQ &amp; Filters</span>` +
+    `<span class="pro-fx-module-title">Parametric EQ &amp; Filters</span>` +
+    renderBypassBtn(trackId, "bypassEq", "EQ", bypassEq) +
     renderHelpLink("./guide.html#eq", "EQ and Filters guide") +
     `</div>` +
     `<div class="pro-fx-controls">` +
+    renderEqResponseSvg(safeFx) +
     `<div class="pro-fx-control-pair">` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "hpf") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "lpf") +
@@ -1010,6 +1146,10 @@ export function renderProFxRack(
     `<div class="pro-fx-eq-bands">` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "low") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "mid") +
+    `<div class="pro-fx-control-pair">` +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "midFreq") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "midQ") +
+    `</div>` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "presence") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "presenceHz") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "high") +
@@ -1022,6 +1162,7 @@ export function renderProFxRack(
     `<div class="pro-fx-module-head">` +
     `<span class="pro-fx-led" aria-hidden="true"></span>` +
     `<span class="pro-fx-module-title">Mod, Space &amp; Color</span>` +
+    renderBypassBtn(trackId, "bypassSpace", "Mod & Space", bypassSpace) +
     `<span class="pro-fx-help-group">` +
     renderHelpLink("./guide.html#saturation", "Tape saturation guide") +
     renderHelpLink("./guide.html#delay", "Delay guide") +
@@ -1039,9 +1180,12 @@ export function renderProFxRack(
     `</div>` +
     `<div class="pro-fx-subgroup">` +
     `<div class="pro-fx-subhead"><span>Delay &amp; Space</span></div>` +
+    renderToggleControl(trackId, trackName, domPrefix, "delaySync", "Tempo-Sync Delay", delaySync) +
     `<div class="pro-fx-control-pair">` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "delayMix") +
-    renderSliderControl(trackId, trackName, domPrefix, safeFx, "delayTime") +
+    (delaySync
+      ? renderSelectControl(trackId, trackName, domPrefix, "delayDivision", "Sync Division", delayDivision, DELAY_DIVISIONS)
+      : renderSliderControl(trackId, trackName, domPrefix, safeFx, "delayTime")) +
     `</div>` +
     renderSliderControl(
       trackId,

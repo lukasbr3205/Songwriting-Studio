@@ -1,6 +1,6 @@
 # Working together in Pocket Rehearsal
 
-Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repository](https://github.com/lukasbr3205/Songwriting-Studio). For follow-up work on [Session videos](LESSON-SESSIONS.md) use `origin/feat/lesson-sessions` as the starting point and open a topic PR against `feat/lesson-sessions`. Check the latest heads before starting. The base is [PR #9](https://github.com/lukasbr3205/Songwriting-Studio/pull/9) at `493abc0cd517f01a7ee263c73e47e13d0a39993b`, which includes PRs #6, #7 and #8. Keep their review order intact.
+Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repository](https://github.com/lukasbr3205/Songwriting-Studio). For follow-up work on [the integrated studio](STUDIO-REVIEW.md) use `origin/feat/gemini-studio-integration` as the starting point and open a topic PR against `feat/gemini-studio-integration`. Check the latest heads before starting. The base is [PR #10](https://github.com/lukasbr3205/Songwriting-Studio/pull/10) at `7dcec14ada1d673516ad5800f9a9d0cb4ba05ad4`, which includes PRs #6 through #9. Keep their review order intact.
 
 ## Start a focused change
 
@@ -9,8 +9,8 @@ Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repo
 
 ```sh
 git fetch origin
-git rev-parse origin/feat/lesson-sessions
-git switch --no-track -c gemini/piano-velocity origin/feat/lesson-sessions
+git rev-parse origin/feat/gemini-studio-integration
+git switch --no-track -c gemini/piano-velocity origin/feat/gemini-studio-integration
 npm ci
 ```
 
@@ -29,7 +29,7 @@ Use Node 24. Commit only the intended files on your branch before synchronizing.
 
 ```sh
 git fetch origin
-git merge origin/feat/lesson-sessions
+git merge origin/feat/gemini-studio-integration
 npm run check
 npm run build
 npm run preview
@@ -38,13 +38,15 @@ npm run preview
 Visit [the local build](http://127.0.0.1:4173/) in an isolated browser profile. Exercise your change and save and reopen a disposable project. For the automated Chrome smoke test, run these commands in another terminal with Chrome installed.
 
 ```sh
-npm install --no-save --package-lock=false playwright-core
 node scripts/browser-smoke.mjs
 node scripts/browser-sessions.mjs
+node scripts/browser-waves.mjs
+node scripts/browser-education.mjs
+node app/tests/browser-catalog.mjs
 ```
 
 For lessons, run `node --experimental-strip-types scripts/verify-lessons.mjs` with network access. Open the affected lesson, check its video cue and print-preview the ten pages.
 
-Review `git status --short`, stage only your files and inspect `git diff --cached`. Commit any remaining changes and run `git push -u origin HEAD`. Open a PR **targeting `feat/lesson-sessions`** and link the Session videos PR. Include the base SHA, affected files, test results, manual checks and any limitations. Leave integration and deployment to the designated maintainer.
+Review `git status --short`, stage only your files and inspect `git diff --cached`. Commit any remaining changes and run `git push -u origin HEAD`. Open a PR **targeting `feat/gemini-studio-integration`** and link the Session videos PR. Include the base SHA, affected files, test results, manual checks and any limitations. Leave integration and deployment to the designated maintainer.
 
-If an assistant has read-only access, return a reviewed patch against the recorded SHA and the same verification notes to the maintainer. A collaborator can generate the patch with `git diff origin/feat/lesson-sessions...HEAD` after committing and syncing. Use synthetic test data. Keep credentials, browser profiles, local project exports, lyrics, recordings and private chat links out of Git, shared prompts and screenshots.
+If an assistant has read-only access, return a reviewed patch against the recorded SHA and the same verification notes to the maintainer. A collaborator can generate the patch with `git diff --binary --full-index origin/feat/gemini-studio-integration...HEAD` after committing and syncing. Use synthetic test data. Keep credentials, browser profiles, local project exports, lyrics, recordings and private chat links out of Git, shared prompts and screenshots.

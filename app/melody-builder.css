@@ -1,0 +1,2500 @@
+/* ==========================================================================
+   Pocket Rehearsal — Wave 10: Melody Builder (Hooktheory Dark-Studio Theme)
+   (app/melody-builder.css)
+   Strictly scoped under .mel-* classes (zero global leakage).
+   Harmonized with Pocket Rehearsal dark studio palette (#131419 base,
+   #1a1c24 / #20232e panels, warm amber #f5a623 accents).
+   Zero horizontal page overflow at 390x844 mobile; accessible focus & motion.
+   ========================================================================== */
+
+:root {
+  /* Core dark studio surfaces */
+  --mel-bg: #131419;
+  --mel-panel: #1a1c24;
+  --mel-panel-raised: #20232e;
+  --mel-panel-hover: #282c3a;
+  --mel-panel-inset: #101116;
+
+  /* Crisp borders & bevels */
+  --mel-border: rgba(255, 255, 255, 0.09);
+  --mel-border-strong: rgba(255, 255, 255, 0.18);
+  --mel-border-subtle: rgba(255, 255, 255, 0.055);
+  --mel-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  /* Typography & inks */
+  --mel-text: #f1f2fa;
+  --mel-text-soft: #cfd4e4;
+  --mel-muted: #98a0b5;
+  --mel-dim: #6f778d;
+
+  /* Accents & interactive focus */
+  --mel-amber: #f5a623;
+  --mel-amber-bright: #ffbd4a;
+  --mel-amber-deep: #d98912;
+  --mel-amber-glow: rgba(245, 166, 35, 0.36);
+  --mel-sky: #5cb8f6;
+  --mel-sky-bg: rgba(92, 184, 246, 0.18);
+  --mel-sky-border: rgba(92, 184, 246, 0.5);
+  --mel-focus: #ffda83;
+
+  /* Stability semantic colors */
+  --mel-stab-stable: #34d399;
+  --mel-stab-borrowed: #2dd4bf;
+  --mel-stab-color: #60a5fa;
+  --mel-stab-tension: #fbbf24;
+  --mel-stab-avoid: #f87171;
+
+  /* Hooktheory scale-degree palette (degrees 1-7 + chromatic) */
+  --mel-deg-1: #d94b4b;
+  --mel-deg-2: #e07a38;
+  --mel-deg-3: #d4b038;
+  --mel-deg-4: #45a854;
+  --mel-deg-5: #3c8dbc;
+  --mel-deg-6: #7d4cdb;
+  --mel-deg-7: #c94b9c;
+  --mel-deg-chr: #6c758a;
+
+  /* Layout sizing & motion */
+  --mel-gutter-w: 66px;
+  --mel-row-h: 28px;
+  --mel-cell-min-w: 28px;
+  --mel-radius-sm: 6px;
+  --mel-radius-md: 10px;
+  --mel-radius-lg: 14px;
+  --mel-radius-pill: 999px;
+  --mel-shadow-card: 0 10px 28px rgba(0, 0, 0, 0.38);
+  --mel-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --mel-ease: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ==========================================================================
+   1. Workspace Shell & Two-Column Widescreen Grid (.mel-workspace)
+   ========================================================================== */
+
+.mel-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 16px;
+  align-items: start;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--mel-text);
+  box-sizing: border-box;
+}
+
+.mel-workspace *,
+.mel-workspace *::before,
+.mel-workspace *::after {
+  box-sizing: border-box;
+}
+
+.mel-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--mel-panel);
+  border: 1px solid var(--mel-border);
+  border-radius: var(--mel-radius-lg);
+  padding: 16px;
+  box-shadow: var(--mel-bevel), var(--mel-shadow-card);
+}
+
+.mel-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Shared accessible focus ring for all interactive Melody Builder controls */
+.mel-workspace button:focus-visible,
+.mel-workspace select:focus-visible,
+.mel-workspace input:focus-visible,
+.mel-workspace summary:focus-visible,
+.mel-workspace [tabindex]:focus-visible,
+.mel-cell:focus-visible,
+.mel-note:focus-visible,
+.mel-note-body:focus-visible,
+.mel-chord-block:focus-visible,
+.mel-feel-card:focus-visible,
+.mel-mod-chip:focus-visible,
+.mel-key:focus-visible,
+.mel-piano-key:focus-visible,
+.mel-guitar-cell:focus-visible {
+  outline: 2px solid var(--mel-focus);
+  outline-offset: 2px;
+  z-index: 8;
+}
+
+/* ==========================================================================
+   2. Studio Transport Toolbar (.mel-toolbar)
+   ========================================================================== */
+
+.mel-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 13px;
+  background: linear-gradient(180deg, #1f222d 0%, #171922 100%);
+  border: 1px solid var(--mel-border);
+  border-radius: var(--mel-radius-md);
+  box-shadow: var(--mel-bevel);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mel-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mel-toolbar-secondary {
+  padding-top: 8px;
+  border-top: 1px solid var(--mel-border-subtle);
+  justify-content: space-between;
+}
+
+.mel-toolbar-group,
+.mel-transport,
+.mel-theory-pills,
+.mel-view-controls,
+.mel-studio-actions,
+.mel-edit-actions,
+.mel-starters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mel-studio-actions {
+  margin-left: auto;
+}
+
+.mel-toolbar-divider {
+  width: 1px;
+  height: 24px;
+  background: var(--mel-border);
+  flex-shrink: 0;
+}
+
+.mel-toolbar-spacer {
+  flex: 1 1 auto;
+  min-width: 4px;
+}
+
+.mel-icon {
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* Glowing Circular Amber Play Button */
+.mel-play-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 224, 150, 0.55);
+  background: radial-gradient(circle at 32% 28%, var(--mel-amber-bright) 0%, var(--mel-amber) 62%, var(--mel-amber-deep) 100%);
+  color: #1a1204;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow:
+    0 0 18px var(--mel-amber-glow),
+    0 4px 12px rgba(0, 0, 0, 0.42),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  transition:
+    transform var(--mel-ease),
+    box-shadow var(--mel-ease),
+    filter var(--mel-ease);
+}
+
+.mel-play-btn:hover:not(:disabled) {
+  transform: scale(1.05);
+  filter: brightness(1.07);
+  background: radial-gradient(circle at 32% 28%, #ffc866 0%, var(--mel-amber) 62%, var(--mel-amber-deep) 100%);
+  border-color: rgba(255, 234, 180, 0.78);
+  box-shadow:
+    0 0 24px rgba(245, 166, 35, 0.55),
+    0 6px 14px rgba(0, 0, 0, 0.45),
+    inset 0 1px 1px rgba(255, 255, 255, 0.55);
+}
+
+.mel-play-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.mel-play-btn.is-playing,
+.mel-play-btn[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 3px rgba(245, 166, 35, 0.25),
+    0 0 26px rgba(245, 166, 35, 0.65),
+    inset 0 1px 1px rgba(255, 255, 255, 0.5);
+  animation: mel-play-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes mel-play-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2px rgba(245, 166, 35, 0.25),
+      0 0 22px rgba(245, 166, 35, 0.55);
+  }
+  50% {
+    box-shadow:
+      0 0 0 5px rgba(245, 166, 35, 0.14),
+      0 0 30px rgba(245, 166, 35, 0.75);
+  }
+}
+
+/* Transport Icon Buttons (Rewind, Loop) */
+.mel-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: var(--mel-radius-sm);
+  border: 1px solid var(--mel-border-strong);
+  background: var(--mel-panel-raised);
+  color: var(--mel-text-soft);
+  cursor: pointer;
+  box-shadow: var(--mel-bevel);
+  transition: background-color var(--mel-ease), border-color var(--mel-ease), color var(--mel-ease);
+}
+
+.mel-icon-btn:hover:not(:disabled) {
+  background: var(--mel-panel-hover);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: var(--mel-text);
+}
+
+.mel-loop-btn.is-active,
+.mel-loop-btn[aria-pressed="true"] {
+  background: rgba(245, 166, 35, 0.2);
+  border-color: var(--mel-amber);
+  color: #ffe3a3;
+  box-shadow: 0 0 12px rgba(245, 166, 35, 0.22);
+}
+
+/* Pill Fields (KEY, MODE, SOUND, BPM) */
+.mel-field,
+.mel-pill-field,
+.mel-bpm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 3px 8px 3px 10px;
+  border-radius: var(--mel-radius-sm);
+  border: 1px solid var(--mel-border-strong);
+  background: var(--mel-panel-inset);
+  min-width: 0;
+}
+
+.mel-bpm-pill {
+  padding-right: 10px;
+}
+
+.mel-field-label,
+.mel-pill-kicker,
+.mel-group-label {
+  font-size: 0.67rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--mel-muted);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.mel-bpm-val {
+  font-size: 0.82rem;
+  font-weight: 750;
+  color: var(--mel-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.mel-select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 28px;
+  padding: 3px 22px 3px 4px;
+  border: 0;
+  border-radius: 4px;
+  background-color: transparent;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--mel-muted) 50%),
+    linear-gradient(135deg, var(--mel-muted) 50%, transparent 50%);
+  background-position: calc(100% - 9px) 50%, calc(100% - 4px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--mel-text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.mel-select option {
+  background: #181a22;
+  color: var(--mel-text);
+}
+
+.mel-pill-field:hover {
+  border-color: rgba(245, 166, 35, 0.45);
+}
+
+/* Octave Stepper */
+.mel-octave-stepper {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--mel-radius-sm);
+  border: 1px solid var(--mel-border-strong);
+  background: var(--mel-panel-inset);
+  overflow: hidden;
+}
+
+.mel-btn-oct {
+  min-width: 30px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--mel-text-soft);
+  font-weight: 700;
+}
+
+.mel-btn-oct:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--mel-text);
+}
+
+.mel-oct-badge {
+  padding: 0 8px;
+  font-size: 0.76rem;
+  font-weight: 650;
+  color: var(--mel-text-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Studio Buttons */
+.mel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: var(--mel-radius-sm);
+  border: 1px solid var(--mel-border-strong);
+  background: var(--mel-panel-raised);
+  color: var(--mel-text-soft);
+  font-size: 0.8rem;
+  font-weight: 560;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--mel-bevel);
+  transition:
+    background-color var(--mel-ease),
+    border-color var(--mel-ease),
+    color var(--mel-ease),
+    transform var(--mel-ease);
+}
+
+.mel-btn:hover:not(:disabled) {
+  background: var(--mel-panel-hover);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: var(--mel-text);
+}
+
+.mel-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.mel-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.mel-btn--icon {
+  min-width: 36px;
+  padding: 6px 8px;
+}
+
+.mel-btn-ghost {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: var(--mel-border);
+}
+
+.mel-btn-danger-ghost {
+  background: rgba(248, 113, 113, 0.07);
+  border-color: rgba(248, 113, 113, 0.26);
+  color: #fca5a5;
+}
+
+.mel-btn-danger-ghost:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.16);
+  border-color: rgba(248, 113, 113, 0.52);
+  color: #fecaca;
+}
+
+/* Chromatic Pill Toggle */
+.mel-pill-toggle,
+.mel-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: var(--mel-radius-pill);
+  border: 1px solid var(--mel-border-strong);
+  background: var(--mel-panel-inset);
+  color: var(--mel-muted);
+  font-size: 0.78rem;
+  font-weight: 620;
+  cursor: pointer;
+  transition:
+    background-color var(--mel-ease),
+    border-color var(--mel-ease),
+    color var(--mel-ease),
+    box-shadow var(--mel-ease);
+}
+
+.mel-pill-toggle:hover:not(:disabled),
+.mel-toggle-btn:hover:not(:disabled) {
+  border-color: rgba(245, 166, 35, 0.48);
+  color: var(--mel-text);
+}
+
+.mel-pill-toggle.is-active,
+.mel-pill-toggle[aria-pressed="true"],
+.mel-toggle-btn.is-active,
+.mel-toggle-btn[aria-pressed="true"] {
+  background: rgba(245, 166, 35, 0.16);
+  border-color: rgba(245, 166, 35, 0.65);
+  color: #ffe2a8;
+  box-shadow: 0 0 12px rgba(245, 166, 35, 0.18);
+}
+
+/* Starter Preset Chips */
+.mel-presets {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.mel-preset-btn,
+.mel-btn-starter {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: var(--mel-radius-pill);
+  border: 1px solid var(--mel-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--mel-text-soft);
+  font-size: 0.75rem;
+  font-weight: 560;
+}
+
+.mel-preset-btn:hover:not(:disabled),
+.mel-btn-starter:hover:not(:disabled) {
+  background: rgba(245, 166, 35, 0.13);
+  border-color: rgba(245, 166, 35, 0.45);
+  color: #fff2d6;
+}
+
+.mel-preset-btn.is-active,
+.mel-btn-starter.is-active {
+  background: rgba(245, 166, 35, 0.2);
+  border-color: var(--mel-amber);
+  color: #ffe8b8;
+}
+
+/* Primary CTA: Send to Studio Track */
+.mel-btn--primary,
+.mel-btn-primary,
+.mel-send-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: var(--mel-radius-sm);
+  border: 1px solid rgba(125, 206, 255, 0.55);
+  background: linear-gradient(180deg, #63c1ff 0%, #3d9de0 100%);
+  color: #081826;
+  font-size: 0.81rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(61, 157, 224, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: filter var(--mel-ease), transform var(--mel-ease), box-shadow var(--mel-ease);
+}
+
+.mel-btn--primary:hover:not(:disabled),
+.mel-btn-primary:hover:not(:disabled),
+.mel-send-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+  background: linear-gradient(180deg, #74c9ff 0%, #48a7e8 100%);
+  border-color: rgba(168, 224, 255, 0.75);
+  color: #06131f;
+  box-shadow: 0 4px 16px rgba(61, 157, 224, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.mel-btn-secondary {
+  background: var(--mel-panel-raised);
+  border-color: var(--mel-border-strong);
+  color: var(--mel-text);
+}
+
+/* ==========================================================================
+   3. Hooktheory Pitch Grid (.mel-grid-wrap, .mel-grid-scroll, .mel-grid-inner)
+   ========================================================================== */
+
+.mel-grid-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  background: var(--mel-panel-inset);
+  border: 1px solid var(--mel-border);
+  border-radius: var(--mel-radius-md);
+  overflow: hidden;
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.mel-grid-scroll {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--mel-panel-inset);
+  border: 1px solid var(--mel-border);
+  border-radius: var(--mel-radius-md);
+  -webkit-overflow-scrolling: touch;
+  scrollbar-color: rgba(255, 255, 255, 0.22) rgba(255, 255, 255, 0.04);
+  scrollbar-width: thin;
+}
+
+.mel-grid-wrap > .mel-grid-scroll {
+  border: 0;
+  border-radius: 0;
+}
+
+.mel-grid-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+
+.mel-grid-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.mel-grid-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: var(--mel-radius-pill);
+}
+
+.mel-grid-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 166, 35, 0.45);
+}
+
+.mel-grid-inner,
+.mel-grid-canvas {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 100%;
+}
+
+/* Bar Ruler */
+.mel-ruler {
+  display: flex;
+  align-items: stretch;
+  height: 24px;
+  background: #151720;
+  border-bottom: 1px solid var(--mel-border-strong);
+  user-select: none;
+}
+
+.mel-ruler-gutter {
+  justify-content: center;
+  font-size: 0.65rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--mel-dim);
+}
+
+.mel-ruler-track {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(var(--mel-steps, 32), minmax(var(--mel-cell-min-w), 1fr));
+}
+
+.mel-ruler-bar {
+  display: flex;
+  align-items: center;
+  padding-left: 7px;
+  border-left: 1.5px solid rgba(255, 255, 255, 0.2);
+  font-size: 0.68rem;
+  font-weight: 680;
+  color: var(--mel-muted);
+}
+
+.mel-ruler-bar.is-active {
+  background: rgba(245, 166, 35, 0.12);
+  color: #ffe2a8;
+}
+
+/* Pitch Lanes */
+.mel-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.mel-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: var(--mel-row-h);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  background: color-mix(in srgb, var(--mel-row-color, var(--mel-deg-color, #4e5670)) 11%, #13151d);
+  transition: background-color var(--mel-ease);
+}
+
+.mel-row:hover {
+  background: color-mix(in srgb, var(--mel-row-color, var(--mel-deg-color, #4e5670)) 18%, #171a24);
+}
+
+/* Chromatic Passing Lane */
+.mel-row.is-chromatic {
+  height: calc(var(--mel-row-h) - 3px);
+  background: rgba(12, 13, 18, 0.94);
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.12);
+}
+
+.mel-row.is-chromatic:hover {
+  background: rgba(34, 38, 52, 0.8);
+}
+
+.mel-row.is-tonic {
+  background: color-mix(in srgb, var(--mel-row-color, var(--mel-deg-color, var(--mel-deg-1))) 18%, #151722);
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+
+/* Degree color utility classes */
+.mel-deg-1 { --mel-deg-color: var(--mel-deg-1); }
+.mel-deg-2 { --mel-deg-color: var(--mel-deg-2); }
+.mel-deg-3 { --mel-deg-color: var(--mel-deg-3); }
+.mel-deg-4 { --mel-deg-color: var(--mel-deg-4); }
+.mel-deg-5 { --mel-deg-color: var(--mel-deg-5); }
+.mel-deg-6 { --mel-deg-color: var(--mel-deg-6); }
+.mel-deg-7 { --mel-deg-color: var(--mel-deg-7); }
+.mel-deg-chr { --mel-deg-color: var(--mel-deg-chr); }
+
+/* Sticky Left Pitch Gutter */
+.mel-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  width: var(--mel-gutter-w);
+  min-width: var(--mel-gutter-w);
+  flex-shrink: 0;
+  padding: 0 7px 0 8px;
+  border: 0;
+  border-radius: 0;
+  border-right: 1px solid var(--mel-border-strong);
+  background: linear-gradient(90deg, #161821 0%, #181a24 88%, #1b1e29 100%);
+  box-shadow: 4px 0 10px rgba(0, 0, 0, 0.34);
+  user-select: none;
+}
+
+.mel-gutter-row {
+  cursor: pointer;
+  transition: background-color var(--mel-ease);
+}
+
+.mel-gutter-row:hover {
+  background: #232735;
+}
+
+.mel-row.is-chromatic .mel-gutter,
+.mel-gutter-row.is-chromatic {
+  background: #11131a;
+  color: var(--mel-dim);
+}
+
+.mel-gutter-deg,
+.mel-gutter-degree {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--mel-row-color, var(--mel-deg-color, var(--mel-muted)));
+  font-variant-numeric: tabular-nums;
+  min-width: 15px;
+  text-align: left;
+}
+
+.mel-gutter-note {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--mel-text-soft);
+  letter-spacing: -0.01em;
+}
+
+.mel-row.is-chromatic .mel-gutter-note {
+  color: var(--mel-dim);
+  font-size: 0.69rem;
+}
+
+.mel-chromatic-badge {
+  font-size: 0.56rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--mel-dim);
+}
+
+.mel-octave-anchor {
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.42);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Lane, Step Cells & Note Layer */
+.mel-lane {
+  position: relative;
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mel-step-cells,
+.mel-row-cells {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(var(--mel-steps, 32), minmax(var(--mel-cell-min-w), 1fr));
+  width: 100%;
+  height: 100%;
+}
+
+.mel-note-layer {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(var(--mel-steps, 32), minmax(var(--mel-cell-min-w), 1fr));
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.mel-cell {
+  position: relative;
+  min-width: var(--mel-cell-min-w);
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.045);
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 90ms ease, box-shadow 90ms ease;
+}
+
+.mel-cell.is-beat-start {
+  border-left: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.mel-cell.is-bar-start {
+  border-left: 1.5px solid rgba(255, 255, 255, 0.24);
+}
+
+.mel-cell.is-selected-step {
+  background: rgba(245, 166, 35, 0.09);
+}
+
+.mel-cell:hover {
+  background: color-mix(in srgb, var(--mel-row-color, var(--mel-deg-color, var(--mel-amber))) 28%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mel-row-color, var(--mel-deg-color, var(--mel-amber))) 58%, transparent);
+}
+
+/* Vivid Rounded Melody Note Pills */
+.mel-note {
+  position: relative;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  height: calc(100% - 5px);
+  margin: 0 2px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: var(--mel-row-color, var(--mel-deg-color, var(--mel-amber)));
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  transition: transform 110ms ease, filter 110ms ease, box-shadow 110ms ease;
+  overflow: visible;
+  z-index: 4;
+}
+
+.mel-note:hover {
+  filter: brightness(1.09);
+  transform: translateY(-0.5px);
+}
+
+.mel-note.is-selected {
+  z-index: 7;
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 14px color-mix(in srgb, var(--mel-row-color, var(--mel-deg-color, var(--mel-amber))) 80%, #ffffff),
+    0 3px 10px rgba(0, 0, 0, 0.52);
+}
+
+.mel-note.is-stabilized {
+  box-shadow:
+    0 0 0 1.5px rgba(45, 212, 191, 0.85),
+    0 0 10px rgba(45, 212, 191, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.mel-note.is-playing {
+  filter: brightness(1.22);
+  box-shadow:
+    0 0 0 2px var(--mel-amber-bright),
+    0 0 16px rgba(245, 166, 35, 0.75);
+}
+
+.mel-note-body {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.mel-note.is-short .mel-note-body {
+  padding: 0;
+  justify-content: center;
+  font-size: 11px;
+}
+
+.mel-note.is-short .mel-stability-dot {
+  display: none;
+}
+
+.mel-note-degree,
+.mel-note-name,
+.mel-note-label {
+  line-height: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mel-note-name {
+  opacity: 0.88;
+  font-weight: 600;
+}
+
+.mel-note-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 3px;
+  flex-shrink: 0;
+}
+
+.mel-note-ctrl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(12, 14, 20, 0.65);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mel-note-ctrl:hover:not(:disabled) {
+  background: rgba(12, 14, 20, 0.9);
+  border-color: #ffffff;
+}
+
+.mel-note-ctrl.is-delete:hover:not(:disabled) {
+  background: #dc2626;
+  border-color: #fca5a5;
+}
+
+/* Stability Indicator Dots (both BEM --modifier and .is-* conventions) */
+.mel-stab-dot,
+.mel-stability-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  min-width: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(10, 12, 18, 0.72);
+  box-shadow: 0 0 6px currentColor;
+}
+
+.mel-stab-dot--stable,
+.mel-stability-dot.is-stable {
+  background: var(--mel-stab-stable);
+  color: var(--mel-stab-stable);
+}
+
+.mel-stab-dot--borrowed-stable,
+.mel-stability-dot.is-borrowed-stable {
+  background: var(--mel-stab-borrowed);
+  color: var(--mel-stab-borrowed);
+}
+
+.mel-stab-dot--color,
+.mel-stability-dot.is-color {
+  background: var(--mel-stab-color);
+  color: var(--mel-stab-color);
+}
+
+.mel-stab-dot--tension,
+.mel-stability-dot.is-tension {
+  background: var(--mel-stab-tension);
+  color: var(--mel-stab-tension);
+}
+
+.mel-stab-dot--avoid,
+.mel-stability-dot.is-avoid {
+  background: var(--mel-stab-avoid);
+  color: var(--mel-stab-avoid);
+}
+
+/* Playback Playhead Line */
+.mel-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--mel-amber-bright);
+  box-shadow: 0 0 10px rgba(245, 166, 35, 0.85);
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* ==========================================================================
+   4. Aligned Hooktheory Chord Strip (.mel-chord-strip)
+   ========================================================================== */
+
+.mel-chord-strip {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  min-height: 62px;
+  background: #14161e;
+  border-top: 1px solid var(--mel-border-strong);
+}
+
+.mel-chord-gutter {
+  justify-content: center;
+  padding: 6px 4px;
+  color: var(--mel-dim);
+  font-size: 0.64rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+
+.mel-chord-source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mel-chord-track {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(var(--mel-steps, 32), minmax(var(--mel-cell-min-w), 1fr));
+  gap: 3px;
+  padding: 6px 3px 7px;
+  align-items: start;
+}
+
+.mel-chord-block {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mel-text);
+  cursor: pointer;
+  transition: transform var(--mel-ease), filter var(--mel-ease);
+}
+
+.mel-chord-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: var(--mel-chord-color, var(--mel-deg-4));
+  color: #ffffff;
+  font-size: 0.96rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: filter var(--mel-ease), box-shadow var(--mel-ease);
+}
+
+.mel-chord-block:hover .mel-chord-pill {
+  filter: brightness(1.09);
+}
+
+.mel-chord-block.is-active .mel-chord-pill,
+.mel-chord-block.is-selected .mel-chord-pill,
+.mel-chord-block[aria-pressed="true"] .mel-chord-pill {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 16px color-mix(in srgb, var(--mel-chord-color, var(--mel-amber)) 75%, #ffffff),
+    0 4px 12px rgba(0, 0, 0, 0.46);
+}
+
+.mel-chord-block.is-active,
+.mel-chord-block.is-selected {
+  transform: translateY(-1px);
+}
+
+.mel-chord-block.is-borrowed .mel-chord-pill {
+  border-style: dashed;
+  border-color: rgba(255, 232, 168, 0.88);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.1) 0 6px,
+    transparent 6px 12px
+  );
+}
+
+.mel-chord-roman {
+  line-height: 1.1;
+}
+
+.mel-chord-borrowed-tag {
+  font-size: 0.58rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 1px 5px;
+  border-radius: var(--mel-radius-pill);
+  background: rgba(12, 14, 20, 0.55);
+  color: #ffe3ad;
+}
+
+.mel-chord-symbol {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--mel-text-soft);
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+}
+
+.mel-chord-empty {
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  color: var(--mel-muted);
+  text-align: center;
+}
+
+/* ==========================================================================
+   5. Scale-Degree Feel Strip (.mel-feel-strip)
+   ========================================================================== */
+
+.mel-feel-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.mel-feel-strip__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.mel-feel-strip__title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--mel-text-soft);
+}
+
+.mel-feel-strip__meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.73rem;
+  color: var(--mel-muted);
+}
+
+.mel-feel-strip__legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #99f6e4;
+  font-weight: 600;
+}
+
+.mel-feel-strip__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.mel-feel-strip__item {
+  display: flex;
+  min-width: 0;
+}
+
+.mel-feel-strip__empty {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--mel-muted);
+}
+
+.mel-feel-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: var(--mel-radius-md);
+  border: 1px solid var(--mel-border);
+  background: linear-gradient(180deg, #1f222d 0%, #181a23 100%);
+  color: var(--mel-text);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--mel-bevel);
+  transition:
+    border-color var(--mel-ease),
+    background-color var(--mel-ease),
+    transform var(--mel-ease),
+    box-shadow var(--mel-ease);
+}
+
+.mel-feel-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--mel-border-strong);
+  background: linear-gradient(180deg, #252936 0%, #1d202b 100%);
+}
+
+.mel-feel-card.is-chromatic {
+  background: linear-gradient(180deg, #181a22 0%, #13151c 100%);
+  border-style: dashed;
+}
+
+.mel-feel-card.is-selected,
+.mel-feel-card.is-active {
+  border-color: var(--mel-amber);
+  box-shadow: 0 0 0 1px rgba(245, 166, 35, 0.35), 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+/* Subtle emerald/teal glow when an unstable/chromatic note stabilizes over current chord */
+.mel-feel-card.is-stabilized {
+  border-style: solid;
+  border-color: rgba(45, 212, 191, 0.62);
+  background: linear-gradient(180deg, rgba(18, 64, 58, 0.48) 0%, rgba(18, 33, 36, 0.88) 100%);
+  box-shadow:
+    0 0 0 1px rgba(45, 212, 191, 0.25),
+    0 0 16px rgba(45, 212, 191, 0.18),
+    var(--mel-bevel);
+}
+
+.mel-feel-card__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mel-deg-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+}
+
+.mel-feel-card__note {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--mel-text);
+}
+
+.mel-stabilized-glow {
+  margin-left: auto;
+  color: var(--mel-stab-borrowed);
+  font-size: 0.82rem;
+  text-shadow: 0 0 8px rgba(45, 212, 191, 0.75);
+}
+
+.mel-feel-card__inkey {
+  font-size: 0.72rem;
+  color: var(--mel-muted);
+  line-height: 1.28;
+}
+
+.mel-feel-card__role {
+  font-size: 0.68rem;
+  font-weight: 650;
+  color: var(--mel-text-soft);
+}
+
+/* Stability Pill (used in Feel Cards & Inspector) */
+.mel-stability-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: var(--mel-radius-pill);
+  font-size: 0.68rem;
+  font-weight: 700;
+  border: 1px solid var(--mel-border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--mel-text-soft);
+}
+
+.mel-stability-pill--stable {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #86efac;
+}
+
+.mel-stability-pill--borrowed-stable,
+.mel-stability-pill.is-stabilized-glow {
+  background: rgba(45, 212, 191, 0.18);
+  border-color: rgba(45, 212, 191, 0.56);
+  color: #99f6e4;
+  box-shadow: 0 0 10px rgba(45, 212, 191, 0.22);
+}
+
+.mel-stability-pill--color {
+  background: rgba(96, 165, 250, 0.14);
+  border-color: rgba(96, 165, 250, 0.42);
+  color: #93c5fd;
+}
+
+.mel-stability-pill--tension {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.44);
+  color: #fde68a;
+}
+
+.mel-stability-pill--avoid {
+  background: rgba(248, 113, 113, 0.15);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+
+/* ==========================================================================
+   6. Note Inspector: In-Key Feel vs Over-Chord Stability (.mel-inspector)
+   ========================================================================== */
+
+.mel-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 13px 14px;
+  background: var(--mel-panel-raised);
+  border: 1px solid var(--mel-border);
+  border-radius: var(--mel-radius-md);
+  box-shadow: var(--mel-bevel);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mel-inspector.is-stabilized {
+  border-color: rgba(45, 212, 191, 0.45);
+}
+
+.mel-inspector__hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mel-muted);
+}
+
+.mel-inspector__hint-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(245, 166, 35, 0.14);
+  border: 1px solid rgba(245, 166, 35, 0.35);
+  color: var(--mel-amber-bright);
+  flex-shrink: 0;
+}
+
+.mel-inspector__hint-text {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.mel-inspector__bar,
+.mel-inspector-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--mel-border);
+}
+
+.mel-inspector__identity {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mel-inspector__note-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--mel-text);
+}
+
+.mel-inspector__meta {
+  font-size: 0.76rem;
+  color: var(--mel-muted);
+}
+
+.mel-inspector__controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mel-insp-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.mel-insp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 9px;
+  border-radius: var(--mel-radius-sm);
+  border: 1px solid var(--mel-border-strong);
+  background: var(--mel-panel-inset);
+  color: var(--mel-text-soft);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--mel-ease), border-color var(--mel-ease), color var(--mel-ease);
+}
+
+.mel-insp-btn:hover:not(:disabled) {
+  background: var(--mel-panel-hover);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: var(--mel-text);
+}
+
+.mel-insp-btn--audition {
+  border-color: rgba(245, 166, 35, 0.45);
+  background: rgba(245, 166, 35, 0.14);
+  color: #ffe3a8;
+}
+
+.mel-insp-btn--audition:hover:not(:disabled) {
+  background: rgba(245, 166, 35, 0.24);
+  border-color: var(--mel-amber);
+}
+
+.mel-insp-btn--danger {
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+
+.mel-insp-btn--danger:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.18);
+  border-color: rgba(248, 113, 113, 0.6);
+  color: #fecaca;
+}
+
+.mel-inspector__grid,
+.mel-inspector-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mel-inspector__block,
+.mel-inspector-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: rgba(16, 17, 22, 0.68);
+  border: 1px solid var(--mel-border-subtle);
+  border-radius: var(--mel-radius-sm);
+  min-width: 0;
+}
+
+.mel-inspector__block-title {
+  margin: 0;
+  font-size: 0.69rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--mel-muted);
+}
+
+.mel-inspector__feel-short {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--mel-text);
+}
+
+.mel-inspector__chord-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mel-inspector__role-tag {
+  padding: 2px 8px;
+  border-radius: var(--mel-radius-pill);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--mel-border);
+  font-size: 0.7rem;
+  font-weight: 650;
+  color: var(--mel-text);
+}
+
+.mel-inspector__stabilized-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #99f6e4;
+}
+
+.mel-inspector__detail {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--mel-text-soft);
+  line-height: 1.42;
+}
+
+.mel-inspector__resolution {
+  margin: 2px 0 0;
+  font-size: 0.76rem;
+  color: var(--mel-muted);
+}
+
+.mel-inspector__resolution-label {
+  font-weight: 700;
+  color: var(--mel-amber-bright);
+  text-transform: uppercase;
+  font-size: 0.68rem;
+  letter-spacing: 0.05em;
+}
+
+/* ==========================================================================
+   7. Modulation & Key-Change Bar (.mel-mod-bar & .mel-keychanges)
+   ========================================================================== */
+
+.mel-mod-bar,
+.mel-keychanges {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: linear-gradient(180deg, #1d202a 0%, #171922 100%);
+  border: 1px solid var(--mel-border);
+  border-radius: var(--mel-radius-md);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mel-keychanges__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.mel-keychanges__summary::-webkit-details-marker {
+  display: none;
+}
+
+.mel-keychanges__title,
+.mel-mod-label {
+  font-size: 0.74rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--mel-text-soft);
+}
+
+.mel-keychanges__badge {
+  padding: 2px 8px;
+  border-radius: var(--mel-radius-pill);
+  background: rgba(245, 166, 35, 0.14);
+  border: 1px solid rgba(245, 166, 35, 0.34);
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: #ffe3ad;
+}
+
+.mel-keychanges__body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 6px;
+  border-top: 1px solid var(--mel-border-subtle);
+}
+
+.mel-keychanges__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.mel-keychanges__hint {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--mel-muted);
+}
+
+/* Segmented Toggle (Transpose / Pivot, Piano / Guitar, Melody / Chords) */
+.mel-seg-toggle,
+.mel-mod-modes,
+.mel-vis-mode-group,
+.mel-vis-show-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--mel-radius-pill);
+  border: 1px solid var(--mel-border-strong);
+  background: var(--mel-panel-inset);
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.mel-seg-btn,
+.mel-mod-mode-btn,
+.mel-vis-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 11px;
+  border: 0;
+  border-radius: var(--mel-radius-pill);
+  background: transparent;
+  color: var(--mel-muted);
+  font-size: 0.76rem;
+  font-weight: 640;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--mel-ease), color var(--mel-ease), box-shadow var(--mel-ease);
+}
+
+.mel-seg-btn:hover:not(:disabled),
+.mel-mod-mode-btn:hover:not(:disabled),
+.mel-vis-btn:hover:not(:disabled) {
+  color: var(--mel-text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.mel-seg-btn.is-active,
+.mel-seg-btn[aria-pressed="true"],
+.mel-mod-mode-btn.is-active,
+.mel-mod-mode-btn[aria-pressed="true"],
+.mel-vis-btn.is-active,
+.mel-vis-btn[aria-pressed="true"] {
+  background: linear-gradient(180deg, #63c1ff 0%, #3d9de0 100%);
+  color: #071926;
+  box-shadow: 0 1px 6px rgba(61, 157, 224, 0.35);
+}
+
+.mel-mod-chips,
+.mel-keychanges__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mel-mod-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: var(--mel-radius-pill);
+  border: 1px solid var(--mel-border);
+  background: var(--mel-panel-raised);
+  color: var(--mel-text-soft);
+  font-size: 0.76rem;
+  font-weight: 580;
+  cursor: pointer;
+  transition: background-color var(--mel-ease), border-color var(--mel-ease), color var(--mel-ease);
+}
+
+.mel-mod-chip:hover:not(:disabled) {
+  border-color: rgba(245, 166, 35, 0.52);
+  background: rgba(245, 166, 35, 0.13);
+  color: #fff2d6;
+}
+
+.mel-mod-chip.is-active,
+.mel-mod-chip[aria-pressed="true"] {
+  border-color: var(--mel-amber);
+  background: rgba(245, 166, 35, 0.22);
+  color: #ffe8b8;
+}
+
+.mel-mod-chip__target {
+  color: var(--mel-amber-bright);
+  font-weight: 700;
+}
+
+/* ==========================================================================
+   8. Instrument Visualizer: Piano & Guitar Fretboard (.mel-visualizer)
+   ========================================================================== */
+
+.mel-visualizer,
+.mel-vis-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--mel-panel-inset);
+  border: 1px solid var(--mel-border);
+  border-radius: var(--mel-radius-md);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mel-visualizer-bar,
+.mel-vis-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+/* Tactile Piano Keyboard */
+.mel-piano-scroll,
+.mel-piano-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  scrollbar-width: thin;
+}
+
+.mel-piano {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: max-content;
+  min-width: 100%;
+  height: 146px;
+  background: #0c0d12;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  user-select: none;
+}
+
+.mel-key,
+.mel-piano-key {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 0 8px;
+  cursor: pointer;
+  transition: filter 100ms ease, background 120ms ease;
+}
+
+.mel-key--white,
+.mel-piano-key--white {
+  flex: 1 0 28px;
+  min-width: 28px;
+  height: 100%;
+  background: linear-gradient(180deg, #e7e9f0 0%, #dcdff0 84%, #c9cde0 100%);
+  border: 0;
+  border-right: 1px solid #9fa5b8;
+  border-radius: 0 0 4px 4px;
+  color: #5e6478;
+  z-index: 1;
+}
+
+.mel-key--white:last-child,
+.mel-piano-key--white:last-child {
+  border-right: 0;
+}
+
+.mel-key--white:hover,
+.mel-piano-key--white:hover {
+  filter: brightness(1.04);
+}
+
+.mel-key--white.is-active,
+.mel-piano-key--white.is-active {
+  background: linear-gradient(
+    180deg,
+    #e5e7ef 0%,
+    color-mix(in srgb, var(--mel-deg-color, var(--mel-amber)) 38%, #eceef6) 100%
+  );
+}
+
+.mel-key--black,
+.mel-piano-key--black {
+  position: absolute;
+  top: 0;
+  width: 20px;
+  height: 61%;
+  background: linear-gradient(180deg, #2a2d38 0%, #15171e 72%, #0b0c10 100%);
+  border: 1px solid #090a0d;
+  border-top: 0;
+  border-radius: 0 0 4px 4px;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.55), inset 0 -2px 2px rgba(255, 255, 255, 0.08);
+  z-index: 3;
+  padding-bottom: 6px;
+}
+
+.mel-key--black:hover,
+.mel-piano-key--black:hover {
+  filter: brightness(1.16);
+}
+
+.mel-key-dot,
+.mel-piano-dot,
+.mel-piano-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--mel-deg-color, var(--mel-amber));
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
+  font-size: 0.64rem;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--mel-deg-color, var(--mel-amber)) 80%, transparent),
+    0 2px 5px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+/* Guitar Fretboard Visualizer */
+.mel-fretboard-scroll,
+.mel-guitar-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 4px;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  scrollbar-width: thin;
+}
+
+.mel-fretboard,
+.mel-guitar-neck {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 100%;
+  padding: 10px 10px 6px;
+  background: linear-gradient(180deg, #211915 0%, #171210 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.55);
+  user-select: none;
+}
+
+.mel-string {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+
+.mel-string::before {
+  content: "";
+  position: absolute;
+  left: 34px;
+  right: 0;
+  top: 50%;
+  height: var(--mel-string-gauge, 1.5px);
+  transform: translateY(-50%);
+  background: linear-gradient(180deg, #cfd5e3 0%, #868fa6 100%);
+  opacity: 0.72;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.mel-string:nth-child(1) { --mel-string-gauge: 1px; }
+.mel-string:nth-child(2) { --mel-string-gauge: 1.3px; }
+.mel-string:nth-child(3) { --mel-string-gauge: 1.6px; }
+.mel-string:nth-child(4) { --mel-string-gauge: 2px; }
+.mel-string:nth-child(5) { --mel-string-gauge: 2.5px; }
+.mel-string:nth-child(6) { --mel-string-gauge: 3px; }
+
+.mel-fret-nut {
+  width: 6px;
+  min-width: 6px;
+  height: 100%;
+  background: linear-gradient(180deg, #efe7d6 0%, #c8bca4 100%);
+  border-right: 1px solid #4a4236;
+  flex-shrink: 0;
+  z-index: 2;
+}
+
+.mel-fret {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 44px;
+  min-width: 44px;
+  height: 100%;
+  border-right: 2px solid rgba(205, 212, 226, 0.34);
+  z-index: 2;
+}
+
+.mel-fret-inlay {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(242, 234, 216, 0.24);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.mel-fret-dot,
+.mel-guitar-dot {
+  position: relative;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--mel-deg-color, var(--mel-amber));
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--mel-deg-color, var(--mel-amber)) 82%, transparent),
+    0 2px 5px rgba(0, 0, 0, 0.5);
+}
+
+.mel-guitar-cell:hover {
+  background: rgba(245, 166, 35, 0.14);
+}
+
+/* ==========================================================================
+   9. Song Stats Card (.mel-stats-card) — Hooktheory Warm Amber Dark Panel
+   ========================================================================== */
+
+.mel-stats-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--mel-radius-lg);
+  border: 1px solid rgba(245, 166, 35, 0.24);
+  background: linear-gradient(
+    165deg,
+    rgba(56, 36, 16, 0.88) 0%,
+    rgba(29, 22, 18, 0.95) 48%,
+    rgba(20, 21, 28, 0.98) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 215, 145, 0.12),
+    var(--mel-shadow-card);
+  color: var(--mel-text);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mel-stats-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(245, 166, 35, 0.18);
+}
+
+.mel-stats-title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: #ffe3ad;
+}
+
+.mel-stats-key-badge {
+  padding: 2px 9px;
+  border-radius: var(--mel-radius-pill);
+  background: rgba(245, 166, 35, 0.18);
+  border: 1px solid rgba(245, 166, 35, 0.36);
+  color: #ffe8b8;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.mel-stats-list,
+.mel-stats-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mel-stat-row,
+.mel-stats-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.mel-stat-label {
+  color: #c8bfb2;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.mel-stat-value {
+  color: var(--mel-text);
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mel-stats-divider {
+  height: 1px;
+  background: rgba(245, 166, 35, 0.16);
+  margin: 2px 0;
+}
+
+/* Metric Bars inside Song Stats */
+.mel-metrics,
+.mel-stats-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(245, 166, 35, 0.16);
+}
+
+.mel-metric,
+.mel-stats-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mel-metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+
+.mel-metric-label {
+  color: #c8bfb2;
+  font-weight: 520;
+}
+
+.mel-metric-score {
+  color: var(--mel-text);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.mel-metric-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: var(--mel-radius-pill);
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.mel-metric-fill {
+  height: 100%;
+  border-radius: var(--mel-radius-pill);
+  background: linear-gradient(90deg, var(--mel-amber-deep) 0%, var(--mel-amber-bright) 100%);
+  box-shadow: 0 0 10px rgba(245, 166, 35, 0.45);
+  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mel-metric-fill--emerald {
+  background: linear-gradient(90deg, #10b981 0%, #34d399 100%);
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.4);
+}
+
+.mel-metric-fill--sky {
+  background: linear-gradient(90deg, #3b82f6 0%, #60a5fa 100%);
+  box-shadow: 0 0 10px rgba(96, 165, 250, 0.4);
+}
+
+.mel-metric-fill--violet {
+  background: linear-gradient(90deg, #8b5cf6 0%, #c0a9ff 100%);
+  box-shadow: 0 0 10px rgba(192, 169, 255, 0.4);
+}
+
+.mel-stats-insights {
+  padding-top: 8px;
+  border-top: 1px solid rgba(245, 166, 35, 0.16);
+}
+
+.mel-stats-insights-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.77rem;
+  color: #dcd3c6;
+  line-height: 1.38;
+}
+
+/* ==========================================================================
+   10. Responsive Breakpoints (1040px, 760px, 480px — Zero 390x844 Overflow)
+   ========================================================================== */
+
+@media (max-width: 1040px) {
+  .mel-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .mel-stats-card {
+    padding: 14px 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --mel-gutter-w: 56px;
+    --mel-row-h: 32px;
+    --mel-cell-min-w: 32px;
+  }
+
+  .mel-main {
+    padding: 12px;
+    gap: 12px;
+    border-radius: var(--mel-radius-md);
+  }
+
+  .mel-toolbar {
+    padding: 9px 10px;
+    gap: 8px;
+  }
+
+  .mel-toolbar-divider {
+    display: none;
+  }
+
+  .mel-studio-actions {
+    margin-left: 0;
+  }
+
+  /* Comfortable 38-44px mobile touch targets */
+  .mel-play-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .mel-icon-btn,
+  .mel-pill-field,
+  .mel-btn,
+  .mel-pill-toggle,
+  .mel-toggle-btn,
+  .mel-btn--primary,
+  .mel-btn-primary,
+  .mel-send-btn {
+    min-height: 40px;
+  }
+
+  .mel-icon-btn,
+  .mel-btn--icon,
+  .mel-btn-oct {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .mel-preset-btn,
+  .mel-btn-starter,
+  .mel-mod-chip,
+  .mel-insp-btn {
+    min-height: 38px;
+    padding: 6px 12px;
+  }
+
+  .mel-seg-btn,
+  .mel-mod-mode-btn,
+  .mel-vis-btn {
+    min-height: 36px;
+    padding: 5px 12px;
+  }
+
+  .mel-inspector__grid,
+  .mel-inspector-cols {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .mel-feel-strip__cards {
+    display: flex;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 8px;
+    padding-bottom: 4px;
+  }
+
+  .mel-feel-strip__item {
+    flex: 0 0 136px;
+    min-width: 136px;
+  }
+
+  .mel-piano {
+    height: 132px;
+  }
+}
+
+@media (max-width: 480px) {
+  :root {
+    --mel-gutter-w: 50px;
+    --mel-row-h: 34px;
+    --mel-cell-min-w: 32px;
+  }
+
+  .mel-workspace {
+    gap: 10px;
+  }
+
+  .mel-main {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .mel-toolbar {
+    padding: 8px;
+    gap: 7px;
+  }
+
+  .mel-toolbar-group,
+  .mel-studio-actions {
+    max-width: 100%;
+  }
+
+  .mel-studio-actions {
+    width: 100%;
+  }
+
+  .mel-send-btn,
+  .mel-btn--primary,
+  .mel-btn-primary {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .mel-pill-field,
+  .mel-select {
+    max-width: 100%;
+    font-size: 0.8rem;
+  }
+
+  .mel-visualizer,
+  .mel-vis-panel {
+    padding: 9px;
+  }
+
+  .mel-stats-card {
+    padding: 13px;
+  }
+}
+
+/* ==========================================================================
+   11. Reduced Motion Support
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .mel-workspace,
+  .mel-workspace *,
+  .mel-workspace *::before,
+  .mel-workspace *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Study Examples Quick Strip */
+.mel-examples-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+}
+.mel-examples-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.62);
+  letter-spacing: 0.02em;
+}
+.mel-examples-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mel-example-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f3f4f8;
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.mel-example-chip strong {
+  font-weight: 600;
+  color: #ffd166;
+}
+.mel-example-chip span {
+  color: rgba(255, 255, 255, 0.68);
+}
+.mel-example-chip:hover {
+  border-color: rgba(245, 166, 35, 0.6);
+  background: rgba(245, 166, 35, 0.12);
+}
+
+/* Step 07: Melody section sync, A/B harmonization, resolution buttons & Key Pivot preview */
+.mel-harmony-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.mel-ab-group {
+  display: inline-flex;
+  gap: 4px;
+}
+.mel-inspector__fn-tag,
+.mel-inspector__motion-tag {
+  font-size: 0.72rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.mel-res-btns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: 8px;
+}
+.mel-res-btn {
+  font-size: 0.74rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--accent, #5ea3ff);
+  background: rgba(94, 163, 255, 0.14);
+  color: inherit;
+  cursor: pointer;
+}
+.mel-mod-preview {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--accent, #5ea3ff);
+  background: rgba(94, 163, 255, 0.08);
+}
+.mel-mod-preview--pivot {
+  border-color: #a855f7;
+  background: rgba(168, 85, 247, 0.1);
+}
+.mel-mod-preview__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.mel-mod-preview__badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.mel-mod-preview__summary {
+  margin: 0 0 8px;
+  font-size: 0.82rem;
+}
+.mel-mod-preview__chords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.mel-mod-chord-pair {
+  font-size: 0.76rem;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.2);
+}
+.mel-mod-preview__actions {
+  display: flex;
+  gap: 8px;
+}

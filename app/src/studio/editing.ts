@@ -202,13 +202,21 @@ export function preserveGuitar(source: ChordClip, target: ChordClip) {
     if (prev.capo !== undefined) ch.capo = prev.capo;
     if (prev.pattern !== undefined) ch.pattern = prev.pattern;
     if (prev.stepTicks !== undefined) ch.stepTicks = prev.stepTicks;
+    if (prev.writtenSymbol !== undefined) ch.writtenSymbol = prev.writtenSymbol;
+    if (prev.rootOverride !== undefined) ch.rootOverride = prev.rootOverride;
+    if (prev.patternId !== undefined) ch.patternId = prev.patternId;
+    if (prev.pickingSteps !== undefined) ch.pickingSteps = prev.pickingSteps.map((s) => ({ ...s, tokens: [...s.tokens] }));
   }
 }
-export function shiftChordClip(c: ChordClip, semitones: number): ChordClip {
+export function shiftChordClip(c: ChordClip, semitones: number, flats?: boolean): ChordClip {
   if (semitones === 0) {
     return {
       ...c,
-      chords: c.chords.map((ch) => (ch.frets ? { ...ch, frets: [...ch.frets] } : { ...ch })),
+      chords: c.chords.map((ch) => ({
+        ...ch,
+        ...(ch.frets ? { frets: [...ch.frets] } : {}),
+        ...(ch.pickingSteps ? { pickingSteps: ch.pickingSteps.map((s) => ({ ...s, tokens: [...s.tokens] })) } : {}),
+      })),
     };
   }
   return {
@@ -216,7 +224,8 @@ export function shiftChordClip(c: ChordClip, semitones: number): ChordClip {
     chords: c.chords.map((ch) => {
       const next: ChordEvent = {
         ...ch,
-        symbol: transposeChord(ch.symbol, semitones),
+        symbol: transposeChord(ch.symbol, semitones, flats),
+        ...(ch.pickingSteps ? { pickingSteps: ch.pickingSteps.map((s) => ({ ...s, tokens: [...s.tokens] })) } : {}),
       };
       if (ch.frets !== undefined) {
         if (ch.frets.every((f) => f < 0)) {

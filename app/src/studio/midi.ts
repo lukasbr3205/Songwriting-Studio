@@ -1,3 +1,4 @@
+import { isGuitarVoice } from "../audio/guitarVoices.ts";
 import { getGmProgramForInstrument } from "../audio/instrumentBank.ts";
 import { PPQ, type Project } from "../storage/project.ts";
 import { audibleTracks, projectNoteEvents } from "../audio/events.ts";
@@ -101,9 +102,11 @@ export function midi(project: Project) {
             c.chords.some((chEv) => chEv.frets !== undefined || chEv.pattern !== undefined),
         );
       const effectiveInstrument =
-        t.instrument === "guitar" || (t.instrument === "pad" && hasGuitarChords)
-          ? "guitar"
-          : t.instrument;
+        isGuitarVoice(t.instrument)
+          ? t.instrument
+          : t.instrument === "pad" && hasGuitarChords
+            ? "guitar"
+            : t.instrument;
       track.push({
         tick: 0,
         data: [
@@ -148,3 +151,13 @@ export function midi(project: Project) {
     { type: "audio/midi" },
   );
 }
+
+export {
+  MIDI_IMPORT_LIMITS,
+  MidiImportError,
+  parseMidiFile,
+  importMidiToProject,
+  type ImportedMidiTrack,
+  type ParsedMidiFile,
+  type MidiImportOptions,
+} from "./midiImport.ts";

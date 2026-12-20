@@ -1,0 +1,1620 @@
+/* ==========================================================================
+   Pocket Rehearsal — Unified Visual System & Typography (Step 02)
+   Single authoritative owner for fonts, tokens, layout, contrast, and print.
+   Self-hosted SIL OFL 1.1 fonts (zero remote font dependencies).
+   ========================================================================== */
+
+/* ---------- 1. Self-Hosted Typography (SIL OFL 1.1) ---------- */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-sans-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-sans-latin-ext-500-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-sans-latin-ext-600-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-mono-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-mono-latin-ext-500-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-mono-latin-ext-600-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/source-serif-4-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/source-serif-4-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/source-serif-4-latin-ext-400-italic.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/source-serif-4-latin-400-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/source-serif-4-latin-ext-600-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/source-serif-4-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ---------- 2. Design Tokens (Dark Graphite Default) ---------- */
+:root {
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-serif: "Source Serif 4", Georgia, "Iowan Old Style", "Times New Roman", serif;
+
+  /* Core Graphite Palette */
+  --pr-bg: #171A1D;
+  --pr-surface: #22272B;
+  --pr-recessed: #1B1F23;
+  --pr-elevated: #2A3036;
+  --pr-border: #394148;
+  --pr-border-subtle: #2C3339;
+  --pr-ink: #F1EFE8;
+  --pr-muted: #B4BFC5;
+  --pr-accent: #F2B56D;
+  --pr-accent-ink: #171A1D;
+  --pr-accent-soft: rgba(242, 181, 109, 0.14);
+  --pr-play: #3FB88B;
+  --pr-play-ink: #0C1F17;
+  --pr-rec: #E25B6A;
+  --pr-rec-ink: #FFFDF9;
+  --pr-rec-soft: rgba(226, 91, 106, 0.16);
+
+  /* Geometry & Layout */
+  --r-sm: 3px;
+  --r-md: 5px;
+  --r-lg: 6px;
+  --side: 308px;
+  --dock-h: 248px;
+  --browser-w: 184px;
+
+  /* Legacy Token Mapping (Single Source of Truth) */
+  --bg: var(--pr-bg);
+  --surface: var(--pr-surface);
+  --panel: var(--pr-surface);
+  --panel2: var(--pr-recessed);
+  --card: var(--pr-surface);
+  --line: var(--pr-border);
+  --border: var(--pr-border);
+  --ink: var(--pr-ink);
+  --text: var(--pr-ink);
+  --muted: var(--pr-muted);
+  --accent: var(--pr-accent);
+  --ok: var(--pr-play);
+  --play: var(--pr-play);
+  --rec: var(--pr-rec);
+  --danger: var(--pr-rec);
+  --font: var(--font-sans);
+  --mono: var(--font-mono);
+}
+
+/* ---------- Warm Paper Light Mode ---------- */
+:root[data-theme="light"],
+html[data-theme="light"] {
+  --pr-bg: #F4F1EA;
+  --pr-surface: #FCFBF8;
+  --pr-recessed: #EAE5DB;
+  --pr-elevated: #F1ECE3;
+  --pr-border: #CFC8BA;
+  --pr-border-subtle: #DED8CC;
+  --pr-ink: #1E2226;
+  --pr-muted: #525A62;
+  --pr-accent: #9E540B;
+  --pr-accent-ink: #FCFBF8;
+  --pr-accent-soft: rgba(158, 84, 11, 0.11);
+  --pr-play: #1E7E5B;
+  --pr-play-ink: #FCFBF8;
+  --pr-rec: #BD3144;
+  --pr-rec-ink: #FCFBF8;
+  --pr-rec-soft: rgba(189, 49, 68, 0.12);
+  --bg: var(--pr-bg);
+  --surface: var(--pr-surface);
+  --panel: var(--pr-surface);
+  --panel2: var(--pr-recessed);
+  --card: var(--pr-surface);
+  --line: var(--pr-border);
+  --border: var(--pr-border);
+  --ink: var(--pr-ink);
+  --text: var(--pr-ink);
+  --muted: var(--pr-muted);
+  --accent: var(--pr-accent);
+  --ok: var(--pr-play);
+  --play: var(--pr-play);
+  --rec: var(--pr-rec);
+  --danger: var(--pr-rec);
+}
+
+/* ---------- 3. Base Typography, Contrast & Restraint ---------- */
+html,
+body {
+  background: var(--pr-bg) !important;
+  color: var(--pr-ink) !important;
+  font-family: var(--font-sans) !important;
+  font-size: 13.5px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  border-radius: var(--r-md) !important;
+}
+
+code,
+pre,
+kbd,
+#position,
+#elapsed,
+#bpm,
+#meter,
+.ruler,
+.bar-num,
+.step-num,
+.diag-item code,
+.lcd-pos b,
+.lcd-time b {
+  font-family: var(--font-mono) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* Remove decorative pill glows and ornamental gradients */
+button,
+.panel,
+.card,
+.clip,
+dialog,
+.menu summary,
+.ss-trigger-btn {
+  box-shadow: none !important;
+}
+
+/* Crisp accessible focus ring */
+:focus-visible {
+  outline: 2px solid var(--pr-accent) !important;
+  outline-offset: 1px !important;
+}
+
+/* ---------- 4. Compact Single-Row Global Navigation (44px) ---------- */
+header.top {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  min-height: 44px !important;
+  height: auto !important;
+  padding: 5px 12px !important;
+  background: var(--pr-surface) !important;
+  border-bottom: 1px solid var(--pr-border) !important;
+}
+
+header.top .brand {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  color: var(--pr-ink) !important;
+}
+
+header.top .brand svg {
+  width: 22px !important;
+  height: 22px !important;
+  color: var(--pr-accent) !important;
+}
+
+header.top nav {
+  display: inline-flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 2px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  flex-shrink: 1 !important;
+  min-width: 0 !important;
+}
+
+header.top nav button,
+header.top nav a.nav-guide-link {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  height: 32px !important;
+  padding: 0 9px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  white-space: nowrap !important;
+  border-radius: var(--r-sm) !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--pr-muted) !important;
+  text-decoration: none !important;
+}
+
+header.top nav button:hover,
+header.top nav a.nav-guide-link:hover {
+  color: var(--pr-ink) !important;
+  background: var(--pr-elevated) !important;
+}
+
+header.top nav button.active,
+header.top nav button[aria-current="page"] {
+  color: var(--pr-ink) !important;
+  background: var(--pr-recessed) !important;
+  border-color: var(--pr-border) !important;
+  border-bottom: 2px solid var(--pr-accent) !important;
+}
+
+header.top .ss-trigger-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  height: 30px !important;
+  padding: 0 10px !important;
+  font-size: 12.5px !important;
+  background: var(--pr-recessed) !important;
+  color: var(--pr-muted) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: var(--r-md) !important;
+  white-space: nowrap !important;
+  flex-shrink: 1 !important;
+  min-width: 0 !important;
+}
+
+header.top .ss-trigger-btn:hover {
+  border-color: var(--pr-accent) !important;
+  color: var(--pr-ink) !important;
+}
+
+header.top .file-actions {
+  display: inline-flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 4px !important;
+  flex-shrink: 0 !important;
+}
+
+header.top .file-actions button,
+header.top .file-actions .menu summary,
+header.top .theme-toggle-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  height: 30px !important;
+  padding: 0 9px !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  white-space: nowrap !important;
+  border-radius: var(--r-md) !important;
+  border: 1px solid var(--pr-border) !important;
+  background: var(--pr-recessed) !important;
+  color: var(--pr-ink) !important;
+}
+
+header.top .file-actions button[data-act="save"] {
+  background: var(--pr-accent) !important;
+  color: var(--pr-accent-ink) !important;
+  border-color: var(--pr-accent) !important;
+  font-weight: 600 !important;
+}
+
+header.top .file-actions button:hover,
+header.top .file-actions .menu summary:hover {
+  border-color: var(--pr-accent) !important;
+}
+
+header.top .file-actions button.mobile-menu-btn,
+.mobile-menu-btn {
+  display: none !important;
+}
+
+/* ---------- 5. Compact Single-Row Persistent Transport (44px) ---------- */
+section.transport {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  min-height: 44px !important;
+  height: auto !important;
+  padding: 4px 12px !important;
+  background: var(--pr-recessed) !important;
+  border-bottom: 1px solid var(--pr-border) !important;
+}
+
+section.transport .project {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+  flex: 0 1 260px !important;
+}
+
+section.transport #project-name {
+  height: 30px !important;
+  padding: 0 8px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  background: var(--pr-surface) !important;
+  color: var(--pr-ink) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: var(--r-sm) !important;
+  min-width: 110px !important;
+  max-width: 170px !important;
+}
+
+section.transport #key-display {
+  font-size: 11.5px !important;
+  font-family: var(--font-mono) !important;
+  color: var(--pr-muted) !important;
+  white-space: nowrap !important;
+}
+
+.save-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--pr-border);
+  background: var(--pr-surface);
+  color: var(--pr-muted);
+  white-space: nowrap;
+}
+
+.save-pill[data-state="dirty"] {
+  border-color: var(--pr-accent);
+  color: var(--pr-accent);
+  background: var(--pr-accent-soft);
+}
+
+.save-pill[data-state="saved"] {
+  border-color: var(--pr-border);
+  color: var(--pr-play);
+}
+
+section.transport .controls {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  flex-shrink: 0 !important;
+}
+
+section.transport .controls button {
+  height: 32px !important;
+  padding: 0 10px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  border-radius: var(--r-md) !important;
+  border: 1px solid var(--pr-border) !important;
+  background: var(--pr-surface) !important;
+  color: var(--pr-ink) !important;
+  white-space: nowrap !important;
+}
+
+section.transport #play {
+  background: var(--pr-play) !important;
+  color: var(--pr-play-ink) !important;
+  border-color: var(--pr-play) !important;
+  box-shadow: none !important;
+}
+
+section.transport #play.is-playing {
+  background: var(--pr-accent) !important;
+  color: var(--pr-accent-ink) !important;
+  border-color: var(--pr-accent) !important;
+}
+
+section.transport [data-act="live-rig"],
+section.transport #record {
+  border-color: var(--pr-rec) !important;
+  color: var(--pr-rec) !important;
+  background: var(--pr-rec-soft) !important;
+}
+
+section.transport [data-act="loop"][aria-pressed="true"],
+section.transport [data-act="click"][aria-pressed="true"] {
+  border-color: var(--pr-accent) !important;
+  color: var(--pr-accent) !important;
+  background: var(--pr-accent-soft) !important;
+}
+
+section.transport .readout {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 2px 10px !important;
+  height: 34px !important;
+  background: var(--pr-bg) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: var(--r-md) !important;
+  flex-shrink: 0 !important;
+}
+
+section.transport .readout > div,
+section.transport .readout > label {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  line-height: 1.1 !important;
+  gap: 1px !important;
+}
+
+section.transport .readout b {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--pr-ink) !important;
+}
+
+section.transport .readout small {
+  font-size: 10px !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.05em !important;
+  color: var(--pr-muted) !important;
+}
+
+section.transport #elapsed {
+  color: var(--pr-accent) !important;
+}
+
+section.transport #bpm {
+  width: 48px !important;
+  height: 20px !important;
+  padding: 0 4px !important;
+  font-size: 13px !important;
+  background: transparent !important;
+  border: none !important;
+  color: var(--pr-ink) !important;
+}
+
+section.transport #meter {
+  height: 20px !important;
+  padding: 0 2px !important;
+  font-size: 12.5px !important;
+  background: transparent !important;
+  border: none !important;
+  color: var(--pr-ink) !important;
+}
+
+section.transport .history,
+section.transport .meter-wrap {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  flex-shrink: 0 !important;
+}
+
+section.transport .history button {
+  height: 30px !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+  background: var(--pr-surface) !important;
+  color: var(--pr-ink) !important;
+  border: 1px solid var(--pr-border) !important;
+}
+
+/* ---------- 6. Studio Workspace, Browser Rail & Resizable Dock ---------- */
+main#main {
+  padding: 8px 12px !important;
+  background: var(--pr-bg) !important;
+}
+
+.workspace {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 6px var(--side) !important;
+  gap: 0 !important;
+  align-items: stretch !important;
+}
+
+.workspace.wide {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+.workspace.has-browser {
+  grid-template-columns: var(--browser-w) minmax(0, 1fr) 6px var(--side) !important;
+  column-gap: 6px !important;
+}
+
+.workspace.wide.has-browser {
+  grid-template-columns: var(--browser-w) minmax(0, 1fr) !important;
+  column-gap: 8px !important;
+}
+
+.studio-browser {
+  background: var(--pr-surface);
+  border: 1px solid var(--pr-border);
+  border-radius: var(--r-lg);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.studio-browser .browser-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--pr-border-subtle);
+  padding-bottom: 6px;
+}
+
+.studio-browser h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--pr-muted);
+}
+
+.studio-browser .browser-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.studio-browser .browser-group small {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--pr-muted);
+  padding: 2px 4px;
+}
+
+.studio-browser .browser-item {
+  text-align: left;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  background: transparent;
+  color: var(--pr-ink);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm) !important;
+}
+
+.studio-browser .browser-item:hover {
+  background: var(--pr-elevated);
+}
+
+.studio-browser .browser-item.active {
+  background: var(--pr-accent-soft);
+  border-color: var(--pr-accent);
+  color: var(--pr-accent);
+  font-weight: 600;
+}
+
+.workspace .stack {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  min-width: 0 !important;
+}
+
+.panel,
+.workspace aside {
+  background: var(--pr-surface) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: var(--r-lg) !important;
+}
+
+.panel.arrangement {
+  padding: 8px 10px !important;
+}
+
+.panel.arrangement .heading {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  margin-bottom: 6px !important;
+  padding-bottom: 6px !important;
+  border-bottom: 1px solid var(--pr-border-subtle) !important;
+}
+
+.panel.arrangement .heading-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel.arrangement h1 {
+  margin: 0 !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.06em !important;
+  color: var(--pr-muted) !important;
+}
+
+.panel.arrangement .heading .actions {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 4px !important;
+}
+
+.panel.arrangement .heading .actions button,
+.browser-toggle {
+  height: 26px !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  border-radius: var(--r-sm) !important;
+  border: 1px solid var(--pr-border) !important;
+  background: var(--pr-recessed) !important;
+  color: var(--pr-ink) !important;
+}
+
+.panel.arrangement .heading .actions button:hover,
+.browser-toggle:hover {
+  border-color: var(--pr-accent) !important;
+}
+
+.browser-toggle[aria-expanded="true"] {
+  background: var(--pr-accent-soft) !important;
+  border-color: var(--pr-accent) !important;
+  color: var(--pr-accent) !important;
+}
+
+/* Compact Timeline rows so 5+ tracks & 8+ bars fit cleanly on 1440x900 */
+.arrange-tools {
+  margin-bottom: 6px !important;
+  gap: 4px !important;
+}
+
+.arrange-tools button,
+.arrange-tools select {
+  height: 26px !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+  border-radius: var(--r-sm) !important;
+}
+
+.timeline .row,
+.timeline .track-row,
+.timeline .lane {
+  min-height: var(--lane-h, 58px) !important;
+}
+
+.timeline .clip {
+  border-radius: var(--r-sm) !important;
+}
+
+/* Keyboard-accessible Splitters */
+#resizer {
+  width: 6px !important;
+  cursor: col-resize;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+
+#resizer:hover,
+#resizer:focus-visible {
+  background: var(--pr-accent);
+}
+
+#dock-resizer {
+  height: 7px;
+  cursor: row-resize;
+  margin: 2px 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#dock-resizer::after {
+  content: "";
+  width: 44px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--pr-border);
+}
+
+#dock-resizer:hover::after,
+#dock-resizer:focus-visible::after {
+  background: var(--pr-accent);
+}
+
+.panel.dock {
+  padding: 8px 10px !important;
+  min-height: var(--dock-h);
+  max-height: 540px;
+  overflow-y: auto;
+}
+
+.panel.dock.is-collapsed {
+  min-height: 0 !important;
+  padding: 6px 10px !important;
+}
+
+.panel.dock .tabs {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 3px !important;
+  padding-bottom: 6px !important;
+  margin-bottom: 8px !important;
+  border-bottom: 1px solid var(--pr-border-subtle) !important;
+}
+
+.panel.dock .tabs button {
+  height: 28px !important;
+  padding: 0 10px !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  border-radius: var(--r-sm) !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--pr-muted) !important;
+}
+
+.panel.dock .tabs button[aria-pressed="true"] {
+  background: var(--pr-recessed) !important;
+  border-color: var(--pr-border) !important;
+  border-bottom: 2px solid var(--pr-accent) !important;
+  color: var(--pr-ink) !important;
+  font-weight: 600 !important;
+}
+
+/* ---------- 7. Secondary Workflows (Publication & Instrument Craft) ---------- */
+
+/* Songbook: Editorial Writing Surface */
+.songbook,
+.journal-view,
+.songbook-editor textarea,
+#sb-body,
+.sb-body {
+  font-family: var(--font-serif) !important;
+  font-size: 17.5px !important;
+  line-height: 1.72 !important;
+  max-width: 68ch;
+}
+
+/* Lessons: Quiet Reading Column + Disciplined Cards */
+.lesson-grid,
+.lessons-grid {
+  gap: 10px !important;
+}
+
+.lesson-card,
+.lesson-grid article,
+.lesson-reader,
+.lesson-body {
+  border-radius: var(--r-md) !important;
+  border-color: var(--pr-border) !important;
+}
+
+.lesson-reader,
+.lesson-body,
+.lesson-page-body,
+.lesson-prose,
+.enrich-body {
+  font-family: var(--font-serif) !important;
+  font-size: 17.5px !important;
+  line-height: 1.68 !important;
+  max-width: 68ch !important;
+}
+
+.lesson-reader h1,
+.lesson-reader h2,
+.lesson-body h2,
+.guide-main h1,
+.guide-main h2,
+#book h1,
+#book h2 {
+  font-family: var(--font-serif) !important;
+  letter-spacing: -0.015em !important;
+}
+
+/* Ear Lab: Large Replay Target & Unambiguous States */
+.ear-play-btn,
+[data-act="ear-play"],
+[data-act="fe-replay"],
+.fe-replay-btn {
+  min-height: 44px !important;
+  padding: 0 18px !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  border-radius: var(--r-md) !important;
+}
+
+/* Standalone guide.html & notes.html */
+.guide-main,
+#book {
+  max-width: 78ch !important;
+  margin-inline: auto !important;
+}
+
+.guide-main p,
+.guide-main li,
+#book p,
+#book li {
+  font-family: var(--font-serif) !important;
+  font-size: 17.5px !important;
+  line-height: 1.68 !important;
+}
+
+.guide-header,
+body > header {
+  background: var(--pr-surface) !important;
+  border-bottom: 1px solid var(--pr-border) !important;
+}
+
+/* Status Footer */
+footer.bar {
+  min-height: 28px !important;
+  padding: 3px 12px !important;
+  font-size: 12px !important;
+  background: var(--pr-surface) !important;
+  border-top: 1px solid var(--pr-border) !important;
+  color: var(--pr-muted) !important;
+}
+
+/* ---------- 8. Responsive Breakpoints (1024px & 390px Mobile) ---------- */
+@media (max-width: 1180px) {
+  header.top .ss-trigger-label {
+    display: none !important;
+  }
+  .workspace,
+  .workspace.has-browser {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  #resizer {
+    display: none !important;
+  }
+}
+
+@media (max-width: 720px) {
+  header.top {
+    flex-wrap: wrap !important;
+    padding: 6px 10px !important;
+    gap: 6px !important;
+  }
+  header.top .ss-trigger-btn {
+    width: 36px !important;
+    height: 36px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    flex-shrink: 0 !important;
+  }
+  header.top .ss-trigger-btn .ss-kbd {
+    display: none !important;
+  }
+  header.top .file-actions button.mobile-menu-btn,
+  .mobile-menu-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-height: 36px !important;
+    padding: 0 10px !important;
+  }
+  header.top nav#mobile-nav {
+    display: flex !important;
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    gap: 2px !important;
+    padding-top: 4px !important;
+    border-top: 1px solid var(--pr-border-subtle) !important;
+    order: 4 !important;
+  }
+  header.top nav#mobile-nav button,
+  header.top nav#mobile-nav a.nav-guide-link {
+    height: 30px !important;
+    padding: 0 7px !important;
+    font-size: 12px !important;
+  }
+  header.top .file-actions button[data-act="help"],
+  header.top .file-actions button[data-act="new"],
+  header.top .file-actions button[data-act="open"] {
+    display: none !important;
+  }
+  header.top.mobile-nav-open .file-actions button[data-act="help"],
+  header.top.mobile-nav-open .file-actions button[data-act="new"],
+  header.top.mobile-nav-open .file-actions button[data-act="open"] {
+    display: inline-flex !important;
+  }
+  section.transport {
+    flex-wrap: wrap !important;
+    padding: 6px 10px !important;
+    gap: 6px !important;
+  }
+  section.transport .project {
+    flex: 1 1 100% !important;
+    max-width: 100% !important;
+  }
+  section.transport #project-name {
+    max-width: none !important;
+    flex: 1 1 auto !important;
+  }
+  section.transport .controls button {
+    min-height: 40px !important;
+    padding: 0 10px !important;
+  }
+  section.transport .controls .btn-label {
+    display: none !important;
+  }
+  section.transport .readout {
+    flex: 1 1 auto !important;
+    justify-content: space-between !important;
+    gap: 6px !important;
+    padding: 2px 8px !important;
+  }
+  section.transport .meter-wrap {
+    display: none !important;
+  }
+  .panel.arrangement .heading .actions {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    max-width: 100% !important;
+    padding-bottom: 2px !important;
+  }
+  .panel.arrangement .heading .actions button {
+    flex-shrink: 0 !important;
+    min-height: 36px !important;
+  }
+  .panel.dock {
+    min-height: 0 !important;
+    max-height: none !important;
+  }
+  #dock-resizer {
+    display: none !important;
+  }
+}
+
+/* ---------- 9. Reduced Motion, High Contrast & Print ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  button,
+  .panel,
+  dialog,
+  .clip {
+    border: 1px solid CanvasText !important;
+  }
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+    font-family: var(--font-serif) !important;
+    font-size: 11.5pt !important;
+    line-height: 1.55 !important;
+  }
+  header.top,
+  section.transport,
+  footer.bar,
+  .guide-header,
+  body > header,
+  .print-btn,
+  #theme-toggle,
+  .filter-pills,
+  .search-wrap,
+  #app-notice,
+  #recovery-banner {
+    display: none !important;
+  }
+  .guide-main,
+  #book,
+  main {
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}
+
+/* ==========================================================================
+   10. Deep Surface Craft — Studio, Melody, Songbook, Lessons, Ear, Guide, Notes
+   ========================================================================== */
+
+/* --- 10.1 Sleek 48px Desktop Transport & Crisp Track Headers --- */
+@media (min-width: 721px) {
+  section.transport {
+    min-height: 46px !important;
+    padding: 4px 12px !important;
+    gap: 8px !important;
+  }
+  section.transport .readout {
+    height: 36px !important;
+    padding: 2px 10px !important;
+  }
+  section.transport .controls button,
+  section.transport .history button {
+    height: 30px !important;
+  }
+}
+
+.timeline .track-head,
+.timeline .head {
+  padding-inline: 8px !important;
+}
+
+.timeline .track-name,
+.timeline .head strong {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em !important;
+}
+
+.timeline .head small {
+  font-size: 11px !important;
+  font-family: var(--font-mono) !important;
+  color: var(--pr-muted) !important;
+}
+
+/* Harmonious Studio-Console Clip Palette */
+.clip.chord {
+  background: #9B84D6 !important;
+  color: #14111F !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+.clip.midi {
+  background: #5EC2A5 !important;
+  color: #0E1F1A !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+}
+.clip.bass {
+  background: #67A3DF !important;
+  color: #0E1A26 !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+}
+.clip.drum {
+  background: #DF9463 !important;
+  color: #21130A !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+}
+.clip.audio {
+  background: #D97987 !important;
+  color: #240E12 !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+}
+
+/* --- 10.2 Melody View: Foreground Notes & Chords --- */
+.mel-workspace {
+  gap: 10px !important;
+}
+
+.mel-toolbar {
+  padding: 8px 10px !important;
+  gap: 6px !important;
+  border-radius: var(--r-md) !important;
+  border-color: var(--pr-border) !important;
+  background: var(--pr-surface) !important;
+}
+
+.mel-toolbar-row {
+  gap: 6px !important;
+}
+
+.mel-examples {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  gap: 6px !important;
+  padding: 4px 0 6px !important;
+}
+
+.mel-examples .mel-example-btn,
+.mel-example-card {
+  flex: 0 0 auto !important;
+  padding: 5px 10px !important;
+  font-size: 12px !important;
+  border-radius: var(--r-sm) !important;
+  border-color: var(--pr-border) !important;
+  background: var(--pr-recessed) !important;
+}
+
+.mel-sidebar {
+  border-radius: var(--r-md) !important;
+  border-color: var(--pr-border) !important;
+  background: var(--pr-surface) !important;
+}
+
+.mel-sidebar .mel-stat-val,
+.mel-sidebar dd {
+  font-family: var(--font-mono) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* --- 10.3 Songbook View: Music Publication Writing Surface --- */
+.sb-head h1,
+.journal h1,
+.songbook h1,
+.sb-title-input,
+#sb-title,
+.songbook-page h1,
+.songbook-page h2 {
+  font-family: var(--font-serif) !important;
+  letter-spacing: -0.015em !important;
+}
+
+.songbook-page textarea,
+.sb-editor textarea,
+textarea.sb-text,
+#journal-text {
+  font-family: var(--font-serif) !important;
+  font-size: 17.5px !important;
+  line-height: 30px !important;
+  background-size: 100% 30px !important;
+  color: var(--pr-ink) !important;
+}
+
+.songbook-page details summary,
+.sb-history summary,
+.journal details summary {
+  color: var(--pr-accent) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+}
+
+/* --- 10.4 Lessons Library & Quiet Reading Column --- */
+main.lessons-view,
+.lessons-shell,
+.lesson-detail,
+.lesson-view {
+  max-width: 1040px !important;
+  margin-inline: auto !important;
+}
+
+.lessons-view h1,
+.lesson-detail h1,
+.lesson-card h2,
+.lesson-card h3,
+.lessons-grid h2,
+.lessons-grid h3,
+.lesson-grid h2,
+.lesson-grid h3 {
+  font-family: var(--font-serif) !important;
+  letter-spacing: -0.015em !important;
+}
+
+/* Restrained editorial lesson cards — quiet outline action except first/next recommended */
+.lesson-grid article,
+.lessons-grid article,
+.lesson-card {
+  background: var(--pr-surface) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: var(--r-md) !important;
+  padding: 14px 16px !important;
+}
+
+.lesson-grid article button.primary,
+.lessons-grid article button.primary,
+.lesson-card button.primary,
+.lesson-grid article button[data-act],
+.lessons-grid article button[data-act] {
+  background: var(--pr-recessed) !important;
+  color: var(--pr-ink) !important;
+  border: 1px solid var(--pr-border) !important;
+  font-weight: 500 !important;
+}
+
+.lesson-grid article:first-child button.primary,
+.lessons-grid article:first-child button.primary,
+.lesson-grid article:first-child button[data-act],
+.lessons-grid article:first-child button[data-act],
+.lesson-grid article button.primary:hover,
+.lessons-grid article button.primary:hover,
+.lesson-grid article button[data-act]:hover,
+.lessons-grid article button[data-act]:hover {
+  background: var(--pr-accent) !important;
+  color: var(--pr-accent-ink) !important;
+  border-color: var(--pr-accent) !important;
+  font-weight: 600 !important;
+}
+
+/* Open Lesson: Quiet Editorial Column & Unified Craft Cards */
+.lesson-quote,
+.lesson-craft,
+.lesson-videos,
+.lesson-reading {
+  max-width: 980px !important;
+  margin-inline: auto !important;
+  border-radius: var(--r-md) !important;
+  border-color: var(--pr-border) !important;
+  background: var(--pr-surface) !important;
+}
+
+.lesson-quote__text p {
+  font-family: var(--font-serif) !important;
+  font-size: 19px !important;
+  line-height: 1.55 !important;
+}
+
+.lesson-craft__card {
+  border-radius: var(--r-md) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-top-width: 2px !important;
+  background: var(--pr-recessed) !important;
+}
+
+.lesson-craft__card.is-why {
+  border-top-color: var(--pr-accent) !important;
+}
+.lesson-craft__card.is-studio {
+  border-top-color: var(--pr-play) !important;
+}
+.lesson-craft__card.is-pitfall {
+  border-top-color: var(--pr-rec) !important;
+}
+
+.lesson-craft__card.is-why .lesson-craft__kicker {
+  color: var(--pr-accent) !important;
+}
+.lesson-craft__card.is-studio .lesson-craft__kicker {
+  color: var(--pr-play) !important;
+}
+.lesson-craft__card.is-pitfall .lesson-craft__kicker {
+  color: var(--pr-rec) !important;
+}
+
+.lesson-craft__body {
+  font-family: var(--font-serif) !important;
+  font-size: 16.5px !important;
+  line-height: 1.65 !important;
+  color: var(--pr-ink) !important;
+}
+
+/* --- 10.5 Ear Lab: 5-Column Modes, Large Tactile Replay & Unified Pitch Coach --- */
+.ear-lab {
+  max-width: 980px !important;
+  margin-inline: auto !important;
+  border-radius: var(--r-lg) !important;
+  border-color: var(--pr-border) !important;
+  background: var(--pr-surface) !important;
+}
+
+.ear-lab__title {
+  font-family: var(--font-serif) !important;
+  letter-spacing: -0.015em !important;
+}
+
+.ear-mode-tabs {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+}
+
+@media (max-width: 820px) {
+  .ear-mode-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+.ear-mode-tab {
+  border-radius: var(--r-md) !important;
+  border: 1px solid var(--pr-border) !important;
+  background: var(--pr-recessed) !important;
+  padding: 10px 12px !important;
+}
+
+.ear-mode-tab.is-active {
+  border-color: var(--pr-accent) !important;
+  background: var(--pr-accent-soft) !important;
+}
+
+.ear-btn--play,
+[data-act="ear-play"],
+[data-act="fe-replay"] {
+  min-height: 48px !important;
+  padding: 0 22px !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  background: var(--pr-play) !important;
+  color: var(--pr-play-ink) !important;
+  border: 1px solid var(--pr-play) !important;
+  border-radius: var(--r-md) !important;
+}
+
+.ear-btn--play:hover,
+[data-act="ear-play"]:hover {
+  filter: brightness(1.06);
+}
+
+.ear-choice {
+  min-height: 44px !important;
+  border-radius: var(--r-md) !important;
+  border: 1px solid var(--pr-border) !important;
+  background: var(--pr-recessed) !important;
+  color: var(--pr-ink) !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+}
+
+.ear-choice:hover:not(:disabled) {
+  border-color: var(--pr-accent) !important;
+  background: var(--pr-elevated) !important;
+}
+
+.ear-choice.is-correct {
+  border-color: var(--pr-play) !important;
+  background: rgba(63, 184, 139, 0.18) !important;
+  color: var(--pr-ink) !important;
+}
+
+.ear-choice.is-wrong {
+  border-color: var(--pr-rec) !important;
+  background: var(--pr-rec-soft) !important;
+  color: var(--pr-ink) !important;
+}
+
+details.pitch-coach,
+.pitch-coach {
+  background: var(--pr-recessed) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: var(--r-md) !important;
+}
+
+/* --- 10.6 Standalone guide.html (Independent Music Publication) --- */
+.guide-main {
+  max-width: 980px !important;
+  padding: 20px 20px 56px !important;
+}
+
+.guide-hero,
+.cheat-sheet,
+.guide-card {
+  background: var(--pr-surface) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: var(--r-lg) !important;
+}
+
+.guide-hero {
+  padding: 24px 28px !important;
+}
+
+.guide-hero h1 {
+  font-family: var(--font-serif) !important;
+  font-size: clamp(26px, 3vw, 34px) !important;
+  line-height: 1.18 !important;
+  color: var(--pr-ink) !important;
+}
+
+.guide-hero .eyebrow,
+.cheat-sheet .eyebrow {
+  font-family: var(--font-mono) !important;
+  font-size: 11px !important;
+  letter-spacing: 0.08em !important;
+  color: var(--pr-accent) !important;
+}
+
+.guide-hero .hero-lead {
+  max-width: 66ch !important;
+  color: var(--pr-muted) !important;
+}
+
+.jump-link {
+  background: var(--pr-recessed) !important;
+  color: var(--pr-ink) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: var(--r-sm) !important;
+  font-family: var(--font-sans) !important;
+  font-size: 12.5px !important;
+  padding: 6px 11px !important;
+}
+
+.jump-link:hover {
+  border-color: var(--pr-accent) !important;
+  color: var(--pr-accent) !important;
+  background: var(--pr-accent-soft) !important;
+}
+
+.chain-node {
+  background: var(--pr-recessed) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-top: 2px solid var(--pr-accent) !important;
+  border-radius: var(--r-md) !important;
+}
+
+/* --- 10.7 Standalone notes.html (Printable Lesson Workbook) --- */
+body > header:not(.top):not(.guide-header) {
+  background: var(--pr-surface) !important;
+  border-bottom: 1px solid var(--pr-border) !important;
+  padding: 8px 20px !important;
+}
+
+body > header:not(.top):not(.guide-header) a {
+  color: var(--pr-ink) !important;
+  font-weight: 600 !important;
+  text-decoration: none !important;
+}
+
+body > header:not(.top):not(.guide-header) select {
+  background: var(--pr-recessed) !important;
+  color: var(--pr-ink) !important;
+  border: 1px solid var(--pr-border) !important;
+  height: 32px !important;
+}
+
+body > header:not(.top):not(.guide-header) button#print {
+  background: var(--pr-accent) !important;
+  color: var(--pr-accent-ink) !important;
+  border: 1px solid var(--pr-accent) !important;
+  font-weight: 600 !important;
+  height: 32px !important;
+}
+
+body > header:not(.top):not(.guide-header) button#theme-toggle {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  background: var(--pr-recessed) !important;
+  color: var(--pr-ink) !important;
+  border: 1px solid var(--pr-border) !important;
+  font-weight: 500 !important;
+  height: 32px !important;
+}
+
+#book .sheet,
+#book article,
+#book section.page {
+  background: var(--pr-surface) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: var(--r-lg) !important;
+}
+
+#book .running,
+#book h3,
+#book .kicker,
+#book .eyebrow {
+  font-family: var(--font-mono) !important;
+  color: var(--pr-accent) !important;
+  border-color: var(--pr-border) !important;
+}
+
+/* Align open lesson header with centered 980px reading column */
+main#main.lessons > .heading,
+main#main.lessons > h1,
+main#main.lessons > p,
+main#main.lessons > .lesson-bar,
+main#main.lessons > .lesson-top,
+main#main.lessons > .columns {
+  max-width: 980px !important;
+  margin-inline: auto !important;
+}
+main#main.lessons > h1 {
+  font-family: var(--font-serif) !important;
+  letter-spacing: -0.015em !important;
+}

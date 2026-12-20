@@ -1,0 +1,1981 @@
+/* ==========================================================================
+   Pocket Rehearsal — Wave 11: Warm, Visually Easy UI Theme
+   (app/warm-studio-theme.css)
+
+   Loaded LAST in app/index.html, app/notes.html, and app/guide.html.
+   Replaces stark monochrome black-and-white contrast with a calm, warm,
+   tactile studio palette in both Warm Studio Dark (default) and Warm
+   Daylight Paper Light (:root[data-theme="light"]).
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Core Design Tokens — Warm Studio Dark (Default)
+   -------------------------------------------------------------------------- */
+:root {
+  color-scheme: dark;
+
+  /* Core warm dark surfaces & inks */
+  --bg: #17191d;
+  --panel: #1f2228;
+  --panel2: #272b33;
+  --panel3: #1b1e23;
+  --border: #353a45;
+  --border-strong: #49505e;
+  --border-subtle: rgba(243, 239, 232, 0.08);
+  --text: #f3efe8;
+  --ink: #f3efe8;
+  --body: #d9d4cb;
+  --muted: #a9a59d;
+  --dim: #a19d96;
+
+  /* Warm studio accents (calm amber, sage-teal, slate-indigo, terracotta) */
+  --accent: #e0a458;
+  --accent-hover: #ebb46e;
+  --accent-ink: #1e1508;
+  --accent-soft: rgba(224, 164, 88, 0.14);
+  --accent-dim: rgba(224, 164, 88, 0.16);
+  --accent-border: rgba(224, 164, 88, 0.48);
+
+  --teal: #5fb3a2;
+  --teal-soft: rgba(95, 179, 162, 0.15);
+  --teal-border: rgba(95, 179, 162, 0.45);
+  --teal-ink: #d6f3ec;
+
+  --indigo: #8fa4e8;
+  --indigo-soft: rgba(143, 164, 232, 0.15);
+  --indigo-border: rgba(143, 164, 232, 0.45);
+  --indigo-ink: #e2e9ff;
+
+  --coral: #e07a6a;
+  --coral-soft: rgba(224, 122, 106, 0.16);
+  --coral-border: rgba(224, 122, 106, 0.48);
+  --coral-ink: #ffe5e0;
+
+  --blue: var(--indigo);
+  --amber: var(--accent);
+  --lime: #8fc48a;
+
+  /* Elevated surfaces, inputs, shadows & radii */
+  --ws-header-bg: #1c1f25;
+  --ws-transport-bg: #20232a;
+  --ws-input-bg: #14161a;
+  --ws-hover-bg: #303540;
+  --ws-active-bg: #332c22;
+  --ws-lcd-bg: #131519;
+  --ws-lane-bg: #15181d;
+  --ws-ruler-bg: #232730;
+  --ws-track-bg: #21242b;
+  --ws-track-selected: #2a2d36;
+  --ws-footer-bg: #1a1d22;
+  --ws-backdrop: rgba(12, 13, 16, 0.72);
+  --ws-focus: #f3c878;
+  --ws-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.24);
+  --ws-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.32);
+  --ws-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --ws-bevel: inset 0 1px 0 rgba(255, 250, 240, 0.05);
+  --ws-radius-sm: 8px;
+  --ws-radius-md: 12px;
+  --ws-radius-lg: 14px;
+  --ws-radius-pill: 999px;
+  --ws-ease: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ws-scrollbar-thumb: #4b505d;
+  --ws-scrollbar-track: #191c21;
+
+  /* Harmonize DAW, Wave 7, Mixer, Amp, Smart Search & Lesson tokens */
+  --daw-surface: var(--panel);
+  --daw-surface-raised: var(--panel2);
+  --daw-surface-hover: var(--ws-hover-bg);
+  --daw-surface-inset: var(--ws-input-bg);
+  --daw-border-subtle: var(--border);
+  --daw-border-strong: var(--border-strong);
+  --daw-focus: var(--ws-focus);
+  --daw-violet: var(--indigo);
+  --daw-violet-bg: #262b3d;
+  --daw-violet-border: var(--indigo-border);
+  --daw-violet-ink: var(--indigo-ink);
+  --daw-amber: var(--accent);
+  --daw-amber-bg: #352918;
+  --daw-amber-border: var(--accent-border);
+  --daw-amber-ink: #faecd4;
+  --daw-emerald: var(--teal);
+  --daw-emerald-strong: #4ca392;
+  --daw-emerald-bg: #1a302c;
+  --daw-emerald-border: var(--teal-border);
+  --daw-emerald-ink: var(--teal-ink);
+  --daw-cyan: #74b4c9;
+  --daw-cyan-bg: #1b2c34;
+  --daw-cyan-border: rgba(116, 180, 201, 0.45);
+  --daw-cyan-ink: #ddf0f7;
+  --daw-crimson: var(--coral);
+  --daw-crimson-strong: #d46555;
+  --daw-crimson-bg: #3b211f;
+  --daw-crimson-border: var(--coral-border);
+  --daw-crimson-ink: var(--coral-ink);
+  --daw-bevel: var(--ws-bevel);
+  --daw-shadow-sm: var(--ws-shadow-sm);
+  --daw-shadow-md: var(--ws-shadow-md);
+  --daw-radius-md: var(--ws-radius-md);
+  --daw-radius-lg: var(--ws-radius-lg);
+
+  /* Wave 7 Polish aliases */
+  --w7-bg: var(--bg);
+  --w7-panel: var(--panel);
+  --w7-panel2: var(--panel2);
+  --w7-surface: var(--panel);
+  --w7-surface-raised: var(--panel2);
+  --w7-surface-hover: var(--ws-hover-bg);
+  --w7-surface-inset: var(--ws-input-bg);
+  --w7-border: var(--border);
+  --w7-border-strong: var(--border-strong);
+  --w7-text: var(--text);
+  --w7-body: var(--body);
+  --w7-muted: var(--muted);
+  --w7-accent: var(--accent);
+  --w7-focus: var(--ws-focus);
+  --w7-warm: var(--accent);
+  --w7-warm-soft: #ecc182;
+  --w7-warm-bg: var(--daw-amber-bg);
+  --w7-warm-border: var(--accent-border);
+  --w7-warm-ink: var(--daw-amber-ink);
+  --w7-violet-bg: var(--daw-violet-bg);
+  --w7-violet-border: var(--indigo-border);
+  --w7-violet-ink: var(--indigo-ink);
+  --w7-emerald: var(--teal);
+  --w7-emerald-bg: var(--daw-emerald-bg);
+  --w7-emerald-border: var(--teal-border);
+  --w7-cyan: var(--daw-cyan);
+  --w7-cyan-bg: var(--daw-cyan-bg);
+  --w7-cyan-border: var(--daw-cyan-border);
+  --w7-crimson: var(--coral);
+  --w7-crimson-bg: var(--daw-crimson-bg);
+  --w7-crimson-border: var(--coral-border);
+  --w7-crimson-ink: var(--coral-ink);
+
+  /* Ear Trainer tokens */
+  --ear-surface: var(--panel);
+  --ear-surface-raised: var(--panel2);
+  --ear-surface-hover: var(--ws-hover-bg);
+  --ear-surface-inset: var(--ws-input-bg);
+  --ear-border: var(--border);
+  --ear-border-strong: var(--border-strong);
+  --ear-ink: var(--text);
+  --ear-body: var(--body);
+  --ear-muted: var(--muted);
+  --ear-accent: var(--accent);
+  --ear-focus: var(--ws-focus);
+  --ear-violet-bg: var(--daw-violet-bg);
+  --ear-violet-border: var(--indigo-border);
+  --ear-violet-ink: var(--indigo-ink);
+  --ear-emerald: var(--teal);
+  --ear-emerald-bg: var(--daw-emerald-bg);
+  --ear-emerald-border: var(--teal-border);
+  --ear-emerald-ink: var(--teal-ink);
+  --ear-amber: var(--accent);
+  --ear-amber-bg: var(--daw-amber-bg);
+  --ear-amber-border: var(--accent-border);
+  --ear-amber-ink: var(--daw-amber-ink);
+  --ear-cyan: var(--daw-cyan);
+  --ear-cyan-bg: var(--daw-cyan-bg);
+  --ear-cyan-border: var(--daw-cyan-border);
+  --ear-cyan-ink: var(--daw-cyan-ink);
+  --ear-crimson: var(--coral);
+  --ear-crimson-bg: var(--daw-crimson-bg);
+  --ear-crimson-border: var(--coral-border);
+  --ear-crimson-ink: var(--coral-ink);
+
+  /* Lessons Enrich tokens */
+  --enrich-surface: var(--panel);
+  --enrich-surface-raised: var(--panel2);
+  --enrich-surface-hover: var(--ws-hover-bg);
+  --enrich-surface-inset: var(--ws-input-bg);
+  --enrich-border: var(--border);
+  --enrich-border-strong: var(--border-strong);
+  --enrich-ink: var(--text);
+  --enrich-body: var(--body);
+  --enrich-muted: var(--muted);
+  --enrich-accent: var(--indigo);
+  --enrich-focus: var(--ws-focus);
+  --enrich-emerald: var(--teal);
+  --enrich-emerald-bg: var(--daw-emerald-bg);
+  --enrich-emerald-border: var(--teal-border);
+  --enrich-emerald-ink: var(--teal-ink);
+
+  /* Melody Builder tokens */
+  --mel-bg: var(--bg);
+  --mel-panel: var(--panel);
+  --mel-panel-raised: var(--panel2);
+  --mel-panel-hover: var(--ws-hover-bg);
+  --mel-panel-inset: var(--ws-input-bg);
+  --mel-border: var(--border);
+  --mel-border-strong: var(--border-strong);
+  --mel-border-subtle: var(--border-subtle);
+  --mel-bevel: var(--ws-bevel);
+  --mel-text: var(--text);
+  --mel-text-soft: var(--body);
+  --mel-muted: var(--muted);
+  --mel-dim: var(--dim);
+  --mel-amber: var(--accent);
+  --mel-amber-bright: #ebb46e;
+  --mel-amber-deep: #c4883a;
+  --mel-amber-glow: rgba(224, 164, 88, 0.3);
+  --mel-sky: var(--indigo);
+  --mel-sky-bg: var(--indigo-soft);
+  --mel-sky-border: var(--indigo-border);
+  --mel-focus: var(--ws-focus);
+  --mel-stab-stable: var(--teal);
+  --mel-stab-borrowed: #68b8b0;
+  --mel-stab-color: var(--indigo);
+  --mel-stab-tension: var(--accent);
+  --mel-stab-avoid: var(--coral);
+  --mel-shadow-card: var(--ws-shadow-md);
+  --mel-shadow-sm: var(--ws-shadow-sm);
+
+  /* Smart Search, Mixer & Amp Rack tokens */
+  --ss-bg: var(--bg);
+  --ss-surface: var(--panel);
+  --ss-surface-raised: var(--panel2);
+  --ss-surface-hover: var(--ws-hover-bg);
+  --ss-surface-inset: var(--ws-input-bg);
+  --ss-border: var(--border);
+  --ss-border-strong: var(--border-strong);
+  --ss-text: var(--text);
+  --ss-body: var(--body);
+  --ss-muted: var(--muted);
+  --ss-focus: var(--ws-focus);
+  --ss-amber: var(--accent);
+  --ss-amber-bg: var(--daw-amber-bg);
+  --ss-amber-border: var(--accent-border);
+  --ss-amber-ink: var(--daw-amber-ink);
+  --ss-violet: var(--indigo);
+  --ss-violet-bg: var(--daw-violet-bg);
+  --ss-violet-border: var(--indigo-border);
+  --ss-violet-ink: var(--indigo-ink);
+  --ss-emerald: var(--teal);
+  --ss-emerald-bg: var(--daw-emerald-bg);
+  --ss-emerald-border: var(--teal-border);
+  --ms-bg: var(--bg);
+  --ms-panel: var(--panel);
+  --ms-panel2: var(--panel2);
+  --ms-accent: var(--accent);
+  --ms-border: var(--border);
+  --ms-text: var(--text);
+  --ms-muted: var(--muted);
+  --amp-panel-bg: var(--panel);
+  --amp-panel-raised: var(--panel2);
+  --amp-panel-inset: var(--ws-input-bg);
+  --amp-border: var(--border);
+  --amp-border-strong: var(--border-strong);
+  --amp-ink: var(--text);
+  --amp-muted: var(--muted);
+  --amp-amber: var(--accent);
+  --amp-teal: var(--teal);
+  --amp-violet: var(--indigo);
+
+  background: var(--bg);
+  color: var(--text);
+  accent-color: var(--accent);
+}
+
+/* --------------------------------------------------------------------------
+   2. Optional Warm Daylight Paper Light Mode (:root[data-theme="light"])
+   -------------------------------------------------------------------------- */
+:root[data-theme="light"],
+:root.theme-light {
+  color-scheme: light;
+
+  /* Core warm paper surfaces & deep espresso inks */
+  --bg: #f6f3ed;
+  --panel: #ffffff;
+  --panel2: #efeae0;
+  --panel3: #ebe5d9;
+  --border: #ded7ca;
+  --border-strong: #c5bcab;
+  --border-subtle: rgba(37, 35, 32, 0.08);
+  --text: #252320;
+  --ink: #252320;
+  --body: #3e3a34;
+  --muted: #69645b;
+  --dim: #655f55;
+
+  /* Warm ochre-amber & balanced WCAG AA light accents */
+  --accent: #8c5012;
+  --accent-hover: #733d09;
+  --accent-ink: #fffdf9;
+  --accent-soft: rgba(184, 115, 36, 0.12);
+  --accent-dim: rgba(184, 115, 36, 0.14);
+  --accent-border: rgba(184, 115, 36, 0.45);
+
+  --teal: #206756;
+  --teal-soft: rgba(44, 122, 107, 0.12);
+  --teal-border: rgba(44, 122, 107, 0.42);
+  --teal-ink: #1a5449;
+
+  --indigo: #4b61a8;
+  --indigo-soft: rgba(75, 97, 168, 0.11);
+  --indigo-border: rgba(75, 97, 168, 0.4);
+  --indigo-ink: #2e3f78;
+
+  --coral: #ac382b;
+  --coral-soft: rgba(194, 75, 59, 0.12);
+  --coral-border: rgba(194, 75, 59, 0.42);
+  --coral-ink: #8a2c20;
+
+  --blue: var(--indigo);
+  --amber: var(--accent);
+  --lime: #3d7a3a;
+
+  /* Light elevated surfaces, inputs & gentle warm shadows */
+  --ws-header-bg: #fbf9f4;
+  --ws-transport-bg: #f3efe6;
+  --ws-input-bg: #faf8f3;
+  --ws-hover-bg: #e6dfd2;
+  --ws-active-bg: #f6ead8;
+  --ws-lcd-bg: #ebe5d8;
+  --ws-lane-bg: #f2ede3;
+  --ws-ruler-bg: #e9e3d7;
+  --ws-track-bg: #f8f5ef;
+  --ws-track-selected: #efe7d8;
+  --ws-footer-bg: #f3efe6;
+  --ws-backdrop: rgba(37, 35, 32, 0.42);
+  --ws-focus: #8c5012;
+  --ws-shadow-sm: 0 2px 8px rgba(45, 38, 28, 0.07);
+  --ws-shadow-md: 0 6px 20px rgba(45, 38, 28, 0.09);
+  --ws-shadow-lg: 0 14px 34px rgba(45, 38, 28, 0.14);
+  --ws-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --ws-scrollbar-thumb: #c4bba9;
+  --ws-scrollbar-track: #efeae0;
+
+  /* Light semantic surface overrides */
+  --daw-violet-bg: #eaeef9;
+  --daw-amber-bg: #f9eedc;
+  --daw-amber-ink: #6e4210;
+  --daw-emerald-bg: #e5f3ef;
+  --daw-cyan: #2a6e85;
+  --daw-cyan-bg: #e4f1f6;
+  --daw-cyan-border: rgba(42, 110, 133, 0.38);
+  --daw-cyan-ink: #1a4d5e;
+  --daw-crimson-bg: #fae9e6;
+
+  --w7-warm-soft: #965b18;
+
+  /* Ear Trainer light warm paper palette */
+  --ear-surface: var(--panel);
+  --ear-surface-raised: #faf7f2;
+  --ear-surface-hover: #efeae0;
+  --ear-surface-inset: #f3efe6;
+  --ear-border: var(--border);
+  --ear-border-strong: var(--border-strong);
+  --ear-ink: var(--text);
+  --ear-body: var(--body);
+  --ear-muted: var(--muted);
+  --ear-accent: var(--accent);
+  --ear-violet-bg: #eaeef9;
+  --ear-violet-border: var(--indigo-border);
+  --ear-violet-ink: var(--indigo-ink);
+  --ear-emerald: var(--teal);
+  --ear-emerald-bg: #e5f3ef;
+  --ear-emerald-border: var(--teal-border);
+  --ear-emerald-ink: var(--teal-ink);
+  --ear-amber: var(--accent);
+  --ear-amber-bg: #f9eedc;
+  --ear-amber-border: var(--accent-border);
+  --ear-amber-ink: #6e4210;
+  --ear-cyan: var(--daw-cyan);
+  --ear-cyan-bg: var(--daw-cyan-bg);
+  --ear-cyan-border: var(--daw-cyan-border);
+  --ear-cyan-ink: var(--daw-cyan-ink);
+  --ear-crimson: var(--coral);
+  --ear-crimson-bg: #fae9e6;
+  --ear-crimson-border: var(--coral-border);
+  --ear-crimson-ink: var(--coral-ink);
+
+  /* Lessons Enrich light warm paper palette */
+  --enrich-surface: var(--panel);
+  --enrich-surface-raised: #faf7f2;
+  --enrich-surface-hover: #efeae0;
+  --enrich-surface-inset: #f3efe6;
+  --enrich-border: var(--border);
+  --enrich-border-strong: var(--border-strong);
+  --enrich-ink: var(--text);
+  --enrich-body: var(--body);
+  --enrich-muted: var(--muted);
+  --enrich-accent: var(--indigo);
+  --enrich-violet-bg: #eaeef9;
+  --enrich-violet-border: var(--indigo-border);
+  --enrich-violet-ink: var(--indigo-ink);
+  --enrich-emerald: var(--teal);
+  --enrich-emerald-bg: #e5f3ef;
+  --enrich-emerald-border: var(--teal-border);
+  --enrich-emerald-ink: var(--teal-ink);
+  --enrich-amber: var(--accent);
+  --enrich-amber-bg: #f9eedc;
+  --enrich-amber-border: var(--accent-border);
+  --enrich-amber-ink: #6e4210;
+  --enrich-cyan: var(--daw-cyan);
+  --enrich-cyan-bg: var(--daw-cyan-bg);
+  --enrich-cyan-border: var(--daw-cyan-border);
+  --enrich-cyan-ink: var(--daw-cyan-ink);
+  --enrich-crimson: var(--coral);
+  --enrich-crimson-bg: #fae9e6;
+  --enrich-crimson-border: var(--coral-border);
+  --enrich-crimson-ink: var(--coral-ink);
+
+  /* Melody Builder light warm paper palette */
+  --mel-bg: var(--bg);
+  --mel-panel: var(--panel);
+  --mel-panel-raised: var(--panel2);
+  --mel-panel-hover: var(--ws-hover-bg);
+  --mel-panel-inset: #f4f0e7;
+  --mel-border: var(--border);
+  --mel-border-strong: var(--border-strong);
+  --mel-border-subtle: rgba(37, 35, 32, 0.08);
+  --mel-text: var(--text);
+  --mel-text-soft: var(--body);
+  --mel-muted: var(--muted);
+  --mel-dim: var(--dim);
+  --mel-amber: var(--accent);
+  --mel-amber-bright: #884912;
+  --mel-amber-deep: #965b18;
+  --mel-amber-glow: rgba(184, 115, 36, 0.24);
+  --mel-sky: var(--indigo);
+  --mel-sky-bg: var(--indigo-soft);
+  --mel-sky-border: var(--indigo-border);
+  --mel-focus: var(--ws-focus);
+  --mel-stab-stable: var(--teal);
+  --mel-stab-borrowed: #215c51;
+  --mel-stab-color: var(--indigo);
+  --mel-stab-tension: var(--accent);
+  --mel-stab-avoid: var(--coral);
+}
+
+/* --------------------------------------------------------------------------
+   3. Global Base, Typography & Reading Comfort
+   -------------------------------------------------------------------------- */
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+  max-width: 100%;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  line-height: 1.55;
+}
+
+p {
+  color: var(--body);
+  line-height: 1.62;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  color: var(--text);
+}
+
+label {
+  color: var(--body);
+}
+
+small,
+.meter-note,
+.meta,
+footer {
+  color: var(--muted);
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: var(--accent-hover);
+}
+
+.danger,
+.error {
+  color: var(--coral);
+}
+
+.tag,
+.meta {
+  color: var(--accent);
+}
+
+/* Unmistakable, calm keyboard focus rings */
+:is(
+    a,
+    button,
+    summary,
+    select,
+    input,
+    textarea,
+    [role="button"],
+    [role="tab"],
+    [role="slider"],
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
+  outline: 2.5px solid var(--ws-focus);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   4. Easy-to-Scan Buttons, Inputs & Form Controls
+   -------------------------------------------------------------------------- */
+button,
+select,
+input,
+textarea,
+.menu summary {
+  border: 1px solid var(--border);
+  border-radius: var(--ws-radius-sm);
+  color: var(--text);
+  transition:
+    background-color var(--ws-ease),
+    border-color var(--ws-ease),
+    color var(--ws-ease),
+    box-shadow var(--ws-ease),
+    transform var(--ws-ease);
+}
+
+button,
+.menu summary {
+  min-height: 36px;
+  padding: 7px 13px;
+  background: var(--panel2);
+  box-shadow: var(--ws-bevel);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+textarea,
+select {
+  min-height: 36px;
+  background: var(--ws-input-bg);
+  color: var(--text);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):hover:not(:disabled),
+textarea:hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+textarea:focus,
+select:focus {
+  border-color: var(--accent);
+}
+
+button:hover:not(:disabled),
+.menu summary:hover {
+  background: var(--ws-hover-bg);
+  border-color: var(--border-strong);
+}
+
+button:active:not(:disabled),
+.menu summary:active {
+  transform: translateY(0.5px);
+}
+
+/* Primary warm-amber CTA */
+button.primary,
+button.primary:hover:not(:disabled),
+.sequence [aria-pressed="true"] {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+  font-weight: 650;
+  box-shadow: 0 2px 10px var(--accent-soft);
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  filter: none;
+  box-shadow: 0 4px 14px var(--accent-soft);
+}
+
+/* Pressed / toggled secondary state */
+button[aria-pressed="true"]:not(.clip, .on, #record, #play, .mel-note-body, .mel-chord-block) {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
+:root[data-theme="light"] button[aria-pressed="true"]:not(.clip, .on, #record, #play, .mel-note-body, .mel-chord-block),
+:root.theme-light button[aria-pressed="true"]:not(.clip, .on, #record, #play, .mel-note-body, .mel-chord-block) {
+  color: #7d4b12;
+  background: #f7ead7;
+  border-color: var(--accent-border);
+}
+
+/* Compact Theme Toggle Button (.theme-toggle-btn) */
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: var(--ws-radius-pill);
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--ws-bevel);
+  flex-shrink: 0;
+}
+
+.theme-toggle-btn:hover:not(:disabled) {
+  background: var(--ws-hover-bg);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.theme-toggle-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+/* --------------------------------------------------------------------------
+   5. Top Header, Uncluttered Navigation & File Actions
+   -------------------------------------------------------------------------- */
+.top {
+  background: var(--ws-header-bg);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--ws-shadow-sm);
+  padding: 8px 20px;
+  min-height: 62px;
+  gap: 14px;
+}
+
+.brand {
+  color: var(--text);
+  font-weight: 720;
+}
+
+.brand svg {
+  color: var(--accent);
+}
+
+.top nav {
+  gap: 4px;
+}
+
+/* Ghost nav buttons with clean amber pill + underline when active */
+.top nav button,
+.top nav a.nav-guide-link,
+.top nav .studio-guide-link,
+.top nav .guide-link {
+  position: relative;
+  min-height: 36px;
+  padding: 7px 13px;
+  border-radius: var(--ws-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 560;
+  box-shadow: none;
+}
+
+.top nav button:hover:not(:disabled),
+.top nav a.nav-guide-link:hover,
+.top nav .studio-guide-link:hover,
+.top nav .guide-link:hover {
+  transform: none;
+  background: var(--panel2);
+  border-color: var(--border);
+  color: var(--text);
+  box-shadow: none;
+}
+
+/* Active nav tab — warm amber pill + crisp bottom indicator */
+.top nav button.active,
+.top nav button[aria-current="page"],
+.top nav a.active,
+.top nav a[aria-current="page"],
+.top nav button[data-view="ear-lab"].active,
+.top nav button[data-view="ear-lab"][aria-current="page"],
+.top nav button[data-view="earlab"].active,
+.top nav button[data-view="earlab"][aria-current="page"],
+.top nav button[data-view="ear"].active,
+.top nav button[data-view="ear"][aria-current="page"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text);
+  font-weight: 660;
+  box-shadow: none;
+}
+
+.top nav button.active::after,
+.top nav button[aria-current="page"]::after,
+.top nav a.active::after,
+.top nav a[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2.5px;
+  border-radius: var(--ws-radius-pill);
+  background: var(--accent);
+  pointer-events: none;
+}
+
+/* Subtle calm tint on Ear Lab & Studio Guide links so nav stays uncluttered */
+.top nav button[data-view="ear"].active,
+.top nav button[data-view="ear"][aria-current="page"] {
+  background: var(--teal-soft);
+  border-color: var(--teal-border);
+  color: var(--text);
+}
+
+.top nav button[data-view="ear"].active::after,
+.top nav button[data-view="ear"][aria-current="page"]::after {
+  background: var(--teal);
+}
+
+.top nav a.nav-guide-link,
+.top nav .studio-guide-link,
+.top nav .guide-link {
+  border-color: var(--border);
+  color: var(--body);
+}
+
+.file-actions button,
+.menu summary {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.file-actions button:hover:not(:disabled),
+.menu summary:hover {
+  background: var(--panel2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.file-actions [data-act="save"] {
+  background: var(--panel2);
+  border-color: var(--border-strong);
+  color: var(--text);
+  font-weight: 620;
+}
+
+.file-actions [data-act="save"]:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* Dropdown & context menus */
+.menu div,
+#context {
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--ws-radius-md);
+  box-shadow: var(--ws-shadow-lg);
+}
+
+.menu div button,
+#context button {
+  min-height: 36px;
+  color: var(--text);
+  border-radius: var(--ws-radius-sm);
+  box-shadow: none;
+}
+
+.menu div button:hover:not(:disabled),
+#context button:hover:not(:disabled) {
+  background: var(--panel2);
+}
+
+/* Smart search trigger button in header */
+.ss-trigger-btn {
+  background: var(--ws-input-bg);
+  border-color: var(--border);
+  color: var(--muted);
+  min-height: 36px;
+  border-radius: var(--ws-radius-pill);
+}
+
+.ss-trigger-btn:hover:not(:disabled) {
+  background: var(--panel2);
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+
+/* --------------------------------------------------------------------------
+   6. Transport Bar, LCD, Play & Record Controls
+   -------------------------------------------------------------------------- */
+.transport {
+  background: var(--ws-transport-bg);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 20px;
+  min-height: 70px;
+}
+
+.project input {
+  color: var(--text);
+  background: transparent;
+  border-color: transparent;
+}
+
+.project input:hover,
+.project input:focus {
+  background: var(--ws-input-bg);
+  border-color: var(--border);
+}
+
+.controls button,
+.history button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--body);
+  box-shadow: none;
+}
+
+.controls button:hover:not(:disabled),
+.history button:hover:not(:disabled) {
+  background: var(--panel2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+#play {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+  box-shadow: 0 2px 10px var(--accent-soft);
+}
+
+#play:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--accent-ink);
+}
+
+#record {
+  color: var(--coral);
+}
+
+#record[aria-pressed="true"] {
+  background: var(--coral-soft);
+  border-color: var(--coral-border);
+  color: var(--coral);
+}
+
+.lcd {
+  background: var(--ws-lcd-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--ws-radius-sm);
+}
+
+.lcd > * + * {
+  border-left: 1px solid var(--border);
+}
+
+.lcd :is(input, select, b) {
+  color: var(--text);
+  min-height: 24px;
+}
+
+.daw-tap-btn {
+  min-height: 30px;
+  background: var(--panel2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+/* --------------------------------------------------------------------------
+   7. Panels, Cards, Arrangement Timeline, Dock & Mixer
+   -------------------------------------------------------------------------- */
+.panel,
+.lesson-card,
+dialog {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--ws-radius-md);
+  box-shadow: var(--ws-shadow-sm);
+  padding: 20px;
+}
+
+.stack,
+.fields {
+  gap: 18px;
+}
+
+.arrangement,
+.dock {
+  padding: 0;
+  border-radius: var(--ws-radius-md);
+  box-shadow: var(--ws-shadow-sm);
+}
+
+.arrangement .actions button {
+  background: var(--panel2);
+  border-color: var(--border);
+  color: var(--text);
+  min-height: 36px;
+}
+
+.arrangement .actions button:hover:not(:disabled) {
+  background: var(--ws-hover-bg);
+  border-color: var(--border-strong);
+  transform: none;
+}
+
+.arrangement .actions button[data-act="import-sound"] {
+  border-color: var(--teal-border);
+  color: var(--teal);
+}
+
+/* Timeline surfaces */
+.timeline-scroll,
+.roll-wrap {
+  scrollbar-color: var(--ws-scrollbar-thumb) var(--ws-scrollbar-track);
+}
+
+.lane {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      var(--border-subtle) 0 1px,
+      transparent 1px var(--beat)
+    ),
+    var(--ws-lane-bg);
+}
+
+.track-head {
+  background: var(--ws-track-bg);
+  border-right: 1px solid var(--border);
+}
+
+.track-head:hover {
+  background: var(--panel2);
+}
+
+.track-head.selected {
+  background: var(--ws-track-selected);
+}
+
+.ruler,
+.ruler-head {
+  background: var(--ws-ruler-bg);
+  color: var(--muted);
+}
+
+.bar-label,
+.barline {
+  border-left-color: var(--border);
+}
+
+.playhead,
+.ruler .playhead:before {
+  background: var(--accent);
+}
+
+/* Dock tabs — uncluttered warm pill bar */
+.dock .tabs {
+  background: var(--ws-header-bg);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 14px;
+  gap: 6px;
+}
+
+.dock .tabs button {
+  min-height: 36px;
+  color: var(--muted);
+  border-radius: var(--ws-radius-sm);
+  box-shadow: none;
+}
+
+.dock .tabs button:hover:not(:disabled) {
+  background: var(--panel2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.dock .tabs button[aria-pressed="true"]:not(.clip, .on),
+.dock .tabs button[aria-selected="true"]:not(.clip, .on),
+.dock .tabs button.active:not(.clip, .on) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text);
+  box-shadow: none;
+}
+
+.dock .tabs button[aria-pressed="true"]:not(.clip, .on)::after,
+.dock .tabs button[aria-selected="true"]:not(.clip, .on)::after,
+.dock .tabs button.active:not(.clip, .on)::after {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.dock .panel {
+  box-shadow: none;
+}
+
+/* Piano roll & mixer channels */
+.roll button,
+.pitch,
+.stepnum {
+  min-height: 25px;
+  background: var(--panel2);
+  color: var(--text);
+  box-shadow: none;
+}
+
+.roll button.beat {
+  background: var(--ws-hover-bg);
+}
+
+.roll button.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.channel {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--clip-color, var(--accent));
+  border-radius: var(--ws-radius-md);
+}
+
+.note-preview {
+  color: var(--body);
+}
+
+#resizer::before {
+  background: var(--border-strong);
+}
+
+#instrument {
+  background-color: var(--ws-input-bg);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+#instrument:hover:not(:disabled) {
+  background-color: var(--panel2);
+  border-color: var(--border-strong);
+}
+
+#instrument optgroup {
+  background-color: var(--panel);
+  color: var(--accent);
+}
+
+#instrument option {
+  background-color: var(--ws-input-bg);
+  color: var(--text);
+}
+
+/* Dialogs & Modals */
+dialog {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--ws-shadow-lg);
+}
+
+dialog::backdrop {
+  background: var(--ws-backdrop);
+}
+
+footer {
+  background: var(--ws-footer-bg);
+  border-top: 1px solid var(--border);
+}
+
+/* --------------------------------------------------------------------------
+   8. Lessons, Songcraft Reference & Reading Comfort
+   -------------------------------------------------------------------------- */
+.lessons,
+.journal {
+  gap: 20px;
+}
+
+.lesson-card {
+  gap: 12px;
+  padding: 20px;
+}
+
+.lesson-card p,
+.lesson-step p,
+.explanation,
+.songcraft-ref p,
+.ear-prompt,
+.ear-feedback__hint,
+.ear-spark-card__prompt,
+.ear-spark-card__tip p {
+  line-height: 1.62;
+  max-width: 68ch;
+}
+
+.lesson-card button.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.lesson-card button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.progress {
+  background: var(--panel2);
+  height: 6px;
+}
+
+.progress div {
+  background: var(--teal);
+}
+
+.songcraft-ref {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--ws-radius-md);
+  box-shadow: var(--ws-shadow-sm);
+}
+
+.songcraft-ref > header,
+.songcraft-ref .songcraft-ref-head {
+  border-bottom-color: var(--border);
+}
+
+.blueprint-grid > *,
+.blueprint-card {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--indigo);
+  border-radius: var(--ws-radius-md);
+  box-shadow: var(--ws-shadow-sm);
+}
+
+.emotion-card {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-left: 3.5px solid var(--emotion-accent, var(--accent));
+  border-radius: var(--ws-radius-md);
+  box-shadow: var(--ws-shadow-sm);
+}
+
+.quote-wall > blockquote,
+.quote-wall > .quote-card,
+.quote-wall > figure,
+.quote-wall > article {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--ws-radius-md);
+  box-shadow: var(--ws-shadow-sm);
+}
+
+/* --------------------------------------------------------------------------
+   9. Songbook (#songbook) — Calm Warm Notebook Feel
+   -------------------------------------------------------------------------- */
+#songbook small {
+  color: var(--muted);
+}
+
+#songbook :is(.sb-shelf, .sb-editor) {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--ws-radius-md);
+  box-shadow: var(--ws-shadow-sm);
+}
+
+#sb-list button {
+  color: var(--text);
+  box-shadow: none;
+}
+
+#sb-list button:hover {
+  background: var(--panel2);
+}
+
+#sb-list [aria-current="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+
+#sb-list [aria-current="true"] small {
+  color: var(--accent);
+}
+
+#songbook .sb-record {
+  border-top-color: var(--border);
+}
+
+#sb-title {
+  color: var(--text);
+}
+
+#sb-title:hover {
+  border-bottom-color: var(--accent-border);
+}
+
+#sb-text {
+  color: var(--text);
+  line-height: 2.15rem;
+  max-width: 68ch;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(2.15rem - 1px),
+    var(--border) calc(2.15rem - 1px) 2.15rem
+  );
+}
+
+#songbook .sb-prompt {
+  background: var(--panel2);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--ws-radius-sm);
+}
+
+#sb-cue {
+  color: var(--body);
+  line-height: 1.62;
+  max-width: 64ch;
+}
+
+/* --------------------------------------------------------------------------
+   10. Ear Lab (.ear-lab) — Warm, Approachable Practice Surface
+   -------------------------------------------------------------------------- */
+.ear-lab {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--ws-radius-md);
+  box-shadow: var(--ws-shadow-sm);
+}
+
+.ear-quiz-card,
+.ear-spark-card {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: var(--ws-radius-md);
+}
+
+.ear-mode-tab {
+  background: var(--panel2);
+  border-color: var(--border);
+  border-radius: var(--ws-radius-md);
+}
+
+.ear-mode-tab.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text);
+  box-shadow: none;
+}
+
+.ear-mode-tab.is-active .ear-mode-tab__sub {
+  color: var(--body);
+}
+
+.ear-btn--play {
+  background: var(--teal-soft);
+  border-color: var(--teal-border);
+  color: var(--teal-ink);
+}
+
+.ear-btn--studio {
+  background: var(--indigo-soft);
+  border-color: var(--indigo-border);
+  color: var(--indigo-ink);
+}
+
+.ear-choice:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+/* --------------------------------------------------------------------------
+   11. Melody Builder (.mel-workspace) — Dark & Light Harmonization
+   -------------------------------------------------------------------------- */
+.mel-main {
+  background: var(--mel-panel);
+  border: 1px solid var(--mel-border);
+  border-radius: var(--ws-radius-md);
+  box-shadow: var(--ws-shadow-sm);
+}
+
+.mel-toolbar {
+  background: var(--mel-panel-raised);
+  border: 1px solid var(--mel-border);
+  border-radius: var(--ws-radius-md);
+}
+
+.mel-ruler {
+  background: var(--ws-ruler-bg);
+  border-bottom: 1px solid var(--mel-border);
+}
+
+.mel-ruler-bar {
+  border-left-color: var(--mel-border);
+}
+
+.mel-gutter {
+  background: var(--ws-track-bg);
+  border-right: 1px solid var(--mel-border);
+  box-shadow: 3px 0 8px rgba(0, 0, 0, 0.14);
+}
+
+.mel-gutter-row:hover {
+  background: var(--mel-panel-hover);
+}
+
+.mel-row {
+  border-bottom: 1px solid var(--mel-border-subtle);
+  background: color-mix(
+    in srgb,
+    var(--mel-row-color, var(--mel-deg-color, var(--indigo))) 10%,
+    var(--mel-panel-inset)
+  );
+}
+
+.mel-row:hover {
+  background: color-mix(
+    in srgb,
+    var(--mel-row-color, var(--mel-deg-color, var(--indigo))) 16%,
+    var(--mel-panel-raised)
+  );
+}
+
+.mel-row.is-tonic {
+  background: color-mix(
+    in srgb,
+    var(--mel-row-color, var(--mel-deg-color, var(--mel-deg-1))) 16%,
+    var(--mel-panel-inset)
+  );
+}
+
+.mel-row.is-chromatic {
+  background: color-mix(in srgb, var(--bg) 92%, var(--border));
+  border-bottom: 1px dashed var(--mel-border);
+}
+
+.mel-row.is-chromatic .mel-gutter,
+.mel-gutter-row.is-chromatic {
+  background: var(--mel-panel-inset);
+}
+
+.mel-select option {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.mel-play-btn {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent-border);
+  box-shadow: 0 3px 12px var(--mel-amber-glow);
+}
+
+.mel-play-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent);
+}
+
+.mel-btn--primary,
+.mel-btn-primary,
+.mel-send-btn {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+  box-shadow: 0 2px 10px var(--accent-soft);
+}
+
+.mel-btn--primary:hover:not(:disabled),
+.mel-btn-primary:hover:not(:disabled),
+.mel-send-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--accent-ink);
+  filter: none;
+}
+
+:root[data-theme="light"] .mel-grid-wrap,
+:root.theme-light .mel-grid-wrap {
+  box-shadow: inset 0 1px 4px rgba(45, 38, 28, 0.08);
+}
+
+:root[data-theme="light"] .mel-loop-btn.is-active,
+:root[data-theme="light"] .mel-loop-btn[aria-pressed="true"],
+:root[data-theme="light"] .mel-pill-toggle.is-active,
+:root[data-theme="light"] .mel-pill-toggle[aria-pressed="true"],
+:root[data-theme="light"] .mel-toggle-btn.is-active,
+:root[data-theme="light"] .mel-toggle-btn[aria-pressed="true"],
+:root[data-theme="light"] .mel-preset-btn.is-active,
+:root[data-theme="light"] .mel-btn-starter.is-active,
+:root.theme-light .mel-loop-btn.is-active,
+:root.theme-light .mel-loop-btn[aria-pressed="true"],
+:root.theme-light .mel-pill-toggle.is-active,
+:root.theme-light .mel-pill-toggle[aria-pressed="true"],
+:root.theme-light .mel-toggle-btn.is-active,
+:root.theme-light .mel-toggle-btn[aria-pressed="true"],
+:root.theme-light .mel-preset-btn.is-active,
+:root.theme-light .mel-btn-starter.is-active {
+  background: #f7ead7;
+  border-color: var(--accent);
+  color: #6e4210;
+  box-shadow: none;
+}
+
+/* --------------------------------------------------------------------------
+   12. Studio Guide (app/guide.html) — Warm Dark & Paper Light
+   -------------------------------------------------------------------------- */
+.guide-header {
+  background: color-mix(in srgb, var(--ws-header-bg) 94%, transparent);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--ws-shadow-sm);
+}
+
+.guide-hero,
+.cheat-sheet,
+.guide-card,
+.signal-stage,
+.freq-band {
+  border-radius: var(--ws-radius-md);
+}
+
+.guide-hero p,
+.section-sub,
+.guide-card p {
+  line-height: 1.62;
+  max-width: 68ch;
+}
+
+.print-btn,
+.reset-btn {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+
+.print-btn:hover:not(:disabled),
+.reset-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.guide-footer {
+  background: var(--ws-footer-bg);
+  border-top: 1px solid var(--border);
+  position: static;
+}
+
+/* --------------------------------------------------------------------------
+   13. Notes Reader (app/notes.html) — Warm Reading Comfort
+   -------------------------------------------------------------------------- */
+body:has(#book) {
+  background: var(--bg);
+  color: var(--text);
+}
+
+body:has(#book) > header {
+  background: var(--ws-header-bg);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--ws-shadow-sm);
+}
+
+body:has(#book) > header a {
+  color: var(--accent);
+}
+
+body:has(#book) > header select {
+  background: var(--ws-input-bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+body:has(#book) > header button {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 1px solid transparent;
+  font-weight: 650;
+}
+
+body:has(#book) > header button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+body:has(#book) article {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--ws-radius-md);
+  box-shadow: var(--ws-shadow-md);
+  line-height: 1.65;
+}
+
+body:has(#book) article p,
+body:has(#book) article .lead {
+  color: var(--body);
+  line-height: 1.65;
+  max-width: 65ch;
+}
+
+body:has(#book) article h2 {
+  color: var(--text);
+}
+
+body:has(#book) article .running,
+body:has(#book) article h3 {
+  color: var(--indigo);
+}
+
+body:has(#book) article .running {
+  border-bottom-color: var(--indigo-border);
+}
+
+body:has(#book) article th {
+  background: var(--panel2);
+  color: var(--text);
+}
+
+body:has(#book) article td,
+body:has(#book) article th {
+  border-bottom-color: var(--border);
+}
+
+body:has(#book) article .journal {
+  border-top-color: var(--teal);
+}
+
+body:has(#book) article .rule {
+  border-bottom-color: var(--border-strong);
+}
+
+body:has(#book) article small {
+  color: var(--muted);
+}
+
+/* Preserve crisp print layout for Notes Reader */
+@media print {
+  body:has(#book),
+  body:has(#book) article {
+    background: #ffffff;
+    color: #1f1d1a;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  body:has(#book) article p,
+  body:has(#book) article .lead {
+    color: #252320;
+    max-width: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   14. Responsive Polish (Zero Horizontal Overflow Down to 390x844)
+   -------------------------------------------------------------------------- */
+@media (max-width: 640px) {
+  .top {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .top nav {
+    max-width: 100%;
+  }
+
+  .theme-toggle-btn {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+
+  .panel,
+  .lesson-card {
+    padding: 15px;
+    border-radius: var(--ws-radius-md);
+  }
+
+  .arrangement,
+  .dock {
+    padding: 0;
+  }
+
+  .transport {
+    padding: 8px 10px;
+  }
+
+  body:has(#book) article {
+    margin: 12px 10px;
+    border-radius: var(--ws-radius-sm);
+  }
+}
+
+/* DAW and search components originally pair fixed dark gradients with theme
+   tokens. Keep the surface and its foreground in the same palette. */
+.file-actions .menu summary,
+.transport .controls button:not(#play, #record),
+.transport .history button {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: var(--text);
+  box-shadow: var(--ws-bevel);
+}
+
+.file-actions .menu summary:hover,
+.transport .controls button:not(#play, #record):hover:not(:disabled),
+.transport .history button:hover:not(:disabled) {
+  background: var(--ws-hover-bg);
+  color: var(--text);
+}
+
+.transport .controls button:is([data-act="loop"], [data-act="click"])[aria-pressed="true"]:not(#play) {
+  background: var(--daw-amber-bg);
+  color: var(--daw-amber-ink);
+  border-color: var(--accent);
+}
+
+.ss-dialog,
+.ss-dialog .ss-card,
+.ss-dialog .ss-filter-pill,
+.ss-dialog .ss-prompt-chip,
+.ss-dialog .ss-btn,
+.sb-card .sb-btn {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.ss-dialog :is(.ss-header, .ss-footer),
+.ss-dialog .ss-ai-card,
+.ss-dialog :is(.ss-btn, .ss-card, .ss-prompt-chip, .ss-filter-pill):hover,
+.sb-card .sb-btn:hover {
+  background: var(--panel2);
+}
+
+.ss-dialog .ss-ai-card {
+  background: linear-gradient(125deg, var(--daw-amber-bg), var(--panel));
+}
+
+.ss-kbd,
+.ss-pill-count,
+.ss-meta-pill,
+.sb-pill-count {
+  color: var(--body);
+  background: var(--ws-input-bg);
+  border-color: var(--border);
+  opacity: 1;
+}
+
+.ss-dialog :is(.ss-btn--primary, .ss-btn--guide, .ss-domain-pill--guide),
+.sb-card .sb-btn-audition {
+  background: var(--daw-amber-bg);
+  border-color: var(--accent-border);
+  color: var(--daw-amber-ink);
+}
+
+.ss-dialog :is(.ss-btn--accent, .ss-filter-pill.is-active),
+.sb-header .sb-ai-btn,
+.sb-pill.is-active,
+.sb-pill[aria-pressed="true"] {
+  background: var(--daw-violet-bg);
+  color: var(--daw-violet-ink);
+  border-color: var(--indigo-border);
+}
+
+.ss-dialog :is(.ss-domain-pill--lesson, .ss-chip--comp),
+.sb-card.is-active,
+.sb-card .sb-btn-use,
+.sb-card .sb-btn-use.is-current {
+  background: var(--daw-emerald-bg);
+  color: var(--teal-ink);
+  border-color: var(--teal-border);
+}
+
+.ss-dialog .ss-btn:hover,
+.sb-card .sb-btn:hover,
+.sb-header .sb-ai-btn:hover {
+  border-color: currentColor;
+  background: var(--ws-hover-bg);
+  color: var(--text);
+}
+
+.fet-chip__sub,
+.sb-pill .sb-pill-count {
+  opacity: 1;
+}
+
+/* Keep the pitch colors, including inline colors supplied by the builder.
+   The translucent layer under the white label also covers the gold degrees. */
+.mel-piano-badge,
+.mel-guitar-dot,
+.mel-note,
+.mel-chord-pill,
+.mel-deg-badge {
+  background-image: linear-gradient(#07122663, #07122663) !important;
+  color: white;
+}
+
+.mel-note .mel-note-body,
+.mel-note .mel-note-body:hover:not(:disabled) {
+  color: white;
+  background: transparent;
+}
+
+.mel-gutter-degree {
+  color: color-mix(in srgb, var(--mel-row-color) 42%, var(--text)) !important;
+}
+
+.mel-chord-strip {
+  background: var(--mel-panel-inset);
+}
+
+.mel-chord-block.is-selected .mel-chord-pill,
+.mel-chord-block.is-active .mel-chord-pill,
+.mel-note.is-selected {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.mel-examples-label,
+.mel-example-chip span {
+  color: var(--body);
+}
+
+.mel-example-chip,
+.mel-feel-card,
+.mel-feel-card.is-chromatic,
+.mel-mod-bar,
+.mel-keychanges {
+  background: var(--panel);
+  border-color: var(--border);
+}
+
+.mel-example-chip strong,
+.mel-ruler-bar.is-active,
+.mel-mod-chip:hover:not(:disabled),
+.mel-preset-btn:hover:not(:disabled),
+.mel-btn-starter:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.mel-feel-card:hover {
+  background: var(--panel2);
+}
+
+.mel-feel-card.is-stabilized {
+  background: var(--daw-emerald-bg);
+  border-color: var(--teal-border);
+}
+
+.mel-feel-strip__legend,
+.mel-inspector__stabilized-tag,
+.mel-stability-pill--stable,
+.mel-stability-pill--borrowed-stable,
+.mel-stability-pill.is-stabilized-glow {
+  color: var(--teal-ink);
+}
+
+.mel-stability-pill--color {
+  color: var(--indigo-ink);
+}
+
+.mel-stability-pill--tension,
+.mel-keychanges__badge,
+.mel-insp-btn--audition,
+.mel-mod-chip.is-active {
+  color: var(--daw-amber-ink);
+}
+
+.mel-stability-pill--avoid,
+.mel-insp-btn--danger,
+.mel-btn-danger-ghost,
+.mel-insp-btn--danger:hover:not(:disabled),
+.mel-btn-danger-ghost:hover:not(:disabled) {
+  color: var(--coral-ink);
+}
+
+#songbook summary,
+.session-study h3,
+.session-study label,
+.session-chapter {
+  color: var(--indigo);
+}
+
+.lesson-modes button,
+.session-filters button,
+.session-choice small,
+.session-choice time,
+.session-creator,
+.session-study p,
+.session-state {
+  color: var(--body);
+}
+
+.session-choice[aria-current="true"],
+.session-icon {
+  color: var(--indigo-ink);
+  background: var(--daw-violet-bg);
+}
+
+.session-lead,
+.session-watched {
+  background: var(--panel2);
+  color: var(--text);
+}
+
+.session-kicker {
+  color: var(--teal);
+}
+
+@media screen {
+  #book .reader-quote,
+  #book .reader-craft__item {
+    background: var(--daw-violet-bg);
+    border-color: var(--indigo-border);
+  }
+
+  #book .reader-craft__item.is-studio {
+    background: var(--daw-emerald-bg);
+    border-color: var(--teal-border);
+  }
+
+  #book .reader-craft__item.is-pitfall {
+    background: var(--daw-amber-bg);
+    border-color: var(--accent-border);
+  }
+
+  #book .reader-quote cite,
+  #book .reader-quote__context,
+  #book .reader-resource-item__sub,
+  #book .reader-resource-item__desc {
+    color: var(--body);
+  }
+
+  :root[data-theme="light"] .chain-num {
+    color: color-mix(in srgb, var(--node-color, var(--accent)) 32%, #22180e);
+  }
+
+  :root[data-theme="light"] .freq-range {
+    color: color-mix(in srgb, var(--band-color, var(--accent)) 32%, #22180e);
+  }
+
+  :root[data-theme="light"] .category-badge {
+    color: color-mix(in srgb, var(--badge-color, var(--accent)) 32%, #22180e);
+  }
+}
+
+/* Put search beside the wordmark and keep all six destinations in two
+   equal rows. A full-width actions row leaves the file menu room to open. */
+@media (max-width: 660px) {
+  header.top {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "brand search"
+      "actions actions"
+      "nav nav";
+    gap: 5px 10px;
+    padding: 8px 10px;
+  }
+
+  .top .brand {
+    grid-area: brand;
+    gap: 5px;
+    font-size: 0.93rem;
+  }
+
+  .top .brand svg {
+    width: 25px;
+  }
+
+  .top .ss-trigger-btn {
+    grid-area: search;
+    min-width: 0;
+    width: 100%;
+    font-size: 0.8rem;
+    justify-content: flex-start;
+    box-shadow: var(--ws-bevel);
+  }
+
+  .top .ss-trigger-label {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .top .ss-kbd {
+    display: none;
+  }
+
+  .top .file-actions {
+    grid-area: actions;
+    justify-content: space-between;
+    margin: 0;
+    gap: 2px;
+  }
+
+  .top .file-actions > button,
+  .top .file-actions .menu summary {
+    min-height: 36px;
+    min-width: 30px;
+    padding: 5px;
+    font-size: 0.8rem;
+  }
+
+  .top nav {
+    grid-area: nav;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+  }
+
+  .top nav button,
+  .top nav button[data-view="ear"],
+  .top nav a.nav-guide-link {
+    grid-column: auto;
+    min-width: 0;
+    padding: 5px 2px;
+    font-size: 0.8rem;
+    min-height: 36px;
+  }
+}
+
+.mel-chord-strip button.mel-chord-block .mel-chord-symbol {
+  color: var(--text);
+  background: var(--panel);
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+.mel-cell:focus-visible { z-index: 2; outline: 2px solid var(--text); outline-offset: -3px; }
+
+/* Keep the grid's sticky labels inside its scrollport and below the transport. */
+.mel-grid-scroll { isolation: isolate; }
+.mel-examples-chips, .mel-example-chip { min-width: 0; max-width: 100%; }
+.mel-examples-chips button.mel-example-chip { white-space: normal; text-align: left; }
+@media (max-width: 600px) {
+  .mel-examples-chips { flex-wrap: nowrap; overflow-x: auto; }
+  .mel-examples-chips button.mel-example-chip {
+    flex: 0 0 82%;
+    flex-direction: column;
+    align-items: flex-start;
+    border-radius: 10px;
+    padding: 8px 12px;
+  }
+  .mel-feel-strip__item { min-width: 152px; }
+}

@@ -31,10 +31,12 @@ function createVoiceHandle(
   envGain: GainNode,
   startAt: number,
   end: number,
+  onEnded?: () => void,
 ): VoiceHandle {
   let stopped = false;
 
   const disconnectAll = () => {
+    onEnded?.();
     for (const node of nodes) {
       try {
         node.disconnect();
@@ -103,6 +105,7 @@ export function renderEpianoVoice(
   at: number,
   dur: number,
   vel: number,
+  onEnded?: () => void,
 ): VoiceHandle {
   const safeAt = Number.isFinite(at) ? Math.max(0, at) : Math.max(0, ctx.currentTime);
   const safeVel = Number.isFinite(vel) ? Math.max(0, vel) : 0;
@@ -193,7 +196,7 @@ export function renderEpianoVoice(
     nodes.push(tine3, tine3Gain);
   }
 
-  return createVoiceHandle(ctx, sources, nodes, env, safeAt, releaseEnd + 0.01);
+  return createVoiceHandle(ctx, sources, nodes, env, safeAt, releaseEnd + 0.01, onEnded);
 }
 
 /**
@@ -208,6 +211,7 @@ export function renderAnalogSynthVoice(
   at: number,
   dur: number,
   vel: number,
+  onEnded?: () => void,
 ): VoiceHandle {
   const safeAt = Number.isFinite(at) ? Math.max(0, at) : Math.max(0, ctx.currentTime);
   const safeVel = Number.isFinite(vel) ? Math.max(0, vel) : 0;
@@ -288,6 +292,7 @@ export function renderAnalogSynthVoice(
     env,
     safeAt,
     releaseEnd + 0.01,
+    onEnded,
   );
 }
 
@@ -300,6 +305,7 @@ export function renderClapHit(
   noiseBuffer: AudioBuffer,
   at: number,
   vel: number,
+  onEnded?: () => void,
 ): VoiceHandle {
   const safeAt = Number.isFinite(at) ? Math.max(0, at) : Math.max(0, ctx.currentTime);
   const safeVel = Number.isFinite(vel) ? Math.max(0, vel) : 0;
@@ -352,5 +358,5 @@ export function renderClapHit(
   src.start(safeAt);
   src.stop(stopTime);
 
-  return createVoiceHandle(ctx, [src], [src, hp, bp, env], env, safeAt, tailEnd + 0.01);
+  return createVoiceHandle(ctx, [src], [src, hp, bp, env], env, safeAt, tailEnd + 0.01, onEnded);
 }

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#131419" />
+    <meta name="theme-color" content="#171A1D" />
     <title>Pocket Rehearsal | Songwriting Studio</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./studio.css" />
@@ -21,6 +21,14 @@
     <link rel="stylesheet" href="./transfer.css" />
     <link rel="stylesheet" href="./rehearsal.css" />
     <link rel="stylesheet" href="./session-library.css" />
+    <link rel="stylesheet" href="./smart-search.css" />
+    <link rel="stylesheet" href="./sound-browser.css" />
+    <link rel="stylesheet" href="./melody-builder.css" />
+    <link rel="stylesheet" href="./lesson-quiz.css" />
+    <link rel="stylesheet" href="./functional-ear.css" />
+    <link rel="stylesheet" href="./warm-studio-theme.css" />
+    <link rel="stylesheet" href="./design-system.css" />
+    <script type="module" src="./assets/studio/theme.js"></script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to workspace</a>
@@ -39,12 +47,20 @@
           <path d="M4 13v6m6-11v16m6-20v24m6-18v12m6-9v6" /></svg
         >Pocket Rehearsal
       </div>
-      <nav aria-label="Workspace">
+      <nav id="mobile-nav" aria-label="Workspace">
         <button data-view="studio" data-icon="studio">Studio</button
+        ><button data-view="melody" data-icon="piano">Melody</button
         ><button data-view="lessons" data-icon="learn">Lessons</button
         ><button data-view="journal" data-icon="book">Songbook</button><button data-view="ear" data-icon="audio">Ear Lab</button><a class="nav-guide-link" href="./guide.html" target="_blank" rel="noopener">Studio Guide ↗</a>
       </nav>
+      <button type="button" class="ss-trigger-btn" aria-label="Smart Search sounds and lessons" data-act="ss-open" aria-haspopup="dialog" aria-controls="smart-search-modal" title="Smart Search tones, sounds, lessons (⌘K / Ctrl+K)">
+        <svg class="ss-trigger-icon" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+        <span class="ss-trigger-label">Search sounds &amp; lessons</span>
+        <kbd class="ss-kbd">⌘K</kbd>
+      </button>
       <div class="file-actions">
+        <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" data-act="mobile-drawer" aria-expanded="false" aria-controls="mobile-nav">Menu</button>
+        <button type="button" id="theme-toggle" class="theme-toggle-btn">Light</button>
         <button title="Quick start and shortcuts" data-act="help">?</button
         ><button data-act="new">New</button
         ><button data-act="open" data-icon="folder">Open</button
@@ -67,9 +83,13 @@
             <button id="wav-export">Export WAV mix</button>
             <button data-act="stems">Separate WAV tracks <span>.zip</span></button>
             <button data-act="midi">Export MIDI</button>
+            <button data-act="midi-import">Import MIDI (.mid)</button>
             <small>Project data only</small>
             <button data-act="import">Import project JSON</button>
             <button data-act="export">Export project JSON</button>
+            <small>Troubleshooting</small>
+            <button data-act="reset-layout">Reset layout</button>
+            <button data-act="diagnostics">Local diagnostics</button>
           </div>
         </details>
         <input hidden id="restore-file" type="file" accept=".pocket" />
@@ -88,7 +108,7 @@
           id="project-name"
           maxlength="200"
           value="Untitled"
-        /><span id="key-display"></span>
+        /><span id="key-display"></span><span id="save-pill" class="save-pill" aria-live="polite">Saved</span>
       </div>
       <div class="controls">
         <button
@@ -126,7 +146,7 @@
         ><span class="btn-label">Click</span></button>
       </div>
       <div class="lcd">
-        <div><b id="position">001 : 01</b><small>Bar · Beat</small></div>
+        <div class="lcd-pos"><b id="position">001 : 01</b><small>Bar · Beat</small></div><div class="lcd-time"><b id="elapsed">0:00.0</b><small>Time</small></div>
         <label
           ><input
             id="bpm"
@@ -170,6 +190,8 @@
         ><span class="btn-label">Redo</span></button>
       </div>
     </section>
+    <section id="app-notice" class="app-notice" hidden role="alert" aria-live="assertive"></section>
+    <section id="recovery-banner" class="recovery-banner" hidden role="region" aria-label="Local recovery"></section>
     <main id="main" tabindex="-1"></main>
     <footer>
       <span id="status" role="status" aria-live="polite"
@@ -212,7 +234,28 @@
         Z · Redo
       </p>
     </dialog>
+    <dialog id="diagnostics-dialog" aria-labelledby="diag-title">
+      <form method="dialog">
+        <button class="close" aria-label="Close">×</button>
+      </form>
+      <h2 id="diag-title">Local diagnostics</h2>
+      <p class="diag-privacy">Local-only report. Excludes song titles, lyrics, songbook notes, audio recordings, and personal device names.</p>
+      <div id="diagnostics-body"></div>
+      <div class="diag-actions">
+        <button type="button" data-act="diag-refresh">Refresh</button>
+        <button type="button" data-act="diag-copy" class="primary">Copy sanitized JSON</button>
+      </div>
+    </dialog>
     <div id="context" hidden></div>
     <script type="module" src="./assets/studio/main.js"></script>
+    <div id="smart-search-host"></div>
+      <input id="midi-file-input" type="file" accept=".mid,.midi,audio/midi" hidden>
+    <dialog id="midi-import-dialog" aria-labelledby="midi-import-title">
+      <div class="dialog-head">
+        <h2 id="midi-import-title">Import Standard MIDI File</h2>
+        <button type="button" data-act="close-midi-import" aria-label="Close">×</button>
+      </div>
+      <div id="midi-import-body" class="midi-import-body"></div>
+    </dialog>
   </body>
 </html>
