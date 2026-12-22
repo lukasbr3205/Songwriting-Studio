@@ -140,6 +140,18 @@ function projectReferencesAudio(data: unknown, audioId: string): boolean {
         return true;
       }
     }
+    const plugins = (track as { plugins?: unknown })?.plugins;
+    if (Array.isArray(plugins)) {
+      for (const inst of plugins) {
+        const assets = (inst as { assets?: unknown })?.assets;
+        if (!Array.isArray(assets)) continue;
+        for (const asset of assets) {
+          if ((asset as { role?: unknown; id?: unknown })?.role === "audio" && (asset as { id?: unknown }).id === audioId) {
+            return true;
+          }
+        }
+      }
+    }
   }
   return false;
 }

@@ -154,6 +154,7 @@ export async function renderStems(
       mute: t.id !== track.id,
       soloIsolate: false,
       fx: includeEffects ? t.fx : undefined,
+      plugins: includeEffects ? t.plugins : undefined,
       ...(includeEffects ? {} : { sends: undefined }),
     }));
     const stemProj: Project = { ...project, mixer, tracks };

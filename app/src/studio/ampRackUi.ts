@@ -5,6 +5,8 @@ import {
   STUDIO_FX_PRESETS,
 } from "../audio/ampRack.ts";
 import { computeEqResponseCurve } from "../audio/plugins.ts";
+import type { PluginInstance } from "../audio/plugin/index.ts";
+import { insertDefinition, renderDeviceChainSection } from "./deviceChainUi.ts";
 import type { DelayDivision, Effects } from "../storage/project.ts";
 // Pure, XSS-safe UI renderer for the Pro Amp & Studio FX Strip.
 // Zero DOM dependencies — designed to sit cleanly inside the track inspector or Mixer/FX drawer.
@@ -984,6 +986,8 @@ export function renderProFxRack(
   fx: Record<string, unknown>,
   canAudition = false,
   abActive = false,
+  plugins?: readonly PluginInstance[],
+  stripBypassed = false,
 ): string {
   const safeFx: Record<string, unknown> =
     fx && typeof fx === "object" ? fx : {};
@@ -1037,8 +1041,9 @@ export function renderProFxRack(
   }).join("");
 
   const presetSelectId = `${domPrefix}-preset`;
-  const badgeText =
-    activeModules > 0 ? `${activeModules} active` : "Bypass / Flat";
+  const activeCount = activeModules + (plugins?.filter(p => !p.bypass && insertDefinition(p)).length ?? 0);
+  const badgeText = stripBypassed ? "Rack bypassed" :
+    activeCount > 0 ? `${activeCount} active` : "Bypass / Flat";
 
   return (
     `<section class="pro-fx-rack" data-track="${safeTrackId}" aria-label="${safeTrackName} Pro Amp and Studio FX Strip">` +
@@ -1047,14 +1052,14 @@ export function renderProFxRack(
     `<div class="pro-fx-title-row">` +
     `<span class="pro-fx-title">Pro Amp &amp; FX Strip</span>` +
     `<span class="pro-fx-track-name">${safeTrackName}</span>` +
-    `<span class="pro-fx-status${activeModules > 0 ? " is-active" : ""}">${escapeHtml(badgeText)}</span>` +
+    `<span class="pro-fx-status${!stripBypassed && activeCount > 0 ? " is-active" : ""}">${escapeHtml(badgeText)}</span>` +
     `</div>` +
     `<div class="pro-fx-preset-bar">` +
     `<label class="pro-fx-preset-label" for="${presetSelectId}">Studio Preset</label>` +
     `<select id="${presetSelectId}" class="pro-fx-preset-select" data-fx-preset-select data-track="${safeTrackId}" ` +
     `aria-label="${safeTrackName} Studio FX Preset">` +
     `<option value="custom" disabled${currentPreset === "flat" && activeModules ? " selected" : ""}>Custom</option>` +
-    `<option value="flat"${!activeModules ? " selected" : ""}>Flat · Reset effects</option>` +
+    `<option value="flat"${!activeModules ? " selected" : ""}>Flat · Reset strip</option>` +
     presetGroupsHtml +
     `</select>` +
     `<button type="button" class="amp-ab-btn${abActive ? " is-b" : ""}" data-act="fx-ab" data-track="${safeTrackId}" aria-pressed="${abActive ? "true" : "false"}" title="Level-matched A/B compare (Processed vs Dry)">${abActive ? "A/B: Dry (B)" : "A/B: FX (A)"}</button>` +
@@ -1064,6 +1069,7 @@ export function renderProFxRack(
     `</div>` +
     `</header>` +
     // Rack Modules Grid
+    renderDeviceChainSection(trackId, plugins ?? [], stripBypassed) +
     `<div class="pro-fx-grid">` +
     // 1. Amp & Cabinet Simulator
     `<fieldset class="pro-fx-module pro-fx-module--amp${bypassAmp ? " is-bypassed" : ampActive ? " is-active" : " is-flat"}" data-pro-fx-section="amp">` +

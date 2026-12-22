@@ -487,26 +487,27 @@ export class LiveInputSession {
     this.teardownMonitorPath();
 
     const ctx = this.ctx;
-    const now = ctx.currentTime;
-    const monitorGain = ctx.createGain();
-    const targetMonGain = dbToGain(this.monitorGainDb);
-    monitorGain.gain.setValueAtTime(0, now);
-    monitorGain.gain.linearRampToValueAtTime(targetMonGain, now + MONITOR_RAMP_SECONDS);
-    monitorGain.connect(ctx.destination);
-
-    if (mode === "dry") {
-      this.inputGain.connect(monitorGain);
-      this.monitorTapTarget = monitorGain;
-    } else {
-      const builder = this.buildFxChain ?? buildFallbackFxChain;
-      const chain = builder(ctx, { preset: this.fxPreset, fx: this.fxParams });
-      this.inputGain.connect(chain.input);
-      chain.output.connect(monitorGain);
-      this.fxChain = chain;
-      this.monitorTapTarget = chain.input;
+    const monitorGain = this.monitorGain = ctx.createGain();
+    try {
+      if (mode === "dry") {
+        this.monitorTapTarget = monitorGain;
+      } else {
+        const builder = this.buildFxChain ?? buildFallbackFxChain;
+        this.fxChain = builder(ctx, { preset: this.fxPreset, fx: this.fxParams });
+        this.fxChain.output.connect(monitorGain);
+        this.monitorTapTarget = this.fxChain.input;
+      }
+      // Attach output last. A failed insert must never leave a partial path audible.
+      this.inputGain.connect(this.monitorTapTarget);
+      const now = ctx.currentTime;
+      monitorGain.gain.setValueAtTime(0, now);
+      monitorGain.gain.linearRampToValueAtTime(dbToGain(this.monitorGainDb), now + MONITOR_RAMP_SECONDS);
+      monitorGain.connect(ctx.destination);
+    } catch (error) {
+      this.monitorMode = "off";
+      this.teardownMonitorPath();
+      throw error;
     }
-
-    this.monitorGain = monitorGain;
   }
 
   readMeter(): LiveMeterReading {
