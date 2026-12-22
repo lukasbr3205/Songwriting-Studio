@@ -54,6 +54,7 @@ import {
   type PracticeImportPreview,
 } from "./practiceLab.ts";
 import { icon } from "./icons.ts";
+import { initTooltips, dismissTooltip } from "./tooltips.ts";
 import { demo, parts, backing, guitarTrackFromClip } from "./parts.ts";
 import { midi } from "./midi.ts";
 import {
@@ -63,10 +64,12 @@ import {
   prepareAudio,
   waveform,
   mixControls,
+  isAudioRecordingActive,
 } from "./recording.ts";
-import { guitarCompareState, guitarPanel, savedGuitarPreview, guitarWorkbenchState, resetGuitarWorkbench, syncGuitarFromClip } from "./guitar.ts";
+import { guitarCompareState, guitarPanel, savedGuitarPreview, guitarWorkbenchState, resetGuitarWorkbench, selectGuitarChordIndex, syncGuitarFromClip } from "./guitar.ts";
 import { parsePattern, pickNotes } from "./picking.ts";
 import { preserveGuitar, parseChordToken } from "./editing.ts";
+initTooltips();
 document
   .querySelectorAll<HTMLElement>("[data-icon]")
   .forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon!)));
@@ -133,6 +136,8 @@ let rollQuantizeState: RollQuantizeState | null = null;
 let rollEdgePolicy: ClipEdgePolicy = "clamp";
 let rollSnapMode: SnapMode = "1/16";
 let seqActiveBar = 0;
+let seqFocusLane = "kick";
+let seqFocusStep = 0;
 const seqMutedPitches = new Set<number>();
 let liveOctave = 4;
 let liveVelocity = 100;
@@ -198,7 +203,7 @@ import { isGuitarVoice } from "../audio/guitarVoices.ts";
 import { INSTRUMENT_CATALOG, renderInstrumentOptionsHtml, getInstrumentMeta } from "../audio/instrumentBank.ts";
 import { TONE_RECIPES } from "./smartSearch/toneRecipes.ts";
 import { runSmartSearch, type SearchCategoryFilter, type SmartSearchResponse } from "./smartSearch/engine.ts";
-import { renderSmartSearchModal } from "./smartSearch/ui.ts";
+import { renderSmartSearchModal, smartSearchItemKey } from "./smartSearch/ui.ts";
 import { filterSounds, renderSoundBrowser, type AuditionPhrase, type SoundBrowserState } from "./soundBrowser.ts";
 import {
   createInitialMelodyState,
@@ -343,7 +348,7 @@ const opt = (v: string | number, label: string | number, selected: boolean) =>
   esc(label) +
   "</option>";
 const button = (a: string, label: string, attrs = "") =>
-  '<button data-act="' + a + '" ' + attrs + ">" + label + "</button>";
+  '<button type="button" data-act="' + a + '" ' + attrs + ">" + label + "</button>";
 const dat = (name: string, value: string | number) =>
   " data-" + name + '="' + esc(value) + '"';
 const clamp = (x: number, min: number, max: number) =>
@@ -377,7 +382,30 @@ function getQuizSession(lessonId: string): QuizSessionState {
   }
   return quizSessions[lessonId];
 }
-async function playEarEvents(events: readonly PlaybackEvent[], label = "Playing Ear Lab…") {
+let earPlayingTimer: number | null = null;
+function clearEarPlayingVisual() {
+  if (earPlayingTimer !== null) {
+    window.clearTimeout(earPlayingTimer);
+    earPlayingTimer = null;
+  }
+  document.querySelectorAll<HTMLElement>(".is-playing[data-act]").forEach((el) => {
+    el.classList.remove("is-playing");
+    el.removeAttribute("aria-busy");
+  });
+}
+function markEarPlaying(triggerEl: HTMLElement | null | undefined, events: readonly PlaybackEvent[]) {
+  clearEarPlayingVisual();
+  if (!triggerEl || !triggerEl.isConnected) return;
+  const totalSec = events.reduce((max, ev) => Math.max(max, ev.offsetSec + Math.max(0.15, ev.durationSec)), 0.45);
+  triggerEl.classList.add("is-playing");
+  triggerEl.setAttribute("aria-busy", "true");
+  earPlayingTimer = window.setTimeout(() => {
+    triggerEl.classList.remove("is-playing");
+    triggerEl.removeAttribute("aria-busy");
+    earPlayingTimer = null;
+  }, Math.min(8000, Math.round(totalSec * 1000) + 120));
+}
+async function playEarEvents(events: readonly PlaybackEvent[], label = "Playing Ear Lab…", triggerEl?: HTMLElement | null) {
   if (transport?.state === "playing") transport.pause();
   stopAudition();
   const ownerToken = audioOwner.claim("audition", () => stopAudition(false));
@@ -395,6 +423,7 @@ async function playEarEvents(events: readonly PlaybackEvent[], label = "Playing 
       ));
     }
   }
+  markEarPlaying(triggerEl, events);
   status(label);
 }
 const starredTakes = new Set<string>();
@@ -402,6 +431,7 @@ let smartSearchOpen = false;
 let searchReturnFocus: HTMLElement | null = null;
 let smartSearchQuery = "";
 let smartSearchFilter: SearchCategoryFilter = "all";
+let smartSearchSelectedKey: string | null = null;
 let lastSmartSearchResponse: SmartSearchResponse | null = null;
 const SB_PREFS_KEY = "ss-sound-prefs-v1";
 function loadSoundPrefs(): { favorites: string[]; recents: string[] } {
@@ -561,6 +591,8 @@ let transport: Transport | undefined,
 const audioOwner = new AudioOwnerController();
 let db: IndexedDbProjectStore | undefined;
 let writeQueue: ProjectWriteQueue | undefined;
+let saveError = false;
+let lastDockTab = "Editor";
 let drag:
   | { id: string; track: string; projectId: string; pointerX: number; offsetTicks: number }
   | undefined;
@@ -1030,6 +1062,7 @@ function stopAudition(releaseOwner = true) {
   cancelPitchRequest();
   stopPitchCoach();
   auditionToken++;
+  clearEarPlayingVisual();
   melodyPlaying = false;
   const preview = melodyTransport;
   melodyTransport = undefined;
@@ -1044,13 +1077,26 @@ function stopAudition(releaseOwner = true) {
   // preview so changed amp and EQ settings are audible on the same track.
   if (transport?.state !== "playing") sink?.resetTracks();
 }
-function renderSmartSearchHost(focusInput = false) {
+function getSmartSearchEntryKeys(resp: SmartSearchResponse): string[] {
+  const activeFilter = resp.filter ?? "all";
+  const keys: string[] = [];
+  if (resp.aiSuggestion && (activeFilter === "all" || activeFilter === "recipe")) {
+    keys.push(smartSearchItemKey("ai", "suggested"));
+  }
+  const visible = activeFilter === "all" ? resp.results : resp.results.filter((item) => item.kind === activeFilter);
+  for (const item of visible) {
+    keys.push(smartSearchItemKey(item.kind, item.id));
+  }
+  return keys;
+}
+function renderSmartSearchHost(focusInput = false, focusSelector?: string) {
   const host = document.getElementById("smart-search-host");
   if (!host) return;
   const activeEl = document.activeElement as HTMLInputElement | null;
   const hadFocus = activeEl?.id === "smart-search-input";
   const selStart = hadFocus ? activeEl.selectionStart : null;
   const selEnd = hadFocus ? activeEl.selectionEnd : null;
+  const prevListScroll = smartSearchSelectedKey === null ? 0 : host.querySelector<HTMLElement>(".ss-list-pane")?.scrollTop ?? 0;
   if (!smartSearchOpen) {
     host.innerHTML = "";
     if (searchReturnFocus) {
@@ -1062,7 +1108,22 @@ function renderSmartSearchHost(focusInput = false) {
   if (!host.firstElementChild) searchReturnFocus = activeEl;
   const resp = runSmartSearch(smartSearchQuery, smartSearchFilter);
   lastSmartSearchResponse = resp;
-  host.innerHTML = renderSmartSearchModal(resp, true, track()?.name);
+  const entryKeys = getSmartSearchEntryKeys(resp);
+  if (!smartSearchSelectedKey || !entryKeys.includes(smartSearchSelectedKey)) {
+    smartSearchSelectedKey = entryKeys[0] ?? null;
+  }
+  const curTrack = track();
+  host.innerHTML = renderSmartSearchModal({ ...resp, query: smartSearchQuery }, true, curTrack?.name, smartSearchSelectedKey, curTrack?.kind ?? null);
+  const nextList = host.querySelector<HTMLElement>(".ss-list-pane");
+  if (nextList && prevListScroll > 0) nextList.scrollTop = prevListScroll;
+  if (focusSelector) {
+    const el = host.querySelector<HTMLElement>(focusSelector);
+    if (el) {
+      el.focus({ preventScroll: true });
+      el.closest<HTMLElement>(".ss-row")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+  }
   if (focusInput || hadFocus) {
     const inp = document.getElementById("smart-search-input") as HTMLInputElement | null;
     if (inp) {
@@ -1334,6 +1395,51 @@ function renderTransport() {
       drawMinimap(mm, scroller, project, co, totalTicks, t, { enabled: loop, startTick: r.startTick, endTick: r.endTick });
     }
   }
+  // Sync Piano Roll playhead + position chip without re-rendering
+  const rollWrap = document.querySelector<HTMLElement>(".roll-wrap");
+  if (rollWrap) {
+    const c = clip();
+    if (c && c.kind === "midi") {
+      const pStart = Number(rollWrap.dataset.pageStart ?? 0);
+      const pTicks = Number(rollWrap.dataset.pageTicks ?? 1);
+      const rel = t - c.startTick;
+      const inPage = rel >= pStart && rel <= pStart + pTicks;
+      const pct = inPage ? ((rel - pStart) / Math.max(1, pTicks)) * 100 : -1;
+      rollWrap.querySelectorAll<HTMLElement>(".roll-playhead").forEach((ph) => {
+        ph.hidden = !inPage;
+        if (inPage) ph.style.left = `${pct.toFixed(2)}%`;
+      });
+    }
+    const ctxPos = document.querySelector<HTMLElement>(".roll-ctx-pos");
+    if (ctxPos) ctxPos.textContent = `${pos} · ${Math.round(new TempoMap(project.tempoMap).bpmAt(t))} BPM`;
+  }
+  // Lightweight O(1) playback column cue on Drum Sequencer (never rebuilds grid, never announces)
+  const seqGrid = document.querySelector<HTMLElement>(".seq-direct .seq-grid");
+  if (seqGrid) {
+    const dt = activeDrumTarget();
+    let activeStep = -1;
+    if (playing && dt) {
+      const specs = computeClipBarSpecs(dt.clip.startTick, dt.clip.lengthTicks, project.timeSignatures);
+      const barIdx = Number(seqGrid.dataset.activeBar ?? seqActiveBar);
+      const spec = specs[Math.max(0, Math.min(specs.length - 1, barIdx))];
+      if (spec) {
+        const rel = t - dt.clip.startTick;
+        if (rel >= spec.barStartRelTick && rel < spec.barStartRelTick + spec.barLengthTicks) {
+          activeStep = Math.max(0, Math.min(spec.stepsPerBar - 1, Math.floor((rel - spec.barStartRelTick) / spec.stepTicks)));
+        }
+      }
+    }
+    const prevStep = Number(seqGrid.dataset.playheadStep ?? -1);
+    if (prevStep !== activeStep) {
+      if (prevStep >= 0) {
+        seqGrid.querySelectorAll<HTMLElement>(`[data-step="${prevStep}"].is-playhead`).forEach((el) => el.classList.remove("is-playhead"));
+      }
+      if (activeStep >= 0) {
+        seqGrid.querySelectorAll<HTMLElement>(`[data-step="${activeStep}"]`).forEach((el) => el.classList.add("is-playhead"));
+      }
+      seqGrid.dataset.playheadStep = String(activeStep);
+    }
+  }
 }
 function setHeader() {
   const ts = project.timeSignatures[0],
@@ -1350,9 +1456,19 @@ function setHeader() {
   const savePill = document.getElementById("save-pill");
   if (savePill) {
     const saving = writeQueue?.state.status === "saving";
-    savePill.textContent = saving ? "Saving…" : dirty ? "Unsaved" : "Saved";
-    savePill.dataset.state = saving ? "saving" : dirty ? "dirty" : "saved";
+    const failed = saveError || writeQueue?.state.status === "error";
+    savePill.textContent = saving ? "Saving…" : failed ? "Save failed" : dirty ? "Unsaved" : "Saved";
+    savePill.dataset.state = saving ? "saving" : failed ? "error" : dirty ? "dirty" : "saved";
   }
+  const viewNames: Record<string, string> = {
+    studio: "Studio",
+    melody: "Melody",
+    lessons: "Lessons",
+    journal: "Songbook",
+    ear: "Ear Lab",
+  };
+  const mobileActive = document.getElementById("mobile-active-view");
+  if (mobileActive) mobileActive.textContent = viewNames[view] ?? "Studio";
   document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((x) => {
     x.classList.toggle("active", x.dataset.view === view);
     if (x.dataset.view === view) x.setAttribute("aria-current", "page");
@@ -1364,10 +1480,14 @@ function setHeader() {
   document
     .querySelector('[data-act="click"]')
     ?.setAttribute("aria-pressed", String(click));
-  document.querySelector<HTMLButtonElement>('[data-act="undo"]')!.disabled =
-    !undo.length;
-  document.querySelector<HTMLButtonElement>('[data-act="redo"]')!.disabled =
-    !redo.length;
+  const undoBtn = document.querySelector<HTMLButtonElement>('[data-act="undo"]')!;
+  const redoBtn = document.querySelector<HTMLButtonElement>('[data-act="redo"]')!;
+  undoBtn.disabled = !undo.length;
+  redoBtn.disabled = !redo.length;
+  if (undoBtn.disabled) undoBtn.setAttribute("aria-describedby", "reason-undo-empty");
+  else if (undoBtn.getAttribute("aria-describedby") === "reason-undo-empty") undoBtn.removeAttribute("aria-describedby");
+  if (redoBtn.disabled) redoBtn.setAttribute("aria-describedby", "reason-redo-empty");
+  else if (redoBtn.getAttribute("aria-describedby") === "reason-redo-empty") redoBtn.removeAttribute("aria-describedby");
   renderTransport();
 }
 
@@ -1391,11 +1511,13 @@ function renderTimeline() {
   const marks = rulerBars
     .map((b) => {
       let html =
-        '<span class="bar-label" style="left:' +
-        b.px +
-        'px">' +
-        b.bar +
-        "</span>";
+        b.showLabel !== false
+          ? '<span class="bar-label" style="left:' +
+            b.px +
+            'px">' +
+            b.bar +
+            "</span>"
+          : '<span class="bar-tick" style="left:' + b.px + 'px"></span>';
       if (b.meterChange) {
         html +=
           '<span class="meter-badge" style="left:' +
@@ -1406,6 +1528,11 @@ function renderTimeline() {
       }
       for (const bt of b.beats) {
         html += '<span class="beat-tick" style="left:' + bt.px + 'px"></span>';
+      }
+      if (b.subdivisions) {
+        for (const subPx of b.subdivisions) {
+          html += '<span class="sub-tick" style="left:' + subPx + 'px"></span>';
+        }
       }
       return html;
     })
@@ -1516,9 +1643,13 @@ function renderTimeline() {
                 : '<canvas class="clip-wave-canvas waveform"' + dat("clip", c.id) + ' aria-hidden="true"></canvas>';
           const clipLeft = co.tickToPx(c.startTick);
           const clipWidth = Math.max(14, co.tickToPx(c.lengthTicks) - 2);
+          const clipKindClass = t.kind === "drum" ? "drum" : c.kind;
+          const clipSizeClass = clipWidth < 38 ? " clip--tiny" : clipWidth < 76 ? " clip--narrow" : "";
           return (
             '<div role="button" tabindex="0" class="clip ' +
-            (isSel ? "selected" : "") +
+            clipKindClass +
+            clipSizeClass +
+            (isSel ? " selected" : "") +
             '" data-act="select-clip"' +
             attrs +
             dat("clip", c.id) +
@@ -1555,29 +1686,42 @@ function renderTimeline() {
           );
         })
         .join("");
+      const sourceLabel = isGuitarVoice(t.instrument) ? getInstrumentMeta(t.instrument).label : t.instrument;
       return (
         '<div class="track-head ' +
         (selected ? "selected" : "") +
         '"' +
         attrs +
+        dat("kind", t.kind) +
         ' style="--track:' +
         color +
         '">' +
         button(
           "select-track",
-          icon(t.instrument) +
-            "<span>" +
+          '<span class="track-glyph" aria-hidden="true">' +
+            icon(t.instrument) +
+            '</span><span class="track-id"><span class="track-name">' +
             esc(t.name) +
-            "<small>" +
-            esc(isGuitarVoice(t.instrument) ? getInstrumentMeta(t.instrument).label : t.instrument) +
+            '</span><small class="track-source">' +
+            esc(sourceLabel) +
             "</small></span>",
-          attrs + ' title="Edit ' + esc(t.name) + '"',
+          attrs +
+            ' aria-label="' +
+            esc(t.name + " · " + sourceLabel) +
+            '" data-tooltip="' +
+            esc(t.name + " (" + sourceLabel + ")") +
+            '" title="' +
+            esc(t.name + " — " + sourceLabel) +
+            '"',
         ) +
+        '<div class="track-head-actions">' +
         button(
           "mute",
           "M",
           attrs +
             ' aria-label="Mute ' +
+            esc(t.name) +
+            '" data-tooltip="Mute ' +
             esc(t.name) +
             '" aria-pressed="' +
             t.mute +
@@ -1588,6 +1732,8 @@ function renderTimeline() {
           "S",
           attrs +
             ' aria-label="Solo ' +
+            esc(t.name) +
+            '" data-tooltip="Solo ' +
             esc(t.name) +
             '" aria-pressed="' +
             t.solo +
@@ -1600,21 +1746,28 @@ function renderTimeline() {
               attrs +
                 ' class="track-arm-btn" aria-label="Arm ' +
                 esc(t.name) +
-                ' for recording" title="Arm track for recording" aria-pressed="' +
+                ' for recording" data-tooltip="Arm ' +
+                esc(t.name) +
+                ' for recording" aria-pressed="' +
                 Boolean(t.armed) +
                 '"',
             )
-          : "") +
+          : '<span class="track-arm-spacer" aria-hidden="true"></span>') +
         button(
           "track-menu",
-          "⋯",
-          attrs + ' class="track-menu-btn" aria-label="Track options for ' + esc(t.name) + '" title="Track options (Shift+F10)"',
+          icon("more", 16),
+          attrs + ' class="track-menu-btn pr-icon-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="context" aria-label="Track options for ' + esc(t.name) + '" data-tooltip="Track options for ' + esc(t.name) + '" data-shortcut="Shift+F10"',
         ) +
-        '</div><div class="lane"' +
+        '</div></div><div class="lane' +
+        (selected ? " selected" : "") +
+        '"' +
         attrs +
+        dat("kind", t.kind) +
         ' data-width="' +
         width +
-        '" style="width:' +
+        '" style="--track:' +
+        color +
+        ";width:" +
         width +
         "px;--beat:" +
         zoom +
@@ -1643,7 +1796,9 @@ function renderTimeline() {
     button(
       "add-clip",
       "+ Clip",
-      track()?.kind === "audio" || !track() ? "disabled" : "",
+      track()?.kind === "audio" || !track()
+        ? 'disabled aria-describedby="reason-add-clip-audio" data-tooltip="Select a chord, instrument, or drum track to add a clip"'
+        : 'data-tooltip="Add a new clip to the selected track"',
     ) +
     button("ranges", "Loop range", 'aria-pressed="' + loopTools + '"') +
     button("pin-loop", loopPinned ? "Loop pinned" : "Pin loop", 'aria-pressed="' + loopPinned + '" title="Keep playback loop fixed when selecting other clips"') +
@@ -1653,10 +1808,10 @@ function renderTimeline() {
     SNAP_OPTIONS.map((o) => opt(o.mode, o.shortLabel, o.mode === snapMode)).join("") +
     "</select></label>" +
     '<span class="tool-sep" aria-hidden="true"></span>' +
-    button("zoom", "−", dat("amount", -8) + ' aria-label="Zoom out"') +
-    button("zoom", "+", dat("amount", 8) + ' aria-label="Zoom in"') +
-    button("fit-song", "Fit", 'title="Fit entire song (0)"') +
-    button("fit-selection", "Sel", (selectedClipIds.size ? "" : "disabled ") + 'title="Fit selected clip(s)"') +
+    button("zoom", icon("zoom-out", 16), dat("amount", -8) + ' class="pr-icon-btn" aria-label="Zoom out timeline" data-tooltip="Zoom out" data-shortcut="-"') +
+    button("zoom", icon("zoom-in", 16), dat("amount", 8) + ' class="pr-icon-btn" aria-label="Zoom in timeline" data-tooltip="Zoom in" data-shortcut="+"') +
+    button("fit-song", icon("fit", 16) + " Fit", 'data-tooltip="Fit entire song" data-shortcut="0"') +
+    button("fit-selection", "Sel", (selectedClipIds.size ? 'aria-label="Zoom to selected clips" data-tooltip="Fit selected clip(s)"' : 'disabled aria-label="Zoom to selected clips" aria-describedby="reason-fit-sel-empty" data-tooltip="Select at least one clip to zoom to selection"')) +
     '<span class="segmented" role="group" aria-label="Lane height">' +
     LANE_HEIGHTS.map((lh) =>
       button("lane-height", lh.label, dat("height", String(lh.px)) + ' aria-pressed="' + (Math.abs(laneHeight - lh.px) <= 6) + '" title="' + lh.title + '"'),
@@ -1713,11 +1868,14 @@ function renderTimeline() {
 
   const phX = co.tickToPx(tick());
   const recStripHtml = renderRecordingSetupStrip(project);
+  const overviewRow =
+    sectionBar || minimapHtml
+      ? '<div class="timeline-overview-row">' + sectionBar + minimapHtml + "</div>"
+      : "";
   return (
     tools +
     recStripHtml +
-    sectionBar +
-    minimapHtml +
+    overviewRow +
     '<div class="timeline-scroll" id="timeline-scroll"><div class="timeline" style="--lane-h:' +
     laneHeight +
     'px"><div class="track-head ruler-head"><span>Tracks (' +
@@ -1792,37 +1950,57 @@ function renderChords() {
     '<div id="chord-preview" class="note-preview">' +
     esc(info) +
     "</div>" +
-    '<div id="sequence-editor"><div class="sequence">' +
+    '<div id="sequence-editor"><div class="sequence" role="group" aria-label="Chord progression slots">' +
     sequence
-      .map((s, i) =>
-        button(
+      .map((tok, i) => {
+        const parsed = parseChordToken(tok);
+        const sym = parsed.symbol || tok;
+        const slashIdx = sym.indexOf("/");
+        const symHtml =
+          slashIdx > 0
+            ? '<span class="chord-pill-root">' + esc(sym.slice(0, slashIdx)) + '</span><span class="chord-pill-bass">' + esc(sym.slice(slashIdx)) + "</span>"
+            : '<span class="chord-pill-root">' + esc(sym) + "</span>";
+        const pillBeats = parsed.beats ?? beats;
+        const labelHtml =
+          '<span class="chord-pill-sym">' + symHtml + '</span>' +
+          '<span class="chord-pill-beats">' + esc(String(pillBeats)) + "b</span>";
+        return button(
           "pick-chord",
-          esc(s),
-          dat("index", i) + ' aria-pressed="' + (chordIndex === i) + '"',
-        ),
-      )
+          labelHtml,
+          dat("index", i) +
+            ' aria-pressed="' +
+            (chordIndex === i) +
+            '" aria-label="Slot ' +
+            (i + 1) +
+            ": " +
+            esc(sym) +
+            ", " +
+            pillBeats +
+            ' beats"',
+        );
+      })
       .join("") +
     "</div>" +
     (selected
-      ? '<div class="inline"><label>' +
+      ? '<div class="inline harmony-slot-bar"><label><span class="harmony-slot-name">' +
         esc(selected.symbol) +
-        ' beats<input type="number" min="0.125" step="0.125" max="32" id="duration" value="' +
+        '</span> beats<input type="number" min="0.125" step="0.125" max="32" id="duration" value="' +
         (selected.beats ?? beats) +
         '"></label>' +
         button(
           "earlier",
-          "‹",
-          'aria-label="Earlier" title="Move earlier"' +
+          "‹ Prev",
+          'aria-label="Move chord earlier" title="Move chord earlier"' +
             (!chordIndex ? " disabled" : ""),
         ) +
         button(
           "later",
-          "›",
-          'aria-label="Later" title="Move later"' +
+          "Next ›",
+          'aria-label="Move chord later" title="Move chord later"' +
             (chordIndex === sequence.length - 1 ? " disabled" : ""),
         ) +
-        button("copy-chord", "Copy") +
-        button("remove-chord", "×", 'aria-label="Remove chord"') +
+        button("copy-chord", "Dup", 'aria-label="Duplicate chord" title="Duplicate chord"') +
+        button("remove-chord", "×", 'aria-label="Remove chord" title="Remove chord"') +
         "</div>"
       : "") +
     "</div>" +
@@ -1899,40 +2077,74 @@ function renderEditor() {
     );
   const coEd = coord();
   const adjacentRight = t.clips.find((x) => x.id !== c.id && x.startTick === c.startTick + c.lengthTicks && x.kind === c.kind);
-  controls +=
-    '<div class="inline">' +
-    '<label>Clip name <input id="clip-name" maxlength="80" placeholder="' + esc(t.name) + '" value="' + esc(c.name ?? (c.kind === "chord" ? c.section ?? "" : "")) + '"></label>' +
-    '<label>Start (quarter beats) <input id="clip-start" type="number" step="0.25" min="0" value="' +
-    c.startTick / PPQ +
-    '"></label><label>Length (quarter beats) <input id="clip-length" type="number" min="0.25" step="0.25" value="' +
-    c.lengthTicks / PPQ +
-    '"></label>' +
-    '<span class="meter-note">' + esc(coEd.formatBarBeat(c.startTick) + " → " + coEd.formatBarBeat(c.startTick + c.lengthTicks)) + "</span>" +
-    button("duplicate", "Duplicate") +
-    button("duplicate-new-lane", "Dup → Lane", 'title="Duplicate selection onto a new compatible lane"') +
-    (adjacentRight ? button("rejoin-clip", "Rejoin", 'title="Rejoin with the adjacent clip right after this one"') : "") +
-    button("delete-clip", "Delete clip", 'class="danger"') +
-    "</div>";
   const matching = project.tracks.filter((x) => x.kind === t.kind);
-  controls +=
-    '<div class="inline">' +
-    button("split", "Split at playhead") +
-    button(
-      "trim-start",
-      "Trim start",
-      'title="Remove everything before the playhead in this clip"',
-    ) +
-    button(
-      "trim-end",
-      "Trim end",
-      'title="Remove everything after the playhead in this clip"',
-    ) +
-    (matching.length > 1
-      ? '<label>Move to <select id="clip-track">' +
-        matching.map((x) => opt(x.id, x.name, x.id === t.id)).join("") +
-        "</select></label>"
-      : "") +
-    "</div>";
+  if (c.kind === "midi") {
+    controls =
+      '<div class="inline editor-compact-meta">' +
+      '<label class="editor-meta-field">Track <input id="track-name" maxlength="200" value="' + esc(t.name) + '"></label>' +
+      (t.kind !== "drum"
+        ? '<label class="editor-meta-field">Sound <select id="instrument">' +
+          renderInstrumentOptionsHtml(t.instrument, false) +
+          "</select></label>" +
+          button("instrument-preview", icon("play") + " Hear sound", 'title="Preview this instrument through its current effects"')
+        : "") +
+      '<label class="editor-meta-field">Clip <input id="clip-name" maxlength="80" placeholder="' + esc(t.name) + '" value="' + esc(c.name ?? "") + '"></label>' +
+      '<span class="meter-note">' + esc(coEd.formatBarBeat(c.startTick) + " → " + coEd.formatBarBeat(c.startTick + c.lengthTicks)) + "</span>" +
+      '<details class="editor-more-actions"><summary>Track &amp; clip tools</summary><div class="editor-more-body">' +
+      '<div class="inline">' +
+      '<span class="color-swatches" role="group" aria-label="Track color">' +
+      TRACK_COLORS.map((hex) =>
+        '<button type="button" class="color-swatch" data-act="track-color"' +
+        dat("color", hex) +
+        ' style="--swatch-color:' + hex + '" aria-label="Track color ' + hex + '" aria-pressed="' + (tColor.toLowerCase() === hex.toLowerCase()) + '"></button>',
+      ).join("") +
+      "</span>" +
+      button("move-track-up", "↑", (tIdx <= 0 ? "disabled " : "") + 'aria-label="Move track up" title="Move track up"') +
+      button("move-track-down", "↓", (tIdx >= project.tracks.length - 1 ? "disabled " : "") + 'aria-label="Move track down" title="Move track down"') +
+      button("duplicate-track", "Copy track", 'title="Create a muted copy for comparison"') +
+      button("delete-track", "Delete track", 'class="danger"') +
+      "</div>" +
+      '<div class="inline">' +
+      '<label>Start (quarter beats) <input id="clip-start" type="number" step="0.25" min="0" value="' + c.startTick / PPQ + '"></label>' +
+      '<label>Length (quarter beats) <input id="clip-length" type="number" min="0.25" step="0.25" value="' + c.lengthTicks / PPQ + '"></label>' +
+      button("duplicate", "Duplicate") +
+      button("duplicate-new-lane", "Dup → Lane", 'title="Duplicate selection onto a new compatible lane"') +
+      (adjacentRight ? button("rejoin-clip", "Rejoin", 'title="Rejoin with the adjacent clip right after this one"') : "") +
+      button("delete-clip", "Delete clip", 'class="danger"') +
+      button("split", "Split at playhead") +
+      button("trim-start", "Trim start", 'title="Remove everything before the playhead in this clip"') +
+      button("trim-end", "Trim end", 'title="Remove everything after the playhead in this clip"') +
+      (matching.length > 1
+        ? '<label>Move to <select id="clip-track">' + matching.map((x) => opt(x.id, x.name, x.id === t.id)).join("") + "</select></label>"
+        : "") +
+      "</div></div></details>" +
+      "</div>";
+  } else {
+    controls +=
+      '<div class="inline">' +
+      '<label>Clip name <input id="clip-name" maxlength="80" placeholder="' + esc(t.name) + '" value="' + esc(c.name ?? (c.kind === "chord" ? c.section ?? "" : "")) + '"></label>' +
+      '<label>Start (quarter beats) <input id="clip-start" type="number" step="0.25" min="0" value="' +
+      c.startTick / PPQ +
+      '"></label><label>Length (quarter beats) <input id="clip-length" type="number" min="0.25" step="0.25" value="' +
+      c.lengthTicks / PPQ +
+      '"></label>' +
+      '<span class="meter-note">' + esc(coEd.formatBarBeat(c.startTick) + " → " + coEd.formatBarBeat(c.startTick + c.lengthTicks)) + "</span>" +
+      button("duplicate", "Duplicate") +
+      button("duplicate-new-lane", "Dup → Lane", 'title="Duplicate selection onto a new compatible lane"') +
+      (adjacentRight ? button("rejoin-clip", "Rejoin", 'title="Rejoin with the adjacent clip right after this one"') : "") +
+      button("delete-clip", "Delete clip", 'class="danger"') +
+      "</div>" +
+      '<div class="inline">' +
+      button("split", "Split at playhead") +
+      button("trim-start", "Trim start", 'title="Remove everything before the playhead in this clip"') +
+      button("trim-end", "Trim end", 'title="Remove everything after the playhead in this clip"') +
+      (matching.length > 1
+        ? '<label>Move to <select id="clip-track">' +
+          matching.map((x) => opt(x.id, x.name, x.id === t.id)).join("") +
+          "</select></label>"
+        : "") +
+      "</div>";
+  }
   let body = "";
   if (c.kind === "chord")
     body =
@@ -2046,7 +2258,7 @@ function renderMixer() {
     showAutomation: mixerShowAutomation,
     automationState: autoUi,
   }) + (selected
-    ? '<section class="panel"><h3>' + esc(selected.name) + '</h3>' + mixControls(selected) + '</section>'
+    ? '<details class="mixer-selected-details"><summary>Quick strip controls · ' + esc(selected.name) + '</summary>' + mixControls(selected) + '</details>'
     : '');
 }
 function activeDrumTarget(): { track: Track; clip: MidiClip } | null {
@@ -2067,19 +2279,30 @@ function renderBeats() {
     activeBar: seqActiveBar,
     swing: seqSwing,
     mutedPitches: seqMutedPitches,
+    focusLane: seqFocusLane,
+    focusStep: seqFocusStep,
   });
 }
 function renderArp() {
   const sel = clip();
+  const curTr = track();
   const chordTrack =
     sel?.kind === "chord"
-      ? track()
+      ? curTr
       : project.tracks.find((tr) => tr.kind === "chord" && tr.clips.length > 0);
-  return renderArpPanel(arpConfig, chordTrack?.name);
+  const canReplace = !!curTr && curTr.kind === "midi";
+  return renderArpPanel(arpConfig, chordTrack?.name, {
+    targetTrackName: canReplace ? curTr.name : undefined,
+    canReplace,
+  });
 }
 function renderStudio() {
   const selected = clip();
-  const tabs = ["Editor", "Sounds", "Beats", "Arp", "Mixer", "FX Rack", "Takes", "Guitar", "Backing"];
+  const tabGroups = [
+    ["Editor", "Beats", "Arp", "Guitar", "Backing"],
+    ["Sounds", "FX Rack", "Mixer"],
+    ["Takes"],
+  ];
   if (dock === "Harmony") dock = "Editor";
   const backingTools =
     '<section class="panel"><h2>Build a backing part</h2><p>Select a chord clip. Add a part, then edit its individual MIDI notes. Try keeping the same guide note while changing the chords.</p><div class="inline"><label>Guide note<select id="guide">' +
@@ -2129,14 +2352,9 @@ function renderStudio() {
     '<div class="heading-left">' +
     button("toggle-browser", "Browser", 'class="browser-toggle" aria-expanded="' + String(browserOpen) + '" aria-controls="studio-browser"') +
     '<h1>Arrangement</h1></div><div class="actions">' +
-    button("live-rig", "+ Guitar / Mic", 'class="daw-rig-launch" title="Plug in Guitar or Mic &amp; Record (R)"') +
-    button("add-track", "+ Guitar", dat("kind", "midi") + dat("instrument", "guitar") + dat("label", "Acoustic Guitar")) +
-    button("add-track", "+ Piano", dat("kind", "midi") + dat("instrument", "piano") + dat("label", "Piano")) +
-    button("add-track", "+ Synth", dat("kind", "midi") + dat("instrument", "synth") + dat("label", "Analog Synth")) +
-    button("add-track", "+ Bass", dat("kind", "midi") + dat("instrument", "bass") + dat("label", "Bass")) +
-    button("add-track", "+ Drums", dat("kind", "drum") + dat("instrument", "drums") + dat("label", "Drums")) +
-    button("add-track", "+ Chords", dat("kind", "chord")) +
-    button("import-sound", "+ Import WAV") +
+    button("add-track-menu", "+ Track ▾", 'class="add-track-chooser primary" aria-haspopup="menu" aria-expanded="false" aria-controls="context" title="Add an instrument, drum, or chord track"') +
+    button("live-rig", "Audio Input", 'class="daw-rig-launch" title="Plug in Guitar or Mic &amp; Record (R)"') +
+    button("import-sound", "Import WAV", 'title="Import a local WAV or audio file onto a new track"') +
     (sidebar ? "" : button("side", "Harmony")) +
     "</div></div>" +
     (studioReturnLessonId
@@ -2162,26 +2380,51 @@ function renderStudio() {
       : "") +
     '<section class="panel dock' +
     (dock ? "" : " is-collapsed") +
-    '"><div class="tabs">' +
-    tabs
-      .map((x) =>
-        button(
-          "dock",
-          x,
-          dat("name", x) + ' aria-pressed="' + (dock === x) + '"',
-        ),
+    '"><div class="tabs" role="tablist" aria-label="Studio lower dock">' +
+    tabGroups
+      .map((grp) =>
+        grp
+          .map((x) =>
+            button(
+              "dock",
+              x,
+              dat("name", x) +
+                ' role="tab" aria-selected="' +
+                String(dock === x) +
+                '" aria-pressed="' +
+                String(dock === x) +
+                '"',
+            ),
+          )
+          .join(""),
       )
-      .join("") +
+      .join('<span class="dock-tab-sep" aria-hidden="true"></span>') +
+    (dock
+      ? button(
+          "dock-size",
+          dockH >= 400 ? "Normal" : "Tall",
+          ' class="dock-size-btn" aria-pressed="' +
+            String(dockH >= 400) +
+            '" title="Toggle taller dock height for Mixer and FX Rack" aria-label="' +
+            (dockH >= 400 ? "Restore normal dock height" : "Expand dock height") +
+            '"',
+        )
+      : "") +
     button(
       "dock",
       dock ? "Collapse" : "Expand",
-      dat("name", dock ? "" : "Editor"),
+      dat("name", dock ? "" : lastDockTab || "Editor") +
+        ' class="dock-collapse-btn" aria-expanded="' +
+        String(Boolean(dock)) +
+        '" aria-label="' +
+        (dock ? "Collapse bottom dock" : "Expand bottom dock") +
+        '"',
     ) +
     "</div>" +
     (dock === "Editor"
       ? renderEditor()
       : dock === "Sounds"
-        ? renderSoundBrowser(INSTRUMENT_CATALOG, soundBrowserState, track()?.instrument, track()?.name)
+        ? renderSoundBrowser(INSTRUMENT_CATALOG, soundBrowserState, track()?.instrument, track()?.name, track()?.kind ?? null)
         : dock === "Beats"
         ? renderBeats()
         : dock === "Arp"
@@ -2199,7 +2442,7 @@ function renderStudio() {
                 : "") +
     "</section></div>" +
     (sidebar
-      ? '<div id="resizer" role="separator" aria-orientation="vertical" aria-valuemin="290" aria-valuemax="520" aria-valuenow="' +
+      ? '<div id="resizer" role="separator" aria-orientation="vertical" aria-valuemin="260" aria-valuemax="480" aria-valuenow="' +
         (parseInt(document.documentElement.style.getPropertyValue("--side")) ||
           336) +
         '" aria-label="Harmony panel width" tabindex="0"></div><aside>' +
@@ -2503,13 +2746,32 @@ function render() {
   $("main").className = view;
   const scroll = $("timeline-scroll")?.scrollLeft ?? 0,
     top = $("timeline-scroll")?.scrollTop ?? 0;
-  const mixerLeft = document.querySelector(".mixer-console")?.scrollLeft ?? 0;
+  const mixerLeft = (document.querySelector(".mixer-strips") ?? document.querySelector(".mixer-console"))?.scrollLeft ?? 0;
+  const prevRoll = document.querySelector<HTMLElement>(".roll-wrap");
+  const rollLeft = prevRoll?.scrollLeft ?? 0;
+  const rollTop = prevRoll?.scrollTop ?? 0;
   const navLeft = document.querySelector(".dock .tabs")?.scrollLeft ?? 0;
-  const prev = document.activeElement as HTMLElement;
+  dismissTooltip();
+  const prev = document.activeElement as HTMLElement | null;
+  const prevInMain = Boolean(prev && $("main").contains(prev));
+  const prevId = prevInMain ? (prev?.id || "") : "";
+  const prevAct = prevInMain ? (prev?.dataset?.act || "") : "";
+  const prevTrack = prevInMain ? (prev?.dataset?.track || "") : "";
+  const prevBus = prevInMain ? (prev?.dataset?.bus || "") : "";
+  const prevClip = prevInMain ? (prev?.dataset?.clip || "") : "";
+  const prevName = prevInMain ? (prev?.dataset?.name || "") : "";
+  const prevAmount = prevInMain ? (prev?.dataset?.amount || "") : "";
+  const prevHeight = prevInMain ? (prev?.dataset?.height || "") : "";
+  const prevMode = prevInMain ? (prev?.dataset?.mode || "") : "";
+  const prevShow = prevInMain ? (prev?.dataset?.show || "") : "";
+  const prevMod = prevInMain ? (prev?.dataset?.mod || "") : "";
+  const prevSlot = prevInMain ? (prev?.dataset?.slot || "") : "";
+  const prevDelta = prevInMain ? (prev?.dataset?.delta || "") : "";
+  const prevNote = prevInMain ? (prev?.dataset?.note || "") : "";
   const nodes = Array.from(
     $("main").querySelectorAll<HTMLElement>("input,button,select,summary"),
   );
-  const index = nodes.indexOf(prev);
+  const index = prev ? nodes.indexOf(prev) : -1;
   $("main").innerHTML =
     view === "studio"
       ? renderStudio()
@@ -2563,19 +2825,55 @@ function render() {
   }
   const nav = document.querySelector(".dock .tabs");
   if (nav) nav.scrollLeft = navLeft;
-  const mixer = document.querySelector(".mixer-console");
+  const mixer = document.querySelector(".mixer-strips") ?? document.querySelector(".mixer-console");
   if (mixer) mixer.scrollLeft = mixerLeft;
-  if (index >= 0) {
-    const next = $("main").querySelectorAll<HTMLElement>(
-      "input,button,select,summary",
-    )[index];
-    if (
-      next &&
-      next.outerHTML.split(">")[0].slice(0, 20) ===
-        prev.outerHTML.split(">")[0].slice(0, 20) &&
-      JSON.stringify(next.dataset) === JSON.stringify(prev.dataset)
-    )
-      next.focus({ preventScroll: true });
+  const nextRoll = document.querySelector<HTMLElement>(".roll-wrap");
+  if (nextRoll) { nextRoll.scrollLeft = rollLeft; nextRoll.scrollTop = rollTop; }
+  // The melody grid already restored the exact roving cell above. Generic action
+  // matching otherwise focuses the first pitch in the first column after every arrow.
+  if (prevInMain && prev && !prev.matches(".mel-cell")) {
+    const isFocusable = (el: HTMLElement | null): el is HTMLElement =>
+      Boolean(el && !(el as HTMLButtonElement).disabled && !el.hidden);
+    let restored: HTMLElement | null = null;
+    if (prevId) {
+      const byId = document.getElementById(prevId);
+      if (byId && $("main").contains(byId) && isFocusable(byId)) restored = byId;
+    }
+    if (!restored && prevAct) {
+      const candidates = Array.from(
+        $("main").querySelectorAll<HTMLElement>(`[data-act="${CSS.escape(prevAct)}"]`),
+      );
+      const exact = candidates.find(
+        (el) =>
+          (el.dataset.track || "") === prevTrack &&
+          (el.dataset.bus || "") === prevBus &&
+          (el.dataset.clip || "") === prevClip &&
+          (el.dataset.name || "") === prevName &&
+          (el.dataset.amount || "") === prevAmount &&
+          (el.dataset.height || "") === prevHeight &&
+          (el.dataset.mode || "") === prevMode &&
+          (el.dataset.show || "") === prevShow &&
+          (el.dataset.mod || "") === prevMod &&
+          (el.dataset.slot || "") === prevSlot &&
+          (el.dataset.delta || "") === prevDelta &&
+          (el.dataset.note || "") === prevNote,
+      );
+      if (isFocusable(exact ?? null)) restored = exact!;
+    }
+    if (!restored && index >= 0) {
+      const next = $("main").querySelectorAll<HTMLElement>(
+        "input,button,select,summary",
+      )[index];
+      if (
+        isFocusable(next ?? null) &&
+        next.outerHTML.split(">")[0].slice(0, 20) ===
+          prev.outerHTML.split(">")[0].slice(0, 20) &&
+        JSON.stringify(next.dataset) === JSON.stringify(prev.dataset)
+      ) {
+        restored = next;
+      }
+    }
+    if (restored) restored.focus({ preventScroll: true });
   }
   setHeader();
   renderTimer();
@@ -2735,6 +3033,8 @@ function fileName(s: string) {
 let songbookSaveInFlight = false;
 async function save() {
   if (!db || !writeQueue) {
+    saveError = true;
+    setHeader();
     const info = classifyStorageError(new Error("IndexedDB is unavailable"));
     showAppNotice(
       "Could not save to browser storage",
@@ -2750,6 +3050,7 @@ async function save() {
     const res = await writeQueue.enqueueSave({ project: p, revision: rev });
     if (sessionEpoch !== epoch || project.id !== p.id || !res.saved) return;
     stored = true;
+    saveError = false;
     lastSavedRevision = Math.max(lastSavedRevision, rev);
     lastSavedAt = res.savedAt;
     localSet("pr-last-project", p.id);
@@ -2764,6 +3065,8 @@ async function save() {
     }
   } catch (err) {
     if (sessionEpoch !== epoch) return;
+    saveError = true;
+    setHeader();
     const info = classifyStorageError(err);
     showAppNotice(
       "Save failed",
@@ -3039,11 +3342,31 @@ async function action(a: string, b: HTMLElement) {
       download(fileName(project.name) + ".mid", midi(project), "audio/midi");
       status("Exported audible instrument tracks");
       break;
+    case "dock-size": {
+      const [, maxDock] = dockBounds();
+      const curDock = parseInt(document.documentElement.style.getPropertyValue("--dock-h")) || defaultLayout().dock;
+      const nextDock = curDock >= 400 ? defaultLayout().dock : maxDock;
+      sizeDock(nextDock);
+      saveLayout();
+      render();
+      break;
+    }
     case "dock":
       stopAudition();
       dock = b.dataset.name ?? "Editor";
+      if (dock) lastDockTab = dock;
       render();
       break;
+    case "mobile-transport": {
+      const bar = document.querySelector("section.transport");
+      const btn = document.getElementById("transport-more-btn");
+      if (bar && btn) {
+        const open = bar.classList.toggle("mobile-transport-open");
+        btn.setAttribute("aria-expanded", String(open));
+        btn.textContent = open ? "Less" : "More";
+      }
+      break;
+    }
     case "ranges":
       loopTools = !loopTools;
       render();
@@ -3087,6 +3410,7 @@ async function action(a: string, b: HTMLElement) {
     }
     case "pick-chord":
       chordIndex = Number(b.dataset.index);
+      selectGuitarChordIndex(chordIndex, draft, clip());
       render();
       break;
     case "earlier":
@@ -3259,6 +3583,16 @@ async function action(a: string, b: HTMLElement) {
       const targetTick = Math.max(0, Math.round(co.tempo.secondsToTick(targetSec)));
       const recovered = trimClipLeft(c, targetTick, co.tempo);
       editClip(() => recovered, "Recovered trimmed audio start");
+      break;
+    }
+    case "add-track-menu": {
+      const menu = $("context");
+      if (!menu.hidden && contextReturnFocus === b) {
+        closeContextMenu(true);
+        break;
+      }
+      const rect = b.getBoundingClientRect();
+      openAddTrackMenu(rect.left, rect.bottom + 4, b);
       break;
     }
     case "track-menu": {
@@ -3810,9 +4144,9 @@ async function action(a: string, b: HTMLElement) {
           capo: st.capo,
           pattern: st.pattern,
           stepTicks: st.stepTicks,
-          ...(st.stepSpecs?.length ? { pickingSteps: st.stepSpecs } : {}),
-          ...(st.writtenSymbol ? { writtenSymbol: st.writtenSymbol } : {}),
-          ...(st.rootOverride ? { rootOverride: st.rootOverride } : {}),
+          pickingSteps: st.stepSpecs,
+          writtenSymbol: st.writtenSymbol ?? undefined,
+          rootOverride: st.rootOverride ?? undefined,
         };
         if (st.adoptedSymbol) next.symbol = st.adoptedSymbol;
         targetClip.chords[idx] = next;
@@ -3846,9 +4180,12 @@ async function action(a: string, b: HTMLElement) {
           for (const [i, ch] of targetClip.chords.entries()) {
             ch.pattern = st.pattern;
             ch.stepTicks = st.stepTicks;
+            ch.pickingSteps = st.stepSpecs;
             if (i === st.selected) {
               ch.frets = [...st.frets];
               ch.capo = st.capo;
+              ch.writtenSymbol = st.writtenSymbol ?? undefined;
+              ch.rootOverride = st.rootOverride ?? undefined;
               if (st.adoptedSymbol) ch.symbol = st.adoptedSymbol;
             } else if (!ch.frets) ch.capo = st.capo;
           }
@@ -3958,7 +4295,8 @@ async function action(a: string, b: HTMLElement) {
       const c = clip(), t = track();
       if (c?.kind !== "chord" || !t) throw Error("Select a chord clip first.");
       const targetSection = c.section?.trim().toLowerCase() ?? "";
-      let updatedClips = 0;
+      const updatedClips = t.clips.filter(cl => cl.kind === "chord" && (targetSection
+        ? cl.section?.trim().toLowerCase() === targetSection : cl.id === c.id)).length;
       editTrack(
         t.id,
         (tr) => {
@@ -3969,21 +4307,24 @@ async function action(a: string, b: HTMLElement) {
               ? (cl.section?.trim().toLowerCase() ?? "") === targetSection
               : cl.id === c.id;
             if (!matches) continue;
-            updatedClips++;
             for (const [i, ch] of cl.chords.entries()) {
               ch.pattern = st.pattern;
               ch.stepTicks = st.stepTicks;
-              if (st.stepSpecs?.length) ch.pickingSteps = st.stepSpecs;
+              ch.pickingSteps = st.stepSpecs;
               if (cl.id === c.id && i === st.selected) {
                 ch.frets = [...st.frets];
                 ch.capo = st.capo;
+                ch.writtenSymbol = st.writtenSymbol ?? undefined;
+                ch.rootOverride = st.rootOverride ?? undefined;
                 if (st.adoptedSymbol) ch.symbol = st.adoptedSymbol;
               }
             }
           }
         },
-        `Applied guitar pattern to section (${updatedClips || 1} clip${updatedClips === 1 ? "" : "s"})`,
+        `Applied guitar pattern to section (${updatedClips} clip${updatedClips === 1 ? "" : "s"})`,
       );
+      const updated = clip();
+      if (updated?.kind === "chord") draft = chordDraft(updated, beats);
       render();
       break;
     }
@@ -3999,6 +4340,7 @@ async function action(a: string, b: HTMLElement) {
         current.capo = st.capo;
         current.pattern = st.pattern;
         current.stepTicks = st.stepTicks;
+        current.pickingSteps = st.stepSpecs;
         if (st.adoptedSymbol) current.symbol = st.adoptedSymbol;
       }
       const tr = guitarTrackFromClip(source, {
@@ -4088,7 +4430,7 @@ async function action(a: string, b: HTMLElement) {
     case "midi-transpose": {
       const c = clip();
       if (c?.kind !== "midi" || track()?.kind === "drum") return;
-      const amount = Number(b.dataset.amount);
+      const amount = Number(b.dataset.semitones ?? b.dataset.amount);
       if (!Number.isInteger(amount) || !amount) return;
       editClip(
         () => transposeMidiClip(c, amount),
@@ -4408,8 +4750,102 @@ async function action(a: string, b: HTMLElement) {
       status("Created " + label + " MIDI track.");
       break;
     }
+    case "arp-preview": {
+      const sel = clip();
+      let sourceChord = sel?.kind === "chord" ? sel : undefined;
+      if (!sourceChord) {
+        for (const tr of project.tracks) {
+          if (tr.kind === "chord") {
+            const first = tr.clips.find((c): c is ChordClip => c.kind === "chord");
+            if (first) { sourceChord = first; break; }
+          }
+        }
+      }
+      if (!sourceChord) {
+        status("Add a Chord track first to preview the arpeggiator.");
+        break;
+      }
+      const previewClip = generateArpClip(sourceChord, arpConfig, "__arp_preview__");
+      const previewNotes = previewClip.notes.slice(0, 16);
+      const s = ensureSink();
+      const tempo = new TempoMap(project.tempoMap);
+      void s.resume().then(() => {
+        const now = s.ctx.currentTime + 0.02;
+        const baseSec = tempo.tickToSeconds(previewClip.startTick);
+        for (const n of previewNotes) {
+          const t0 = now + Math.max(0, tempo.tickToSeconds(previewClip.startTick + n.tick) - baseSec);
+          const dur = Math.max(0.06, tempo.secondsBetween(previewClip.startTick + n.tick, previewClip.startTick + n.tick + n.durationTicks));
+          s.schedule(
+            { kind: "note", tick: n.tick, durationTicks: n.durationTicks, pitch: n.pitch, velocity: n.velocity, trackId: "__arp_preview__", instrument: arpConfig.instrument, drum: false, gainDb: -5, pan: 0 },
+            t0,
+            dur,
+          );
+        }
+      }).catch(() => {});
+      status("Previewing " + previewNotes.length + " notes (" + arpConfig.instrument + ") — project unchanged.");
+      break;
+    }
+    case "arp-replace": {
+      const targetTr = track();
+      if (!targetTr || targetTr.kind !== "midi") {
+        status("Select a MIDI track first to replace its clips.");
+        break;
+      }
+      const sel = clip();
+      let sourceChord = sel?.kind === "chord" ? sel : undefined;
+      if (!sourceChord) {
+        for (const tr of project.tracks) {
+          if (tr.kind === "chord") {
+            const first = tr.clips.find((c): c is ChordClip => c.kind === "chord");
+            if (first) { sourceChord = first; break; }
+          }
+        }
+      }
+      if (!sourceChord) {
+        status("Add a Chord track first so the Arpeggiator has chords to follow.");
+        break;
+      }
+      const generated = generateArpClip(sourceChord, arpConfig, makeId());
+      change((p) => {
+        const tr = p.tracks.find((x) => x.id === targetTr.id);
+        if (!tr) return;
+        tr.instrument = arpConfig.instrument;
+        tr.clips = [generated];
+        clipId = generated.id;
+      }, "Replaced " + targetTr.name + " with Arp");
+      status("Replaced " + targetTr.name + " with generated pattern.");
+      break;
+    }
+    case "seq-preview-bar": {
+      const dt = activeDrumTarget();
+      if (!dt) break;
+      const specs = computeClipBarSpecs(dt.clip.startTick, dt.clip.lengthTicks, project.timeSignatures);
+      const spec = specs[Math.max(0, Math.min(specs.length - 1, seqActiveBar))];
+      if (!spec) break;
+      const barNotes = dt.clip.notes.filter(
+        (n) => !seqMutedPitches.has(n.pitch) && n.tick >= spec.barStartRelTick && n.tick < spec.barStartRelTick + spec.barLengthTicks,
+      );
+      const s = ensureSink();
+      const tempo = new TempoMap(project.tempoMap);
+      void s.resume().then(() => {
+        const now = s.ctx.currentTime + 0.02;
+        const barStartAbs = dt.clip.startTick + spec.barStartRelTick;
+        const baseSec = tempo.tickToSeconds(barStartAbs);
+        for (const n of barNotes) {
+          const abs = dt.clip.startTick + n.tick;
+          const t0 = now + Math.max(0, tempo.tickToSeconds(abs) - baseSec);
+          s.schedule(
+            { kind: "note", tick: n.tick, durationTicks: n.durationTicks, pitch: n.pitch, velocity: n.velocity, trackId: "__seq_preview__", instrument: "drums", drum: true, gainDb: -4, pan: 0 },
+            t0,
+            0.16,
+          );
+        }
+      }).catch(() => {});
+      status("Previewing Bar " + (seqActiveBar + 1) + " (" + barNotes.length + " hits) — project unchanged.");
+      break;
+    }
     case "page":
-      page += Number(b.dataset.amount);
+      page = Math.max(0, page + (Number(b.dataset.dir ?? b.dataset.amount) || 0));
       render();
       break;
     case "lesson-mode":
@@ -4835,6 +5271,7 @@ async function action(a: string, b: HTMLElement) {
           ));
         }
       }
+      markEarPlaying(b, earLab.current.playback);
       status("Playing Ear Lab example…");
       break;
     }
@@ -4875,6 +5312,11 @@ async function action(a: string, b: HTMLElement) {
       if (qid && Number.isInteger(choice) && qs.length > 0) {
         quizSessions[selectedLesson] = answerQuizQuestion(getQuizSession(selectedLesson), qid, choice);
         render();
+        const fb = document.querySelector<HTMLElement>(".lq-explanation, .lq-btn--next, [data-act='quiz-next']");
+        if (fb) {
+          if (!fb.hasAttribute("tabindex") && fb.tagName !== "BUTTON") fb.tabIndex = -1;
+          fb.focus({ preventScroll: true });
+        }
       }
       break;
     }
@@ -4891,12 +5333,24 @@ async function action(a: string, b: HTMLElement) {
         }
       }
       render();
+      const targetEl = document.querySelector<HTMLElement>(
+        next.completed ? ".lq-summary__headline, .lq-summary" : ".lq-question, .lq-option"
+      );
+      if (targetEl) {
+        if (!targetEl.hasAttribute("tabindex") && targetEl.tagName !== "BUTTON") targetEl.tabIndex = -1;
+        targetEl.focus({ preventScroll: true });
+      }
       break;
     }
     case "quiz-prev": {
       if (!selectedLesson) break;
       quizSessions[selectedLesson] = prevQuizQuestion(getQuizSession(selectedLesson));
       render();
+      const qEl = document.querySelector<HTMLElement>(".lq-question, .lq-option");
+      if (qEl) {
+        if (!qEl.hasAttribute("tabindex") && qEl.tagName !== "BUTTON") qEl.tabIndex = -1;
+        qEl.focus({ preventScroll: true });
+      }
       break;
     }
     case "quiz-jump": {
@@ -4905,6 +5359,11 @@ async function action(a: string, b: HTMLElement) {
       if (Number.isInteger(idx)) {
         quizSessions[selectedLesson] = jumpToQuizQuestion(getQuizSession(selectedLesson), idx);
         render();
+        const qEl = document.querySelector<HTMLElement>(".lq-question, .lq-option");
+        if (qEl) {
+          if (!qEl.hasAttribute("tabindex") && qEl.tagName !== "BUTTON") qEl.tabIndex = -1;
+          qEl.focus({ preventScroll: true });
+        }
       }
       break;
     }
@@ -4913,6 +5372,15 @@ async function action(a: string, b: HTMLElement) {
       const qs = getLessonQuiz(selectedLesson);
       quizSessions[selectedLesson] = retryMissedQuestions(getQuizSession(selectedLesson), qs);
       render();
+      break;
+    }
+    case "quiz-top": {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      const headingEl = document.querySelector<HTMLElement>("main#main.lessons h1");
+      if (headingEl) {
+        headingEl.tabIndex = -1;
+        headingEl.focus({ preventScroll: true });
+      }
       break;
     }
     case "quiz-restart": {
@@ -4968,30 +5436,30 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "fet-play-full": {
-      await playEarEvents(fetState.current.cadenceAndNotePlayback, `Playing ${fetState.current.cadenceLabel} + target note…`);
+      await playEarEvents(fetState.current.cadenceAndNotePlayback, `Playing ${fetState.current.cadenceLabel} + target note…`, b);
       break;
     }
     case "fet-play-note": {
-      await playEarEvents(fetState.current.noteOnlyPlayback, "Replaying target note…");
+      await playEarEvents(fetState.current.noteOnlyPlayback, "Replaying target note…", b);
       break;
     }
     case "fet-play-resolution": {
-      await playEarEvents(fetState.current.resolutionPlayback, `Resolving ${fetState.current.targetDegree.resolutionLabel}…`);
+      await playEarEvents(fetState.current.resolutionPlayback, `Resolving ${fetState.current.targetDegree.resolutionLabel}…`, b);
       break;
     }
     case "fet-preview-cadence":
     case "fet-play-context": {
-      await playEarEvents(fetState.current.cadenceOnlyPlayback, "Playing cadence context only…");
+      await playEarEvents(fetState.current.cadenceOnlyPlayback, "Playing cadence context only…", b);
       break;
     }
     case "fet-play-mistake": {
       const cmp = buildMistakenComparisonPlayback(fetState.current, fetState.lastChoiceId ?? "");
-      await playEarEvents(cmp.mistakenPlayback, "Playing your picked degree against the same cadence…");
+      await playEarEvents(cmp.mistakenPlayback, "Playing your picked degree against the same cadence…", b);
       break;
     }
     case "fet-play-correct": {
       const cmp = buildMistakenComparisonPlayback(fetState.current, fetState.lastChoiceId ?? "");
-      await playEarEvents(cmp.correctPlayback, "Playing the actual degree against the same cadence…");
+      await playEarEvents(cmp.correctPlayback, "Playing the actual degree against the same cadence…", b);
       break;
     }
     case "fet-play-deg4-i": {
@@ -5174,6 +5642,7 @@ async function action(a: string, b: HTMLElement) {
     }
     case "ss-open": {
       smartSearchOpen = true;
+      stopAudition();
       renderSmartSearchHost(true);
       break;
     }
@@ -5186,19 +5655,33 @@ async function action(a: string, b: HTMLElement) {
     case "ss-clear": {
       smartSearchQuery = "";
       smartSearchFilter = "all";
+      smartSearchSelectedKey = null;
+      stopAudition();
       renderSmartSearchHost(true);
       break;
     }
     case "ss-filter": {
       const f = (b.dataset.filter ?? "all") as SearchCategoryFilter;
       smartSearchFilter = f;
-      renderSmartSearchHost(true);
+      smartSearchSelectedKey = null;
+      stopAudition();
+      renderSmartSearchHost(false, `.ss-filter-pill[data-filter="${f}"]`);
       break;
     }
     case "ss-prompt": {
       smartSearchQuery = b.dataset.query ?? "";
       smartSearchFilter = "all";
+      smartSearchSelectedKey = null;
+      stopAudition();
       renderSmartSearchHost(true);
+      break;
+    }
+    case "ss-select-result": {
+      const key = b.dataset.ssKey ?? null;
+      if (key) {
+        smartSearchSelectedKey = key;
+        renderSmartSearchHost(false, `.ss-row-select[data-ss-key="${CSS.escape(key)}"]`);
+      }
       break;
     }
     case "ss-audition": {
@@ -5209,6 +5692,7 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "ss-use-instrument": {
+      stopAudition();
       const inst = b.dataset.instrument ?? "piano";
       const meta = getInstrumentMeta(inst);
       const cur = track();
@@ -5228,10 +5712,11 @@ async function action(a: string, b: HTMLElement) {
       smartSearchOpen = false;
       renderSmartSearchHost();
       switchView("studio");
-      status("Loaded sound: " + meta.label);
+      status("Applied " + meta.label + " to " + (track()?.name ?? "track"));
       break;
     }
     case "ss-add-instrument": {
+      stopAudition();
       const inst = b.dataset.instrument ?? "piano";
       const meta = getInstrumentMeta(inst);
       const nt = makeTrack(meta.isDrum ? "drum" : "midi", project.tracks.length, undefined, {
@@ -5250,6 +5735,7 @@ async function action(a: string, b: HTMLElement) {
     case "ss-apply-custom":
     case "ss-new-track-recipe":
     case "ss-apply-recipe": {
+      stopAudition();
       const rig = a.endsWith("custom") ? lastSmartSearchResponse?.aiSuggestion
         : TONE_RECIPES.find(r => r.id === b.dataset.recipe);
       if (!rig) break;
@@ -5279,6 +5765,7 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "ss-load-chords": {
+      stopAudition();
       const rec = TONE_RECIPES.find((r) => r.id === b.dataset.recipe);
       if (!rec?.progression) break;
       const parsed = parseProgression(rec.progression);
@@ -5319,6 +5806,7 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "ss-open-lesson": {
+      stopAudition();
       const lessonId = b.dataset.lesson ?? "";
       showSessions = false;
       selectedLesson = lessonId;
@@ -5329,6 +5817,7 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "ss-open-session": {
+      stopAudition();
       const sessId = b.dataset.session ?? "";
       sessionLibrary.openSession(sessId);
       showSessions = true;
@@ -5417,23 +5906,42 @@ async function action(a: string, b: HTMLElement) {
       render();
       break;
     }
+    case "sb-clear-search": {
+      stopAudition();
+      soundBrowserState = { ...soundBrowserState, query: "" };
+      render();
+      document.getElementById("sound-browser-search")?.focus({ preventScroll: true });
+      break;
+    }
     case "sb-ab-commit": {
+      stopAudition();
       const ab = soundBrowserState.abCompare;
       if (!ab) break;
       const meta = getInstrumentMeta(ab.candidateId);
       const cur = track();
+      let msg = "";
       if (cur && cur.kind !== "audio" && Boolean(meta.isDrum) === (cur.kind === "drum")) {
         change((p) => {
           const t = p.tracks.find((tr) => tr.id === cur.id);
           if (t) t.instrument = meta.id;
         }, "Set instrument to " + meta.label);
+        msg = "Applied " + meta.label + " to " + cur.name + " after A/B compare";
+      } else {
+        const nt = makeTrack(meta.isDrum ? "drum" : "midi", project.tracks.length, undefined, {
+          name: meta.label,
+          instrument: meta.id,
+        });
+        change((p) => p.tracks.push(nt), "Added " + meta.label + " track");
+        setSelection(nt.id);
+        msg = "Created " + meta.label + " track after A/B compare";
       }
       soundBrowserState = { ...soundBrowserState, abCompare: null };
       render();
-      status("Assigned " + meta.label + " after A/B compare");
+      status(msg);
       break;
     }
     case "sb-ab-cancel": {
+      stopAudition();
       soundBrowserState = { ...soundBrowserState, abCompare: null };
       render();
       break;
@@ -5502,7 +6010,11 @@ async function action(a: string, b: HTMLElement) {
       const step = Number(b.dataset.step);
       if (Number.isFinite(pitch) && Number.isFinite(step)) {
         const beforeCount = melodyState.notes.length;
-        melodyState = toggleMelodyNoteAt(melodyState, pitch, step, 2);
+        melodyState = {
+          ...toggleMelodyNoteAt(melodyState, pitch, step, 2),
+          inspectedPitch: pitch,
+          inspectorDismissed: false,
+        };
         if (melodyState.notes.length >= beforeCount) void auditionMelodyPitch(pitch);
         render();
       }
@@ -5512,7 +6024,13 @@ async function action(a: string, b: HTMLElement) {
       const noteId = b.dataset.note ?? b.dataset.noteId ?? "";
       const found = melodyState.notes.find((n) => n.id === noteId);
       if (found) {
-        melodyState = { ...melodyState, selectedNoteId: found.id, selectedStep: found.startStep };
+        melodyState = {
+          ...melodyState,
+          selectedNoteId: found.id,
+          selectedStep: found.startStep,
+          inspectedPitch: found.pitch,
+          inspectorDismissed: false,
+        };
         void auditionMelodyPitch(found.pitch);
         render();
       }
@@ -5521,9 +6039,22 @@ async function action(a: string, b: HTMLElement) {
     case "mel-select-chord": {
       const step = Number(b.dataset.step);
       if (Number.isFinite(step)) {
-        melodyState = { ...melodyState, selectedStep: step, selectedNoteId: null };
+        melodyState = { ...melodyState, selectedStep: step, selectedNoteId: null, inspectorDismissed: false };
         render();
       }
+      break;
+    }
+    case "mel-dismiss-inspector": {
+      const winY = window.scrollY;
+      const mainTop = $("main").scrollTop;
+      melodyState = { ...melodyState, inspectorDismissed: true };
+      render();
+      $("main").scrollTop = mainTop;
+      window.scrollTo({ top: winY, behavior: "instant" as ScrollBehavior });
+      const restoreTarget =
+        document.querySelector<HTMLElement>('.mel-note-body[aria-pressed="true"]') ??
+        document.querySelector<HTMLElement>('.mel-cell[tabindex="0"]');
+      restoreTarget?.focus({ preventScroll: true });
       break;
     }
     case "mel-note-left":
@@ -5739,7 +6270,16 @@ async function action(a: string, b: HTMLElement) {
         status("Add some notes to the Melody grid first.");
         break;
       }
-      const extracted = extractChordBlocksFromProject(project, trackId, clipId, melodyState.stepTicks);
+      const commitClipId =
+        melodyState.activeHarmonySlot === "B" && melodyState.compareClipId
+          ? melodyState.compareClipId
+          : (melodyState.sectionClipId ?? clipId);
+      const extracted = extractChordBlocksFromProject(
+        project,
+        melodyState.sectionTrackId ?? trackId,
+        commitClipId,
+        melodyState.stepTicks,
+      );
       const midiClip = melodyNotesToMidiClip(
         melodyState.notes,
         melodyState.stepTicks,
@@ -5803,17 +6343,23 @@ document.addEventListener("click", (e) => {
   if (pad) {
     const step = Number(pad.dataset.step);
     const pitch = Number(pad.dataset.pitch);
+    const laneId = pad.dataset.lane ?? seqFocusLane;
     const dt = activeDrumTarget();
     if (dt && Number.isInteger(step) && Number.isFinite(pitch)) {
+      seqFocusLane = laneId;
+      seqFocusStep = step;
       const specs = computeClipBarSpecs(dt.clip.startTick, dt.clip.lengthTicks, project.timeSignatures);
       const spec = specs[Math.max(0, Math.min(specs.length - 1, seqActiveBar))];
       const nextClip = toggleDrumStepInClip(dt.clip, spec, pitch, step, seqSwing, e.shiftKey);
-      const hitNow = nextClip.notes.some((n) => n.pitch === pitch && n.tick >= spec.barStartRelTick + step * spec.stepTicks && n.tick < spec.barStartRelTick + (step + 1) * spec.stepTicks + 50);
-      if (hitNow && !seqMutedPitches.has(pitch)) {
+      const hitNote = nextClip.notes.find((n) => n.pitch === pitch && n.tick >= spec.barStartRelTick + step * spec.stepTicks && n.tick < spec.barStartRelTick + (step + 1) * spec.stepTicks + 50);
+      const newVel = hitNote?.velocity ?? 0;
+      const stateWord = newVel === 0 ? "Off" : newVel < 80 ? "Ghost" : newVel < 110 ? "Struck" : "Accented";
+      const laneName = pad.closest(".seq-lane")?.querySelector(".seq-lane-text strong")?.textContent?.trim() || laneId;
+      if (newVel > 0 && !seqMutedPitches.has(pitch)) {
         const s = ensureSink();
         void s.resume().then(() => {
           s.schedule(
-            { kind: "note", tick: 0, durationTicks: 120, pitch, velocity: e.shiftKey ? 72 : 104, trackId: dt.track.id, instrument: "drums", drum: true, gainDb: -4, pan: 0 },
+            { kind: "note", tick: 0, durationTicks: 120, pitch, velocity: newVel, trackId: dt.track.id, instrument: "drums", drum: true, gainDb: -4, pan: 0 },
             s.ctx.currentTime + 0.005,
             0.16,
           );
@@ -5824,6 +6370,8 @@ document.addEventListener("click", (e) => {
         const idx = tr?.clips.findIndex((x) => x.id === dt.clip.id) ?? -1;
         if (tr && idx >= 0) tr.clips[idx] = nextClip;
       }, "Edited drum step");
+      status(`${laneName}, Bar ${seqActiveBar + 1}, Step ${step + 1}: ${stateWord}`);
+      document.querySelector<HTMLElement>(`.seq-pad[data-lane="${laneId}"][data-step="${step}"]`)?.focus({ preventScroll: true });
     }
     return;
   }
@@ -5884,6 +6432,8 @@ document.addEventListener("input", (e) => {
   const x = e.target as HTMLInputElement;
   if (x.id === "smart-search-input") {
     smartSearchQuery = x.value;
+    smartSearchSelectedKey = null;
+    stopAudition();
     renderSmartSearchHost(false);
     return;
   }
@@ -6139,6 +6689,8 @@ document.addEventListener("change", (e) => {
     } else if (x.id === "velocity") {
       velocity = clamp(Math.round(Number(x.value)), 1, 127);
       x.value = String(velocity);
+      const lblSpan = x.parentElement?.querySelector("span");
+      if (lblSpan) lblSpan.textContent = String(velocity);
     } else if (x.id === "note-length") {
       noteSteps = Number(x.value);
     } else if (x.id === "lesson-category") {
@@ -6504,24 +7056,54 @@ setupRecording({
   status,
   sink: () => sink,
 });
-function showContextMenu(itemsHtml: string, x: number, y: number, returnFocus: HTMLElement | null) {
+let contextReturnSelector: string | null = null;
+function showContextMenu(itemsHtml: string, x: number, y: number, returnFocus: HTMLElement | null, returnSelector?: string) {
+  if (contextReturnFocus?.hasAttribute("aria-expanded")) {
+    contextReturnFocus.setAttribute("aria-expanded", "false");
+  }
   contextReturnFocus = returnFocus;
+  contextReturnSelector = returnSelector ?? null;
+  if (returnFocus?.hasAttribute("aria-expanded")) {
+    returnFocus.setAttribute("aria-expanded", "true");
+  }
   const menu = $("context");
   menu.setAttribute("role", "menu");
   menu.innerHTML = itemsHtml;
   menu.hidden = false;
   menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + "px";
   menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + "px";
-  menu.querySelector<HTMLButtonElement>("button")?.focus();
+  menu.querySelector<HTMLButtonElement>('button[role="menuitem"]')?.focus();
 }
 function closeContextMenu(restoreFocus = false) {
   const menu = $("context");
   if (menu.hidden) return;
   menu.hidden = true;
-  if (restoreFocus && contextReturnFocus?.isConnected) {
-    contextReturnFocus.focus({ preventScroll: true });
+  if (contextReturnFocus?.hasAttribute("aria-expanded")) {
+    contextReturnFocus.setAttribute("aria-expanded", "false");
+  }
+  if (restoreFocus) {
+    const target =
+      (contextReturnFocus?.isConnected ? contextReturnFocus : null) ??
+      (contextReturnSelector ? document.querySelector<HTMLElement>(contextReturnSelector) : null);
+    target?.focus({ preventScroll: true });
   }
   contextReturnFocus = null;
+  contextReturnSelector = null;
+}
+function openAddTrackMenu(x: number, y: number, trigger: HTMLElement | null) {
+  const html =
+    '<div class="context-group-label" role="presentation">Instruments</div>' +
+    button("add-track", icon("guitar", 14) + " Acoustic Guitar", 'role="menuitem" ' + dat("kind", "midi") + dat("instrument", "guitar") + dat("label", "Acoustic Guitar")) +
+    button("add-track", icon("piano", 14) + " Piano", 'role="menuitem" ' + dat("kind", "midi") + dat("instrument", "piano") + dat("label", "Piano")) +
+    button("add-track", icon("synth", 14) + " Analog Synth", 'role="menuitem" ' + dat("kind", "midi") + dat("instrument", "synth") + dat("label", "Analog Synth")) +
+    button("add-track", icon("bass", 14) + " Bass", 'role="menuitem" ' + dat("kind", "midi") + dat("instrument", "bass") + dat("label", "Bass")) +
+    '<div class="context-group-label" role="presentation">Rhythm &amp; Harmony</div>' +
+    button("add-track", icon("drums", 14) + " Drums", 'role="menuitem" ' + dat("kind", "drum") + dat("instrument", "drums") + dat("label", "Drums")) +
+    button("add-track", icon("chord", 14) + " Chord Track", 'role="menuitem" ' + dat("kind", "chord")) +
+    '<div class="context-group-label" role="presentation">Audio</div>' +
+    button("live-rig", icon("mic", 14) + " Audio Input (Guitar / Mic)", 'role="menuitem"') +
+    button("import-sound", icon("audio", 14) + " Import WAV / Audio", 'role="menuitem"');
+  showContextMenu(html, x, y, trigger, '[data-act="add-track-menu"]');
 }
 function openClipContextMenu(tId: string, cId: string, x: number, y: number, trigger: HTMLElement | null) {
   if (!selectedClipIds.has(cId)) {
@@ -6557,7 +7139,8 @@ function openTrackContextMenu(tId: string, x: number, y: number, trigger: HTMLEl
     ["duplicate-track", "Duplicate track", ""],
     ["delete-track", "Delete track", 'class="danger"'],
   ];
-  showContextMenu(items.map(([a, label, extra]) => button(a, label, 'role="menuitem" ' + extra)).join(""), x, y, trigger);
+  const returnSel = trigger?.matches(".track-menu-btn") ? `[data-act="track-menu"][data-track="${CSS.escape(tId)}"]` : `.track-head[data-track="${CSS.escape(tId)}"]`;
+  showContextMenu(items.map(([a, label, extra]) => button(a, label, 'role="menuitem" ' + extra)).join(""), x, y, trigger, returnSel);
 }
 document.addEventListener("contextmenu", (e) => {
   const clipEl = (e.target as Element).closest<HTMLElement>(".clip");
@@ -6573,12 +7156,37 @@ document.addEventListener("contextmenu", (e) => {
   }
 });
 document.addEventListener("click", (e) => {
-  $("context").hidden = true;
+  if (!(e.target as Element).closest('[data-act="track-menu"], [data-act="add-track-menu"]')) {
+    closeContextMenu(false);
+  }
   if (!(e.target as Element).closest("summary"))
     document.querySelector(".menu")?.removeAttribute("open");
 });
+$("context").addEventListener("keydown", (e) => {
+  const menu = $("context");
+  if (menu.hidden) return;
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'));
+  if (!items.length) return;
+  const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    items[(idx + 1) % items.length].focus();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    items[(idx - 1 + items.length) % items.length].focus();
+  } else if (e.key === "Home") {
+    e.preventDefault();
+    items[0].focus();
+  } else if (e.key === "End") {
+    e.preventDefault();
+    items[items.length - 1].focus();
+  } else if (e.key === "Tab") {
+    closeContextMenu(false);
+  }
+});
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (document.querySelector("dialog[open]")) return;
     if (smartSearchOpen) {
       e.preventDefault();
       smartSearchOpen = false;
@@ -6593,6 +7201,27 @@ document.addEventListener("keydown", (e) => {
     if (!$("context").hidden) {
       e.preventDefault();
       closeContextMenu(true);
+      return;
+    }
+    const topBar = document.querySelector<HTMLElement>("header.top");
+    if (topBar?.classList.contains("mobile-nav-open")) {
+      e.preventDefault();
+      topBar.classList.remove("mobile-nav-open");
+      const mobileBtn = document.getElementById("mobile-menu-btn");
+      mobileBtn?.setAttribute("aria-expanded", "false");
+      mobileBtn?.focus({ preventScroll: true });
+      return;
+    }
+    const transportBar = document.querySelector<HTMLElement>("section.transport");
+    if (transportBar?.classList.contains("mobile-transport-open")) {
+      e.preventDefault();
+      transportBar.classList.remove("mobile-transport-open");
+      const moreBtn = document.getElementById("transport-more-btn");
+      if (moreBtn) {
+        moreBtn.setAttribute("aria-expanded", "false");
+        moreBtn.textContent = "More";
+        moreBtn.focus({ preventScroll: true });
+      }
       return;
     }
     document.querySelector(".menu")?.removeAttribute("open");
@@ -6621,8 +7250,34 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (smartSearchOpen) {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      const inInput = target.id === "smart-search-input";
+      const inRow = Boolean(target.closest(".ss-row"));
+      if (inInput || inRow) {
+        const resp = lastSmartSearchResponse;
+        const keys = resp ? getSmartSearchEntryKeys(resp) : [];
+        if (keys.length > 0) {
+          e.preventDefault();
+          const focusedKey = target.closest<HTMLElement>("[data-ss-row]")?.dataset.ssRow ?? smartSearchSelectedKey;
+          const curIdx = focusedKey ? keys.indexOf(focusedKey) : 0;
+          const delta = e.key === "ArrowDown" ? 1 : -1;
+          const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + keys.length) % keys.length;
+          const nextKey = keys[nextIdx];
+          smartSearchSelectedKey = nextKey;
+          if (inRow) {
+            renderSmartSearchHost(false, `.ss-row-select[data-ss-key="${CSS.escape(nextKey)}"]`);
+          } else {
+            renderSmartSearchHost(false);
+            document
+              .querySelector<HTMLElement>(`.ss-row[data-ss-row="${CSS.escape(nextKey)}"]`)
+              ?.scrollIntoView({ block: "nearest" });
+          }
+        }
+      }
+      return;
+    }
     if (e.key === "Tab") {
-      const stops = Array.from(document.querySelectorAll<HTMLElement>("#smart-search-modal :is(input,button,a[href]):not(:disabled)")).filter(el => el.getClientRects().length);
+      const stops = Array.from(document.querySelectorAll<HTMLElement>("#smart-search-modal :is(input,button,a[href],summary):not(:disabled)")).filter(el => el.getClientRects().length);
       const index = stops.indexOf(target);
       if (index < 0 || (e.shiftKey ? index === 0 : index === stops.length - 1)) {
         e.preventDefault();
@@ -6630,6 +7285,26 @@ document.addEventListener("keydown", (e) => {
       }
     }
     return;
+  }
+  if (view === "melody" && e.key === "Escape") {
+    if (melodyState.pendingModulationId) {
+      e.preventDefault();
+      melodyState = { ...melodyState, pendingModulationId: null };
+      render();
+      return;
+    }
+    if (window.innerWidth <= 960 && !melodyState.inspectorDismissed && (melodyState.selectedNoteId || melodyState.inspectedPitch != null)) {
+      e.preventDefault();
+      const winY = window.scrollY;
+      melodyState = { ...melodyState, inspectorDismissed: true };
+      render();
+      window.scrollTo({ top: winY, behavior: "instant" as ScrollBehavior });
+      const restoreTarget =
+        document.querySelector<HTMLElement>('.mel-note-body[aria-pressed="true"]') ??
+        document.querySelector<HTMLElement>('.mel-cell[tabindex="0"]');
+      restoreTarget?.focus({ preventScroll: true });
+      return;
+    }
   }
   if (target.matches(".mel-cell") && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"].includes(e.key)) {
     e.preventDefault();
@@ -6644,6 +7319,21 @@ document.addEventListener("keydown", (e) => {
       target.tabIndex = -1;
       next.tabIndex = 0;
       next.focus();
+      const nextPitch = Number(next.dataset.pitch);
+      const nextStep = Number(next.dataset.step);
+      if (Number.isFinite(nextPitch) && Number.isFinite(nextStep)) {
+        const covering = melodyState.notes.find(
+          (n) => n.pitch === nextPitch && nextStep >= n.startStep && nextStep < n.startStep + n.durationSteps,
+        );
+        melodyState = {
+          ...melodyState,
+          selectedStep: nextStep,
+          inspectedPitch: nextPitch,
+          selectedNoteId: covering ? covering.id : null,
+          inspectorDismissed: false,
+        };
+        render();
+      }
     }
     return;
   }
@@ -6668,6 +7358,7 @@ document.addEventListener("keydown", (e) => {
       next?.focus();
       return;
     }
+    return;
   }
   if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
     const clipEl = target.closest<HTMLElement>(".clip");
@@ -6750,7 +7441,7 @@ document.addEventListener("keydown", (e) => {
             ? "split"
             : key === "delete" || key === "backspace"
               ? (target.closest(".clip") ? "delete-clip" : key === "delete" ? "delete-clip" : "")
-              : e.code === "Space" && !target.closest("button,summary,a")
+              : e.code === "Space" && !target.closest("button,summary,a,[role='button'],[role='tab'],[role='menuitem'],[role='switch'],[role='option']")
                 ? "play"
                 : "";
   if (a) {
@@ -6759,7 +7450,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 window.addEventListener("beforeunload", (e) => {
-  if (dirty) {
+  if (dirty || isAudioRecordingActive() || midiRecorder.isRecording) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -6772,32 +7463,61 @@ const defaultLayout = (): ViewportLayout => ({
   sidebar: innerWidth >= 1024,
   browser: false,
 });
+const safeNum = (v: unknown, fallback: number): number => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+};
+const panelBounds = (): [number, number] => {
+  const maxW = Math.min(480, Math.max(260, Math.floor((innerWidth || 1440) * 0.42)));
+  return [260, maxW];
+};
+const dockBounds = (): [number, number] => {
+  const maxH = Math.min(520, Math.max(180, Math.floor((innerHeight || 900) * 0.58)));
+  return [180, maxH];
+};
 const sizePanel = (width: number) => {
-  const w = clamp(Math.round(width), 260, 480);
+  const [lo, hi] = panelBounds();
+  const w = clamp(Math.round(safeNum(width, 308)), lo, hi);
   document.documentElement.style.setProperty("--side", w + "px");
-  document.getElementById("resizer")?.setAttribute("aria-valuenow", String(w));
+  const r = document.getElementById("resizer");
+  if (r) {
+    r.setAttribute("aria-valuenow", String(w));
+    r.setAttribute("aria-valuemin", String(lo));
+    r.setAttribute("aria-valuemax", String(hi));
+  }
+  return w;
 };
 const sizeDock = (height: number) => {
-  const h = clamp(Math.round(height), 180, 520);
+  const [lo, hi] = dockBounds();
+  const h = clamp(Math.round(safeNum(height, 248)), lo, hi);
   document.documentElement.style.setProperty("--dock-h", h + "px");
-  document.getElementById("dock-resizer")?.setAttribute("aria-valuenow", String(h));
+  const r = document.getElementById("dock-resizer");
+  if (r) {
+    r.setAttribute("aria-valuenow", String(h));
+    r.setAttribute("aria-valuemin", String(lo));
+    r.setAttribute("aria-valuemax", String(hi));
+  }
+  return h;
 };
 function saveLayout() {
   const all = localGet<Record<string, ViewportLayout>>("pr-layout-v1", {});
-  const curSide = parseInt(document.documentElement.style.getPropertyValue("--side")) || 308;
-  const curDock = parseInt(document.documentElement.style.getPropertyValue("--dock-h")) || 248;
-  all[layoutBucket()] = { side: curSide, dock: curDock, sidebar, browser: browserOpen };
-  localSet("pr-layout-v1", all);
+  const map = all && typeof all === "object" && !Array.isArray(all) ? all : {};
+  const curSide = safeNum(parseInt(document.documentElement.style.getPropertyValue("--side")), 308);
+  const curDock = safeNum(parseInt(document.documentElement.style.getPropertyValue("--dock-h")), 248);
+  map[layoutBucket()] = { side: curSide, dock: curDock, sidebar, browser: browserOpen };
+  localSet("pr-layout-v1", map);
 }
 function loadLayout() {
-  const all = localGet<Record<string, ViewportLayout>>("pr-layout-v1", {});
+  const raw = localGet<unknown>("pr-layout-v1", {});
+  const all = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, Partial<ViewportLayout>>) : {};
   const saved = all[layoutBucket()];
   const def = defaultLayout();
-  sizePanel(saved?.side ?? localGet("pr-panel", def.side));
-  sizeDock(saved?.dock ?? def.dock);
-  if (saved) {
-    sidebar = Boolean(saved.sidebar);
-    browserOpen = Boolean(saved.browser);
+  const legacySide = localGet<unknown>("pr-panel", def.side);
+  sizePanel(safeNum(saved?.side, safeNum(legacySide, def.side)));
+  sizeDock(safeNum(saved?.dock, def.dock));
+  if (saved && typeof saved === "object") {
+    if (typeof saved.sidebar === "boolean") sidebar = saved.sidebar;
+    if (typeof saved.browser === "boolean") browserOpen = saved.browser;
   }
 }
 function resetLayout() {
@@ -6808,12 +7528,17 @@ function resetLayout() {
   const def = defaultLayout();
   sidebar = def.sidebar;
   browserOpen = def.browser;
+  if (!dock) dock = lastDockTab || "Editor";
   sizePanel(def.side);
   sizeDock(def.dock);
   render();
   status("Workspace layout reset to defaults");
 }
 loadLayout();
+window.addEventListener("resize", () => {
+  sizePanel(safeNum(parseInt(document.documentElement.style.getPropertyValue("--side")), 308));
+  sizeDock(safeNum(parseInt(document.documentElement.style.getPropertyValue("--dock-h")), 248));
+});
 document.addEventListener("pointerdown", (e) => {
   const bar = e.target as HTMLElement;
   if (bar.id === "resizer") {
@@ -6821,14 +7546,14 @@ document.addEventListener("pointerdown", (e) => {
     bar.onpointermove = (ev) => sizePanel(innerWidth - ev.clientX - 16);
     bar.onlostpointercapture = () => {
       bar.onpointermove = null;
-      const w = bar.nextElementSibling?.clientWidth ?? 308;
+      const w = safeNum(parseInt(document.documentElement.style.getPropertyValue("--side")), 308);
       localSet("pr-panel", w);
       saveLayout();
     };
   } else if (bar.id === "dock-resizer") {
     bar.setPointerCapture(e.pointerId);
     const startY = e.clientY;
-    const startH = parseInt(document.documentElement.style.getPropertyValue("--dock-h")) || 248;
+    const startH = safeNum(parseInt(document.documentElement.style.getPropertyValue("--dock-h")), 248);
     bar.onpointermove = (ev) => sizeDock(startH + (startY - ev.clientY));
     bar.onlostpointercapture = () => {
       bar.onpointermove = null;
@@ -6838,16 +7563,35 @@ document.addEventListener("pointerdown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   const target = e.target as HTMLElement;
-  if (target.id === "resizer" && ["ArrowRight", "ArrowLeft"].includes(e.key)) {
+  if (target.id === "resizer" && ["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) {
     e.preventDefault();
-    const cur = parseInt(document.documentElement.style.getPropertyValue("--side")) || 308;
-    sizePanel(cur + (e.key === "ArrowRight" ? -20 : 20));
+    const [lo, hi] = panelBounds();
+    const cur = safeNum(parseInt(document.documentElement.style.getPropertyValue("--side")), 308);
+    const step = e.shiftKey ? 48 : 20;
+    const next = e.key === "Home" ? lo : e.key === "End" ? hi : cur + (e.key === "ArrowRight" ? -step : step);
+    const clamped = sizePanel(next);
+    localSet("pr-panel", clamped);
     saveLayout();
-  } else if (target.id === "dock-resizer" && ["ArrowUp", "ArrowDown"].includes(e.key)) {
+  } else if (target.id === "dock-resizer" && ["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
     e.preventDefault();
-    const cur = parseInt(document.documentElement.style.getPropertyValue("--dock-h")) || 248;
-    sizeDock(cur + (e.key === "ArrowUp" ? 24 : -24));
+    const [lo, hi] = dockBounds();
+    const cur = safeNum(parseInt(document.documentElement.style.getPropertyValue("--dock-h")), 248);
+    const step = e.shiftKey ? 48 : 24;
+    const next = e.key === "Home" ? lo : e.key === "End" ? hi : cur + (e.key === "ArrowUp" ? step : -step);
+    sizeDock(next);
     saveLayout();
+  } else if (target.matches('.panel.dock .tabs [role="tab"]') && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
+    const tablist = target.closest(".tabs");
+    const list = tablist ? [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')] : [];
+    const idx = list.indexOf(target as HTMLButtonElement);
+    if (idx >= 0 && list.length > 0) {
+      e.preventDefault();
+      const nextIdx =
+        e.key === "Home" ? 0
+        : e.key === "End" ? list.length - 1
+        : (idx + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length;
+      list[nextIdx].focus();
+    }
   }
 });
 setInterval(renderTimer, 1000);
@@ -7125,6 +7869,35 @@ document.addEventListener("keyup", (e) => {
 
 // Window blur & visibilitychange voice safety
 window.addEventListener("blur", () => releaseAllLiveVoices());
+document.addEventListener("gtr-pluck-string", (ev: Event) => {
+  const detail = (ev as CustomEvent<{ pitch?: number; instrument?: string }>).detail;
+  const pitch = Number(detail?.pitch);
+  if (!Number.isFinite(pitch) || !sink) return;
+  const st = guitarWorkbenchState(draft);
+  const t0 = sink.now() + 0.01;
+  try {
+    auditionHandles.push(
+      sink.schedule(
+        {
+          kind: "note",
+          tick: 0,
+          durationTicks: PPQ,
+          pitch: clamp(Math.round(pitch), 28, 96),
+          velocity: 92,
+          trackId: "__gtr_preview__",
+          instrument: detail?.instrument || st.instrument,
+          fingerstyle: true,
+          fx: track()?.fx,
+          drum: false,
+          gainDb: -3,
+          pan: 0,
+        },
+        t0,
+        0.85,
+      ),
+    );
+  } catch { /* ignore if audio not yet unlocked */ }
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     releaseAllLiveVoices();
@@ -7225,7 +7998,8 @@ document.addEventListener("change", (e) => {
             `<button type="button" data-act="close-midi-import">Cancel</button>` +
             `<button type="button" class="primary" data-act="confirm-midi-import">Import MIDI</button>` +
             `</div>`;
-          dlg.showModal();
+          dlg.addEventListener("close", () => { pendingMidiImport = null; }, { once: true });
+          openModal(dlg);
         }
       } catch (err) {
         fail(err);
@@ -7486,10 +8260,11 @@ if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) (window as 
 
 // Step 09 keyboard-only navigation for Lessons Quiz and Functional Ear Trainer
 document.addEventListener("keydown", (e) => {
-  if (e.defaultPrevented || smartSearchOpen || document.querySelector("dialog[open]") || e.repeat) return;
-  const tag = (e.target as HTMLElement | null)?.tagName;
-  if (e.key === "Enter" && (e.target as HTMLElement)?.closest("button,a,summary")) return;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (e.isComposing || e.defaultPrevented || smartSearchOpen || document.querySelector("dialog[open]") || e.repeat) return;
+  const targetEl = e.target as HTMLElement | null;
+  const tag = targetEl?.tagName;
+  if (e.key === "Enter" && targetEl?.closest('button,a,summary,[role="button"],[role="tab"],[role="menuitem"]')) return;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || targetEl?.closest("[contenteditable]")) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const key = e.key.toLowerCase();
 
@@ -7497,7 +8272,7 @@ document.addEventListener("keydown", (e) => {
     const quizWrap = document.querySelector<HTMLElement>(".lesson-quiz-wrap");
     if (quizWrap) {
       const choiceMap: Record<string, number> = { "1": 0, "2": 1, "3": 2, "4": 3, a: 0, b: 1, c: 2, d: 3 };
-      if (key in choiceMap) {
+      if (Object.hasOwn(choiceMap, key)) {
         const btn = quizWrap.querySelectorAll<HTMLButtonElement>('button[data-act="quiz-answer"]')[choiceMap[key]];
         if (btn && !btn.disabled) {
           e.preventDefault();
@@ -7559,5 +8334,36 @@ document.addEventListener("keydown", (e) => {
         match.click();
       }
     }
+  }
+});
+
+// Pass 06: Roving keyboard navigation across Drum Sequencer pads (native Tab exits grid cleanly)
+document.addEventListener("keydown", (e) => {
+  const pad = (e.target as HTMLElement | null)?.closest<HTMLElement>(".seq-pad");
+  if (!pad) return;
+  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+  const grid = pad.closest<HTMLElement>(".seq-grid");
+  if (!grid) return;
+  e.preventDefault();
+  const lanes = [...grid.querySelectorAll<HTMLElement>(".seq-lane")];
+  const curLaneEl = pad.closest<HTMLElement>(".seq-lane");
+  const lIdx = curLaneEl ? lanes.indexOf(curLaneEl) : 0;
+  const curStep = Number(pad.dataset.step ?? 0);
+  const maxStep = Math.max(0, (curLaneEl?.querySelectorAll(".seq-pad").length ?? 16) - 1);
+  let nl = lIdx;
+  let ns = curStep;
+  if (e.key === "ArrowLeft") ns = Math.max(0, curStep - 1);
+  else if (e.key === "ArrowRight") ns = Math.min(maxStep, curStep + 1);
+  else if (e.key === "ArrowUp") nl = Math.max(0, lIdx - 1);
+  else if (e.key === "ArrowDown") nl = Math.min(lanes.length - 1, lIdx + 1);
+  else if (e.key === "Home") ns = 0;
+  else if (e.key === "End") ns = maxStep;
+  const nextPad = lanes[nl]?.querySelector<HTMLElement>(`.seq-pad[data-step="${ns}"]`);
+  if (nextPad) {
+    grid.querySelectorAll<HTMLElement>('.seq-pad[tabindex="0"]').forEach((el) => { el.tabIndex = -1; });
+    nextPad.tabIndex = 0;
+    seqFocusLane = nextPad.dataset.lane ?? seqFocusLane;
+    seqFocusStep = ns;
+    nextPad.focus();
   }
 });

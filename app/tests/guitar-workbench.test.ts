@@ -21,6 +21,7 @@ import {
   guitarShapes,
   guitarWorkbenchState,
   resetGuitarWorkbench,
+  selectGuitarChordIndex,
   soundingPitches,
   syncGuitarFromClip,
 } from "../src/studio/guitar.ts";
@@ -450,4 +451,46 @@ test("reordering, retiming and repeating a chord preserves independent picking a
   assert.equal(next.chords[1].pattern, "4 3 2 1");
   assert.equal(next.chords[2].pattern, "B+1 3 A 2");
   assert.equal(next.chords[3].stepTicks, 120);
+});
+
+test("Harmony selection survives opening Guitar and skips voicings in superseded drafts", () => {
+  resetGuitarWorkbench();
+  const clip = chordClip(["D", "Am7"], 4, 0);
+  const ch = clip.chords[1];
+  ch.frets = [-1, 0, 2, 0, 1, 0];
+  ch.rootOverride = "C";
+  selectGuitarChordIndex(1, "D Am7", clip);
+  syncGuitarFromClip(clip);
+  const html = guitarPanel("D Am7", "C", "major", { clip });
+  assert.match(html, /Slot 2 · Am7/);
+  assert.equal(guitarWorkbenchState().adoptedSymbol, "C6/A");
+  selectGuitarChordIndex(1, "D G", clip);
+  assert.equal(guitarWorkbenchState("D G").adoptedSymbol, "G");
+  assert.equal(guitarWorkbenchState("D G").rootOverride, null);
+  resetGuitarWorkbench();
+});
+
+test("Guitar picker restores saved dynamics on chord changes and undo without leaking into other slots", () => {
+  resetGuitarWorkbench();
+  const clip = chordClip(["D", "G"], 4, 0);
+  for (const ch of clip.chords) ch.pattern = "B 1";
+  const steps = [{ tokens: ["B"], velocity: 45, sustainSteps: 4 }, { tokens: ["1"], accent: true }];
+  clip.chords[0].pickingSteps = steps;
+  syncGuitarFromClip(clip);
+  const html = guitarPanel("D G", "D", "major", { clip });
+  assert.match(html, /aria-label="Step 1 dynamic, soft"/);
+  assert.match(html, /aria-label="Step 2 dynamic, accent"/);
+  assert.match(html, /aria-label="Step 1, B · Bass/);
+  assert.deepEqual(guitarWorkbenchState().stepSpecs, steps);
+  selectGuitarChordIndex(1);
+  assert.deepEqual(guitarWorkbenchState().stepSpecs, [{ tokens: ["B"] }, { tokens: ["1"] }]);
+  selectGuitarChordIndex(0);
+  assert.deepEqual(guitarWorkbenchState().stepSpecs, steps);
+  steps[0].velocity = 101;
+  syncGuitarFromClip(clip);
+  assert.equal(guitarWorkbenchState().stepSpecs?.[0].velocity, 101);
+  clip.chords[0].pickingSteps = steps.slice(0, 1);
+  syncGuitarFromClip(clip);
+  assert.deepEqual(guitarWorkbenchState().stepSpecs, [{ tokens: ["B"] }, { tokens: ["1"] }]);
+  resetGuitarWorkbench();
 });

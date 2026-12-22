@@ -362,7 +362,12 @@ export function generateArpClip(
  * Emits `data-arp-field` attributes for parameter controls and `data-act="arp-generate"`
  * for one-click MIDI track generation.
  */
-export function renderArpPanel(config: ArpConfig, chordTrackName?: string): string {
+export interface ArpPanelContext {
+  targetTrackName?: string;
+  canReplace?: boolean;
+}
+
+export function renderArpPanel(config: ArpConfig, chordTrackName?: string, ctx?: ArpPanelContext): string {
   const arpOptions = ARP_PATTERNS.filter((p) => p.category === "arp")
     .map(
       (p) =>
@@ -399,9 +404,18 @@ export function renderArpPanel(config: ArpConfig, chordTrackName?: string): stri
       `<option value="${inst.id}"${config.instrument === inst.id ? " selected" : ""}>${escapeHtml(inst.label)}</option>`,
   ).join("");
 
-  const sourceLabel = chordTrackName && chordTrackName.trim()
-    ? `<span class="arp-source">Source: <strong>${escapeHtml(chordTrackName.trim())}</strong></span>`
-    : `<span class="arp-source">Source: <strong>Chord Track</strong></span>`;
+  const instLabel = ARP_INSTRUMENTS.find((i) => i.id === config.instrument)?.label ?? config.instrument;
+  const sourceName = chordTrackName && chordTrackName.trim() ? chordTrackName.trim() : "Chord Track";
+  const destName = ctx?.canReplace && ctx.targetTrackName
+    ? ctx.targetTrackName
+    : `New ${instLabel} track`;
+  const sourceLabel = `<div class="arp-routing-strip" aria-label="Arp signal routing">` +
+    `<span class="arp-source">Source: <strong>${escapeHtml(sourceName)}</strong></span>` +
+    `<span class="arp-route-arrow" aria-hidden="true">→</span>` +
+    `<span class="arp-sound-chip">Sound: <strong>${escapeHtml(instLabel)}</strong></span>` +
+    `<span class="arp-route-arrow" aria-hidden="true">→</span>` +
+    `<span class="arp-dest-chip">Destination: <strong>${escapeHtml(destName)}</strong></span>` +
+    `</div>`;
 
   return [
     `<section class="arp-panel" aria-label="Arpeggiator and Bassline Generator">`,
@@ -435,7 +449,12 @@ export function renderArpPanel(config: ArpConfig, chordTrackName?: string): stri
     `    </label>`,
     `  </div>`,
     `  <div class="arp-panel-footer">`,
+    `    <button type="button" class="arp-preview-btn" data-act="arp-preview" title="Audition the current pattern without creating or replacing a track">Preview Pattern</button>`,
+    `    <span class="arp-footer-sep" aria-hidden="true"></span>`,
     `    <button type="button" class="arp-generate-btn primary" data-act="arp-generate">Generate MIDI Track</button>`,
+    ctx?.canReplace && ctx.targetTrackName
+      ? `    <button type="button" class="arp-replace-btn" data-act="arp-replace" title="Replace clips on ${escapeHtml(ctx.targetTrackName)}">Replace ${escapeHtml(ctx.targetTrackName)}</button>`
+      : ``,
     `  </div>`,
     `</section>`,
   ].join("\n");

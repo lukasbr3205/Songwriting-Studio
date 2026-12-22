@@ -1,3 +1,4 @@
+import { headerAction } from "./header-actions.mjs";
 // Run after npm run build && npm run preview, with Chrome and playwright-core installed.
 // node scripts/browser-education.mjs [loopback URL] or set PREVIEW_URL.
 import assert from "node:assert/strict";
@@ -60,7 +61,7 @@ try {
 
   await page.goto(new URL("index.html", base).href);
   await page.locator(".timeline").waitFor();
-  await click("[data-view=lessons]");
+  await headerAction(page, "[data-view=lessons]");
   await click("[data-act=lesson-open][data-lesson=held]");
   const notes = await page.locator("a[href*='notes.html']").getAttribute("href");
   await inspectQuiz("held");
@@ -75,7 +76,7 @@ try {
 
   await page.goto(new URL("index.html", base).href);
   await page.locator(".timeline").waitFor();
-  await click("[data-view=ear]");
+  await headerAction(page, "[data-view=ear]");
   await click("[data-act=ear-mode][data-mode=functional]");
   const answers = page.locator("[data-act=fet-answer]");
   const degrees = () => answers.evaluateAll(buttons => buttons.map(b => b.dataset.degree));

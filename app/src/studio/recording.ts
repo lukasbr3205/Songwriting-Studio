@@ -69,6 +69,10 @@ const decode = (data: ArrayBuffer) =>
   new OfflineAudioContext(2, 1, 44100).decodeAudioData(data);
 const effects = Object.keys(effectRanges) as (keyof Effects)[];
 const expanded = new Set<string>();
+let activeAudioRecording = false;
+export function isAudioRecordingActive(): boolean {
+  return activeAudioRecording;
+}
 
 // Scope IDs by bank because some studio and legacy presets share a name.
 const rigBanks = [
@@ -616,7 +620,19 @@ function saveFile(name: string, data: ArrayBuffer) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+/** Keep a one-way cursor per capture so a storage retry never re-adds committed passes. */
+export function loopPassWriter() {
+  let completed = 0;
+  return async <T>(passes: readonly T[], write: (pass: T) => Promise<void>) => {
+    while (completed < passes.length) {
+      await write(passes[completed]);
+      completed++;
+    }
+  };
+}
+
 async function record(host: Host) {
+  if (document.getElementById("record-dialog")) return;
   if (!host.db) throw Error("Local audio storage is unavailable.");
   if (
     !navigator.mediaDevices?.getUserMedia ||
@@ -627,11 +643,16 @@ async function record(host: Host) {
     );
   }
   const p = host.project();
-  const selectedTrack = host.selectedTrack?.();
+  const armedTrack = p.tracks.find((t) => t.armed && t.kind === "audio");
+  const selectedTrack = armedTrack ?? host.selectedTrack?.();
   const canSelectOverdub = Boolean(selectedTrack && selectedTrack.kind === "audio");
   if (!canSelectOverdub && p.tracks.length >= LIMITS.tracks) {
     throw Error("Track limit reached.");
   }
+  const openerEl =
+    document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+      ? document.activeElement
+      : document.getElementById("record");
 
   const countInEl = document.getElementById("count-in") as HTMLInputElement | null;
   if (countInEl) rigPrefs.countInBars = countInEl.checked ? rigPrefs.countInBars || 1 : 0;
@@ -663,11 +684,33 @@ async function record(host: Host) {
     <div class="live-rig-header">
       <div class="live-rig-title">
         <h2 id="record-title">Live Guitar &amp; Mic Rig</h2>
-        <span class="rig-status-pill" id="record-state" role="status">Connecting input…</span>
+        <span class="rig-status-pill is-awaiting" id="record-state" data-rig-state="awaiting" role="status" aria-live="polite">Awaiting input access…</span>
       </div>
-      <button type="button" class="close" id="rig-close-x" aria-label="Close">×</button>
+      <button type="button" class="close" id="rig-close-x" aria-label="Close Live Rig">×</button>
     </div>
 
+    <div class="rig-signal-path" id="rig-signal-path" aria-label="Recording signal path">
+      <span class="rig-path-node" id="rig-path-in">Input: System default · ${rigPrefs.channelCount === 2 ? "Stereo" : "Mono"}</span>
+      <span class="rig-path-arrow" aria-hidden="true">→</span>
+      <span class="rig-path-node" id="rig-path-mode">${rigPrefs.mode === "instrument" ? "Guitar (Hi-Z)" : "Mic"}</span>
+      <span class="rig-path-arrow" aria-hidden="true">→</span>
+      <span class="rig-path-node" id="rig-path-mon">Monitor: Off</span>
+      <span class="rig-path-arrow" aria-hidden="true">→</span>
+      <span class="rig-path-node is-dest" id="rig-path-dest">${canSelectOverdub && (rigPrefs.overdub || armedTrack) ? `${armedTrack ? "Armed: " : "Target: "}${escape(selectedTrack!.name)}` : "Destination: New Audio track"}</span>
+    </div>
+
+    <div class="rig-error-callout" id="rig-error-callout" role="alert" hidden>
+      <div class="rig-error-copy">
+        <strong id="rig-error-title">Audio input unavailable</strong>
+        <p id="rig-error-detail">Your song and earlier takes are untouched.</p>
+      </div>
+      <div class="rig-error-actions">
+        <button type="button" class="rig-mini-btn primary" id="rig-retry-input">Retry Input</button>
+        <button type="button" class="rig-mini-btn" id="rig-error-close">Close Rig</button>
+      </div>
+    </div>
+
+    <div class="live-rig-body">
     <div class="live-rig-grid">
       <section class="tuner-card" id="rig-tuner-card" aria-label="Chromatic tuner">
         <div class="tuner-header">
@@ -823,7 +866,7 @@ async function record(host: Host) {
 
         <div class="rig-options-row">
           <label class="rig-overdub-row">
-            <input type="checkbox" id="rig-overdub" ${canSelectOverdub && rigPrefs.overdub ? "checked" : ""} ${canSelectOverdub ? "" : "disabled"} />
+            <input type="checkbox" id="rig-overdub" ${canSelectOverdub && (rigPrefs.overdub || armedTrack) ? "checked" : ""} ${canSelectOverdub ? "" : "disabled"} />
             <span>${canSelectOverdub ? `Overdub on "${escape(selectedTrack!.name)}"` : "Records onto a new Audio track"}</span>
           </label>
           <label class="rig-overdub-row">
@@ -841,6 +884,7 @@ async function record(host: Host) {
           </ol>
         </details>
       </section>
+    </div>
     </div>
 
     <div class="rig-take-bar">
@@ -897,6 +941,15 @@ async function record(host: Host) {
   const retake = element<HTMLButtonElement>("retake-take");
   const discard = element<HTMLButtonElement>("discard-take");
   const closeX = element<HTMLButtonElement>("rig-close-x");
+  const pathIn = element("rig-path-in");
+  const pathMode = element("rig-path-mode");
+  const pathMon = element("rig-path-mon");
+  const pathDest = element("rig-path-dest");
+  const errorCallout = element("rig-error-callout");
+  const errorTitle = element("rig-error-title");
+  const errorDetail = element("rig-error-detail");
+  const retryInputBtn = element<HTMLButtonElement>("rig-retry-input");
+  const errorCloseBtn = element<HTMLButtonElement>("rig-error-close");
 
   const chunksL: Float32Array[] = [];
   const chunksR: Float32Array[] = [];
@@ -911,16 +964,63 @@ async function record(host: Host) {
   let clipTimer: number | undefined;
   let peakHold = 0;
   let peakHoldTime = 0;
+  let pendingSave = false;
   let recording = false;
+  let opening = false;
+  let stopping = false;
   let complete = false;
   let released = false;
   let activePlan = computeRecordingPlan({ project: p, cursorTick: startTick, countInBars: rigPrefs.countInBars });
 
-  const setStatus = (text: string, mode: "live" | "recording" | "idle" = "idle") => {
+  type RigPhase = "awaiting" | "live" | "countin" | "recording" | "stopping" | "saving" | "denied" | "error" | "idle";
+  const setStatus = (text: string, mode: RigPhase = "idle") => {
     state.textContent = text;
+    state.dataset.rigState = mode;
+    dialog.dataset.rigState = mode;
+    state.classList.toggle("is-awaiting", mode === "awaiting");
     state.classList.toggle("is-live", mode === "live");
+    state.classList.toggle("is-countin", mode === "countin");
     state.classList.toggle("is-recording", mode === "recording");
+    state.classList.toggle("is-saving", mode === "saving" || mode === "stopping");
+    state.classList.toggle("is-error", mode === "denied" || mode === "error");
   };
+
+  const updateSignalPath = () => {
+    const selectedOpt = device.selectedOptions?.[0]?.textContent?.trim() || "System default";
+    const granted = session?.getGrantedInfo();
+    const chLabel = rigPrefs.channelCount !== 2 ? "Mono"
+      : granted && granted.channelCount < 2 ? "Mono (stereo requested)" : "Stereo";
+    pathIn.textContent = `Input: ${selectedOpt} · ${chLabel}`;
+    pathMode.textContent = rigPrefs.mode === "instrument" ? "Guitar (Hi-Z)" : "Mic";
+    const monLabel = rigPrefs.monitor === "off" ? "Off" : rigPrefs.monitor === "dry" ? "Dry (headphones)" : "Live FX (headphones)";
+    pathMon.textContent = `Monitor: ${monLabel}`;
+    pathMon.classList.toggle("is-warn", rigPrefs.monitor !== "off");
+    if (canSelectOverdub && overdubInput.checked && selectedTrack) {
+      pathDest.textContent = `${armedTrack?.id === selectedTrack.id ? "Armed: " : "Overdub: "}${selectedTrack.name}`;
+    } else {
+      pathDest.textContent = "Destination: New Audio track";
+    }
+  };
+
+  const hideErrorCallout = () => {
+    errorCallout.hidden = true;
+    retryInputBtn.textContent = "Retry Input";
+    retryInputBtn.onclick = () => {
+      if (!recording && !complete) void openPreview().catch(fail);
+    };
+  };
+
+  const showErrorCallout = (title: string, detail: string, retryLabel = "Retry Input", onRetry?: () => void) => {
+    errorTitle.textContent = title;
+    errorDetail.textContent = pendingSave ? detail : `${detail} Your song and earlier takes are untouched.`;
+    retryInputBtn.textContent = retryLabel;
+    retryInputBtn.onclick = onRetry ?? (() => {
+      if (!recording && !complete) void openPreview().catch(fail);
+    });
+    errorCallout.hidden = false;
+  };
+  errorCloseBtn.onclick = () => discard.click();
+  hideErrorCallout();
 
   const updateGrantedAndLatency = (granted?: GrantedInputInfo, latency?: LatencyDisclosure) => {
     if (granted) {
@@ -968,12 +1068,15 @@ async function record(host: Host) {
           b.setAttribute("aria-pressed", String(b.dataset.rigMon === "off"));
         }
         monitorWarning.hidden = true;
+        updateSignalPath();
       }
     }
   };
 
   const stopTake = () => {
     recording = false;
+    stopping = false;
+    activeAudioRecording = pendingSave;
     if (timer !== undefined) {
       clearInterval(timer);
       timer = undefined;
@@ -999,10 +1102,14 @@ async function record(host: Host) {
     const recBtn = document.getElementById("record");
     recBtn?.setAttribute("aria-pressed", "false");
     recBtn?.classList.remove("is-recording");
+    const recStopLbl = recBtn?.querySelector(".btn-label");
+    if (recStopLbl) recStopLbl.textContent = "Live Rig";
     start.classList.remove("is-recording");
     start.setAttribute("aria-pressed", "false");
     start.disabled = !Boolean(session?.getInputNode());
+    start.textContent = session?.getInputNode() ? "Record" : "Connect Input";
     end.disabled = true;
+    end.textContent = "Keep take";
     retake.disabled = true;
     device.disabled = false;
     channelsSelect.disabled = false;
@@ -1030,30 +1137,46 @@ async function record(host: Host) {
   const close = () => {
     if (complete) return;
     complete = true;
+    pendingSave = activeAudioRecording = false;
     releaseAll();
     window.removeEventListener("pagehide", close);
     dialog.close();
     dialog.remove();
+    const focusTarget =
+      openerEl && openerEl.isConnected ? openerEl : document.getElementById("record");
+    focusTarget?.focus({ preventScroll: true });
   };
 
   const fail = (error: unknown) => {
     if (complete) return;
+    if (recording) stopTake();
     const info = classifyInputError(error);
     if (info.code === "aborted") {
       close();
       return;
     }
-    setStatus(info.message, "idle");
+    const phase: RigPhase = info.code === "denied" ? "denied" : "error";
+    setStatus(info.message, phase);
     updateGrantedAndLatency(undefined, undefined);
+    start.textContent = "Connect Input";
+    start.disabled = false;
+    showErrorCallout(info.message, info.recovery, "Retry Input");
     host.status(`${info.message} ${info.recovery}`, true);
   };
 
   const activeFx = () => monitorEffects(rigPrefs.monitor, rigPrefs.preset);
 
   const openPreview = async () => {
-    if (complete || released || recording) return false;
+    if (complete || released || recording || opening) return false;
+    opening = true;
+    hideErrorCallout();
     start.disabled = true;
-    setStatus("Connecting input…");
+    const inputControls = [
+      device, channelsSelect, unprocessedInput,
+      ...dialog.querySelectorAll<HTMLButtonElement>("[data-rig-mode]"),
+    ];
+    for (const control of inputControls) control.disabled = true;
+    setStatus("Awaiting input access…", "awaiting");
     session?.close();
     sink = undefined;
     workletLoaded = false;
@@ -1068,9 +1191,15 @@ async function record(host: Host) {
           // Never silently reconnect a lost input.
           current.close();
           session = undefined;
-          start.disabled = true;
-          setStatus("Input disconnected — reconnect manually", "idle");
+          start.disabled = false;
+          start.textContent = "Connect Input";
+          setStatus("Input disconnected — reconnect manually", "error");
           updateGrantedAndLatency(undefined, undefined);
+          showErrorCallout(
+            "Audio input disconnected",
+            "Reconnect your guitar interface or mic, then click Retry Input.",
+            "Retry Input",
+          );
           host.status("Audio input disconnected. Reconnect your device and select an input.", true);
         }
       },
@@ -1110,8 +1239,10 @@ async function record(host: Host) {
       await populateDevices(current);
       if (current !== session) return false;
       updateGrantedAndLatency(info.granted, info.latency);
+      updateSignalPath();
+      start.textContent = "Record";
       start.disabled = false;
-      setStatus(`Live · ${info.deviceLabel}`, "live");
+      setStatus(`Input ready · ${info.deviceLabel}`, "live");
       return true;
     } catch (error) {
       if (current !== session) return false;
@@ -1119,6 +1250,9 @@ async function record(host: Host) {
       session = undefined;
       rigPrefs.deviceId = "";
       throw error;
+    } finally {
+      opening = false;
+      for (const control of inputControls) control.disabled = false;
     }
   };
 
@@ -1185,11 +1319,13 @@ async function record(host: Host) {
 
   device.onchange = () => {
     rigPrefs.deviceId = device.value;
+    updateSignalPath();
     if (!recording) void openPreview().catch(fail);
   };
 
   channelsSelect.onchange = () => {
     rigPrefs.channelCount = Number(channelsSelect.value) === 2 ? 2 : 1;
+    updateSignalPath();
     if (!recording) void openPreview().catch(fail);
   };
 
@@ -1205,6 +1341,7 @@ async function record(host: Host) {
       for (const b of dialog.querySelectorAll<HTMLButtonElement>("[data-rig-mode]")) {
         b.setAttribute("aria-pressed", String(b === btn));
       }
+      updateSignalPath();
       void openPreview().catch(fail);
     };
   }
@@ -1216,6 +1353,7 @@ async function record(host: Host) {
         b.setAttribute("aria-pressed", String(b === btn));
       }
       monitorWarning.hidden = rigPrefs.monitor === "off";
+      updateSignalPath();
       session?.setMonitor(rigPrefs.monitor, activeFx());
     };
   }
@@ -1365,10 +1503,11 @@ async function record(host: Host) {
 
   overdubInput.onchange = () => {
     rigPrefs.overdub = overdubInput.checked;
+    updateSignalPath();
   };
 
   discard.onclick = () => {
-    if (recording && chunksL.length && !confirm("Discard this unsaved take?")) return;
+    if ((pendingSave || (recording && chunksL.length)) && !confirm("Discard this unsaved take?")) return;
     close();
     host.status("Live rig closed.");
   };
@@ -1390,18 +1529,25 @@ async function record(host: Host) {
   };
 
   async function beginTake() {
-    if (complete || released || recording) return;
-    if (!session?.getInputNode() && !(await openPreview())) return;
+    if (complete || released || recording || opening) return;
+    // Connecting or retrying permission must never double as a Record gesture.
+    if (!session?.getInputNode() || state.dataset.rigState === "error") {
+      await openPreview();
+      return;
+    }
     const ctx = session?.getAudioContext();
     const inputNode = session?.getInputNode();
     if (!ctx || !inputNode || !sink) throw Error("Audio input is not ready.");
     recording = true;
+    stopping = false;
+    activeAudioRecording = true;
     chunksL.length = 0;
     chunksR.length = 0;
     start.disabled = device.disabled = channelsSelect.disabled = true;
     retake.disabled = true;
+    end.textContent = "Stop & Keep take";
     discard.textContent = "Cancel";
-    setStatus("Preparing take…", "recording");
+    setStatus("Preparing take…", "countin");
 
     await sink.resume();
     if (complete) return;
@@ -1434,8 +1580,6 @@ async function record(host: Host) {
       channelCount: captureChannels,
       channelCountMode: "explicit",
     }));
-    node.onprocessorerror = () =>
-      fail(Error("Audio processor stopped unexpectedly."));
     // The capture node taps input gain BEFORE the separate monitor effects path -> raw dry PCM.
     inputNode.connect(node);
     node.connect(ctx.destination);
@@ -1484,6 +1628,8 @@ async function record(host: Host) {
     const recBtn = document.getElementById("record");
     recBtn?.setAttribute("aria-pressed", "true");
     recBtn?.classList.add("is-recording");
+    const recStartLbl = recBtn?.querySelector(".btn-label");
+    if (recStartLbl) recStartLbl.textContent = "Recording";
     start.classList.add("is-recording");
     start.setAttribute("aria-pressed", "true");
 
@@ -1494,14 +1640,15 @@ async function record(host: Host) {
       return out;
     };
 
-    node.port.onmessage = ({ data }) => {
+    const onCaptureMessage = (data: MessageEvent["data"]) => {
       if (complete || !recording) return;
       if (data === "end") {
         end.disabled = retake.disabled = discard.disabled = true;
-        setStatus("Writing take to local storage…", "idle");
+        setStatus("Saving take locally…", "saving");
         const capturedL = concat(chunksL);
         const capturedR = captureChannels === 2 ? concat(chunksR) : null;
         const rawChannels = capturedR ? [capturedL, capturedR] : [capturedL];
+        pendingSave = capturedL.length > 0;
         stopTake();
 
         if (!capturedL.length) {
@@ -1524,6 +1671,7 @@ async function record(host: Host) {
         releaseAll();
         start.disabled = device.disabled = true;
 
+        const saveRemaining = loopPassWriter();
         const saveWork = async () => {
           if (activePlan.loopRecording && activePlan.passDurationSeconds !== null) {
             const passes = sliceLoopPasses(rawChannels, ctx.sampleRate, activePlan.passDurationSeconds, {
@@ -1531,7 +1679,7 @@ async function record(host: Host) {
               minPartialSeconds: 0.15,
             });
             if (!passes.length) throw Error("No complete or usable loop pass was captured.");
-            for (const pass of passes) {
+            await saveRemaining(passes, async (pass) => {
               const wav = encodeWav(pass.channels, ctx.sampleRate);
               const passName = `${baseName} · Pass ${pass.passNumber}${pass.partial ? " (partial)" : ""}`;
               await addTake(host, p, activePlan.recordStartTick, wav, "audio/wav", passName, {
@@ -1545,7 +1693,7 @@ async function record(host: Host) {
                 forceNewTrack: true,
                 silentStatus: true,
               });
-            }
+            });
             host.status(`Saved ${passes.length} loop take${passes.length === 1 ? "" : "s"} locally · Open Takes to comp.`);
           } else {
             // Preserve dry, untrimmed PCM; apply offset compensation non-destructively via clip metadata.
@@ -1562,18 +1710,32 @@ async function record(host: Host) {
           }
         };
 
-        void saveWork()
-          .then(close)
-          .catch((error) => {
-            const fallbackWav = encodeWav(rawChannels, ctx.sampleRate);
-            setStatus("Local save failed — download your take.", "idle");
-            discard.disabled = false;
-            start.disabled = false;
-            start.textContent = "Download take";
-            start.onclick = () => saveFile(baseName, fallbackWav);
-            start.focus();
-            host.status(String(error), true);
-          });
+        const runSave = () =>
+          void saveWork()
+            .then(close)
+            .catch((error) => {
+              const fallbackWav = encodeWav(rawChannels, ctx.sampleRate);
+              setStatus("Local save failed — download or retry.", "error");
+              discard.disabled = false;
+              start.disabled = false;
+              discard.textContent = "Discard unsaved take";
+              start.textContent = "Download take";
+              start.onclick = () => saveFile(baseName, fallbackWav);
+              showErrorCallout(
+                "Could not save take to local storage",
+                "Your captured audio is still in memory. Retry Save or download the WAV file before closing.",
+                "Retry Save",
+                () => {
+                  hideErrorCallout();
+                  setStatus("Saving take locally…", "saving");
+                  start.disabled = discard.disabled = true;
+                  runSave();
+                },
+              );
+              start.focus();
+              host.status(String(error), true);
+            });
+        runSave();
         return;
       }
 
@@ -1589,6 +1751,19 @@ async function record(host: Host) {
       }
     };
 
+    node.port.onmessage = ({ data }) => onCaptureMessage(data);
+    node.onprocessorerror = () => {
+      if (!recording || node !== worklet) return;
+      if (!chunksL.length) {
+        fail(Error("Audio processor stopped unexpectedly."));
+        return;
+      }
+      // The failed worklet cannot send its normal end message. Keep the PCM
+      // already received, including the download fallback on storage failure.
+      host.status("Input processing stopped. Saving the partial take.", true);
+      onCaptureMessage("end");
+    };
+
     node.port.postMessage({
       type: "start",
       atSeconds: captureStartAt,
@@ -1597,8 +1772,11 @@ async function record(host: Host) {
     });
 
     end.onclick = () => {
+      if (!recording || stopping) return;
+      stopping = true;
       end.disabled = true;
       retake.disabled = true;
+      setStatus("Stopping capture…", "stopping");
       node.port.postMessage("end");
     };
     retake.onclick = () => {
@@ -1609,26 +1787,34 @@ async function record(host: Host) {
     retake.disabled = false;
 
     timer = window.setInterval(() => {
+      if (stopping || !recording) return;
       const elapsed = ctx.currentTime - captureStartAt;
       let label: string;
+      let phase: RigPhase;
       if (ctx.currentTime < playbackDownbeatAt) {
         const rem = playbackDownbeatAt - ctx.currentTime;
         label = activePlan.countInBeats
           ? "Count-in · " + Math.min(activePlan.countInBeats, Math.ceil(rem / activePlan.countInBeatSeconds))
           : "Ready…";
+        phase = "countin";
       } else if (elapsed < 0) {
         label = "Pre-roll · " + Math.max(0.1, -elapsed).toFixed(1) + "s";
+        phase = "countin";
       } else if (activePlan.loopRecording && activePlan.passDurationSeconds) {
         const passNum = Math.floor(elapsed / activePlan.passDurationSeconds) + 1;
         label = `● LOOP REC · Pass ${passNum} · ${Math.floor(elapsed / 60)}:${String(Math.floor(elapsed % 60)).padStart(2, "0")}`;
+        phase = "recording";
       } else {
         label =
           "● REC " +
           Math.floor(elapsed / 60) +
           ":" +
           String(Math.floor(elapsed % 60)).padStart(2, "0");
+        phase = "recording";
       }
-      if (state.textContent !== label) state.textContent = label;
+      if (state.textContent !== label || state.dataset.rigState !== phase) {
+        setStatus(label, phase);
+      }
     }, 60);
   }
 
@@ -1876,6 +2062,7 @@ export function setupRecording(host: Host) {
     }
     for (const busId of ["group", "room", "delay", "master"] as const) {
       const bm = sink.readBusMeter(busId);
+      updateMeterDom(`bus:${busId}`, bm, now);
       updateMeterDom(busId, bm, now);
     }
     const masterMeters = document.querySelectorAll<HTMLMeterElement>("#master-meter, [data-master-meter]");

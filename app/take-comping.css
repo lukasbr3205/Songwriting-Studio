@@ -30,7 +30,7 @@
   overflow-x: clip;
 }
 
-.take-comp-panel :is(button):focus-visible {
+.take-comp-panel :is(button, select, input, summary):focus-visible {
   outline: 3px solid var(--daw-focus, #ffda83);
   outline-offset: 2px;
   z-index: 2;

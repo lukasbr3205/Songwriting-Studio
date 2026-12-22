@@ -190,6 +190,14 @@ function esc(value: unknown): string {
   });
 }
 
+function extractSlashBass(symbol: string | null | undefined): string | null {
+  if (!symbol) return null;
+  const slashIdx = symbol.indexOf("/");
+  if (slashIdx < 0) return null;
+  const bass = symbol.slice(slashIdx + 1).trim();
+  return bass || null;
+}
+
 export interface MelodyViewOptions {
   readonly isPlaying: boolean;
   readonly preferredTrackId?: string;
@@ -216,12 +224,14 @@ export function renderMelodyBuilderView(
     activeClipId,
     state.stepTicks,
   );
+  const isFallbackProgression = !extracted.clipId;
   const totalSteps = Math.max(state.totalSteps, extracted.totalSteps);
   const bpm = Math.round(bpmAt(project, extracted.clipStartTick));
   const ts = [...project.timeSignatures].reverse().find((entry) => entry.tick <= extracted.clipStartTick);
   const meter = ts ? `${ts.numerator}/${ts.denominator}` : "4/4";
   const stepsPerBeat = (PPQ * 4) / (ts?.denominator ?? 4) / state.stepTicks;
   const stepsPerBar = Math.max(1, Math.round(stepsPerBeat * (ts?.numerator ?? 4)));
+  const nextStudioTrackName = `Melody ${1 + project.tracks.filter((t) => t.kind === "midi" && /^melody/i.test(t.name)).length}`;
 
   // 2. Annotate chord blocks with Hooktheory Roman numerals + colors
   const gridChords: GridChordBlock[] = extracted.blocks.map((blk) => {
@@ -279,16 +289,19 @@ export function renderMelodyBuilderView(
     };
   });
 
-  // 5. Determine active chord for the Scale-Degree Feel Strip & Visualizer
+  // 5. Determine active chord for the Scale-Degree Feel Strip, Inspector & Visualizer
   const selectedNote = state.selectedNoteId
     ? state.notes.find((n) => n.id === state.selectedNoteId) ?? null
     : null;
   const inspectStep = selectedNote ? selectedNote.startStep : state.selectedStep;
-  const activeChordBlock =
-    getChordAtStep(extracted.blocks, inspectStep);
+  const activeChordBlock = getChordAtStep(extracted.blocks, inspectStep);
   const activeChordRm = activeChordBlock
     ? chordToRomanNumeral(activeChordBlock.symbol, state.key, state.mode)
     : null;
+
+  const modeLabel =
+    ALL_MODES.find((m) => m.id === state.mode)?.label ?? state.mode;
+  const keyLabel = `${state.key} ${modeLabel}`;
 
   // 6. Build Scale-Degree Feel Strip items (7 diatonic, or all 12 when Chromatic is ON)
   const degreeStripItems: DegreeStripItem[] = [];
@@ -321,7 +334,7 @@ export function renderMelodyBuilderView(
     });
   }
 
-  // 7. Build Selected Note Inspector payload
+  // 7. Build Contextual Selected-Note Inspector payload (for selected note OR keyboard-inspected cell)
   let inspectorData: SelectedNoteInspectorData | null = null;
   if (selectedNote) {
     const deg = getDegreeInfoForPitch(selectedNote.pitch, state.key, state.mode);
@@ -347,6 +360,7 @@ export function renderMelodyBuilderView(
     );
     inspectorData = {
       id: selectedNote.id,
+      isPreview: false,
       pitch: selectedNote.pitch,
       noteName: deg.noteName,
       octave: deg.octave,
@@ -355,10 +369,13 @@ export function renderMelodyBuilderView(
       diatonic: deg.diatonic,
       durationSteps: selectedNote.durationSteps,
       startStep: selectedNote.startStep,
+      keyLabel,
       feelShort: deg.feelShort,
       feelDetail: deg.feelDetail,
       chordSymbol: chordAt?.symbol ?? null,
       chordRoman: rm?.roman ?? null,
+      chordBass: extractSlashBass(chordAt?.symbol),
+      isFallbackChord: isFallbackProgression && Boolean(chordAt),
       chordToneRole: stab.chordToneRole,
       stability: stab.stability,
       stabilityLabel: stab.stabilityLabel,
@@ -369,9 +386,46 @@ export function renderMelodyBuilderView(
       motionTag: stab.motionTag,
       resolutions: stab.resolutions,
     };
+  } else if (typeof state.inspectedPitch === "number" && Number.isFinite(state.inspectedPitch)) {
+    const deg = getDegreeInfoForPitch(state.inspectedPitch, state.key, state.mode);
+    const chordAt = activeChordBlock;
+    const rm = activeChordRm;
+    const stab = analyzeNoteOverChord(
+      state.inspectedPitch,
+      chordAt?.symbol ?? null,
+      state.key,
+      state.mode,
+    );
+    inspectorData = {
+      id: `inspect-${state.inspectedPitch}-${inspectStep}`,
+      isPreview: true,
+      pitch: state.inspectedPitch,
+      noteName: deg.noteName,
+      octave: deg.octave,
+      degree: deg.degree,
+      color: deg.color,
+      diatonic: deg.diatonic,
+      durationSteps: 1,
+      startStep: inspectStep,
+      keyLabel,
+      feelShort: deg.feelShort,
+      feelDetail: deg.feelDetail,
+      chordSymbol: chordAt?.symbol ?? null,
+      chordRoman: rm?.roman ?? null,
+      chordBass: extractSlashBass(chordAt?.symbol),
+      isFallbackChord: isFallbackProgression && Boolean(chordAt),
+      chordToneRole: stab.chordToneRole,
+      stability: stab.stability,
+      stabilityLabel: stab.stabilityLabel,
+      stabilizedByChord: stab.stabilizedByChord,
+      explanation: stab.explanation,
+      resolutionHint: stab.resolutionHint,
+      chordFunctionLabel: rm?.chordFunctionLabel,
+      resolutions: stab.resolutions,
+    };
   }
 
-  // 8. Build Key Changes & Modulations chips + optional safe preview
+  // 8. Build Key Changes & Modulations chooser + optional safe preview
   const keyChanges = getCommonKeyChanges(state.key, state.mode);
   const pendingOpt = state.pendingModulationId
     ? keyChanges.find((opt) => opt.id === state.pendingModulationId) ?? null
@@ -388,6 +442,7 @@ export function renderMelodyBuilderView(
       mode: pv.mode,
       modId: pendingOpt.id,
       label: pendingOpt.label,
+      sourceKeyLabel: keyLabel,
       targetKey: pendingOpt.targetKey,
       targetMode: pendingOpt.targetMode,
       summary: pv.summary,
@@ -434,7 +489,7 @@ export function renderMelodyBuilderView(
     }
   }
 
-  // 10. Compute Song Stats card
+  // 10. Compute Song Stats card (deferred in collapsed disclosure until requested)
   const stats = computeMelodySongStats({
     key: state.key,
     mode: state.mode,
@@ -449,7 +504,7 @@ export function renderMelodyBuilderView(
     })),
   });
 
-  // 11. Compose full Hooktheory-style Melody Builder workspace
+  // 11. Compose focused Melody Builder editor
   const gridInput: MelodyGridRenderInput = {
     key: state.key,
     mode: state.mode,
@@ -463,7 +518,10 @@ export function renderMelodyBuilderView(
     totalSteps,
     selectedNoteId: state.selectedNoteId,
     selectedStep: inspectStep,
+    inspectedPitch: selectedNote ? selectedNote.pitch : (state.inspectedPitch ?? null),
     chordSourceLabel: extracted.sourceLabel,
+    isFallbackProgression,
+    nextStudioTrackName,
     rows,
     stepsPerBeat,
     stepsPerBar,
@@ -484,37 +542,52 @@ export function renderMelodyBuilderView(
     draftLocked: Boolean(state.draftLocked),
   };
 
-  const modeLabel =
-    ALL_MODES.find((m) => m.id === state.mode)?.label ?? state.mode;
-  const keyLabel = `${state.key} ${modeLabel}`;
-
-  const examplesBar = `<div class="mel-examples-bar" aria-label="Study melody examples">
-    <span class="mel-examples-label">Try an interactive example:</span>
+  const examplesDisclosure = `<details class="mel-disclosure mel-examples-disclosure">
+    <summary class="mel-disclosure__summary">
+      <span>Study Examples</span>
+      <span class="mel-disclosure__meta">${MELODY_STUDY_EXAMPLES.length} guided melodies</span>
+    </summary>
     <div class="mel-examples-chips">
       ${MELODY_STUDY_EXAMPLES.map(
         (ex) =>
           `<button type="button" class="mel-example-chip" data-act="mel-load-example" data-example="${esc(ex.id)}" title="${esc(ex.highlightLesson)}"><strong>${esc(ex.title)}</strong> <span>${esc(ex.subtitle)}</span></button>`,
       ).join("")}
     </div>
-  </div>`;
+  </details>`;
+
+  const statsDisclosure = `<details class="mel-disclosure mel-stats-disclosure">
+    <summary class="mel-disclosure__summary">
+      <span>Song Stats &amp; Range</span>
+      <span class="mel-disclosure__meta">${stats.noteCount} notes · ${esc(stats.melodyRange)}</span>
+    </summary>
+    <div class="mel-disclosure__body">
+      ${renderSongStatsCard(stats)}
+    </div>
+  </details>`;
 
   return `<section class="mel-workspace" aria-label="Melody Builder">
-    <div class="mel-main-col">
-      ${renderMelodyToolbar(gridInput)}
-      ${examplesBar}
-      ${renderMelodyGridAndChords(gridInput)}
-      ${renderScaleFeelStrip(
-        degreeStripItems,
-        activeChordBlock?.symbol ?? null,
-        activeChordRm?.roman ?? null,
-        keyLabel,
-        state.showChromatic,
-      )}
-      ${renderSelectedNoteInspector(
-        inspectorData,
-        activeChordBlock?.symbol ?? null,
-      )}
-      ${renderKeyChangesBar(keyChanges, state.modulationTransform, modPreview)}
+    ${renderMelodyToolbar(gridInput)}
+    <div class="mel-editor-split">
+      <div class="mel-editor-main">
+        ${renderMelodyGridAndChords(gridInput)}
+      </div>
+      <div class="mel-editor-inspector">
+        ${renderSelectedNoteInspector(
+          inspectorData,
+          activeChordBlock?.symbol ?? null,
+          { dismissedOnMobile: Boolean(state.inspectorDismissed) },
+        )}
+      </div>
+    </div>
+    ${renderScaleFeelStrip(
+      degreeStripItems,
+      activeChordBlock?.symbol ?? null,
+      activeChordRm?.roman ?? null,
+      keyLabel,
+      state.showChromatic,
+    )}
+    <div class="mel-secondary-stack">
+      ${renderKeyChangesBar(keyChanges, state.modulationTransform, modPreview, keyLabel)}
       ${renderInstrumentVisualizer({
         mode: state.visualizer,
         show: state.visualizerShow,
@@ -522,9 +595,10 @@ export function renderMelodyBuilderView(
         activeChordSymbol: activeChordBlock?.symbol ?? null,
         activeChordRoman: activeChordRm?.roman ?? null,
       })}
+      <div class="mel-disclosures-row">
+        ${statsDisclosure}
+        ${examplesDisclosure}
+      </div>
     </div>
-    <aside class="mel-side-col">
-      ${renderSongStatsCard(stats)}
-    </aside>
   </section>`;
 }

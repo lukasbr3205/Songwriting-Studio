@@ -1097,10 +1097,24 @@ function renderQuizCard(state: EarLabState): string {
       `</div>`
     : `<p class="ear-listen-tip">Press <strong>Play Audio</strong> as many times as you need, then pick your answer.</p>`;
 
+  const earPhaseClass = !answered
+    ? "is-awaiting"
+    : state.lastCorrect
+      ? "is-correct"
+      : "is-wrong";
+  const earPhaseLabel = !answered
+    ? "Awaiting response"
+    : state.lastCorrect
+      ? "✓ Correct"
+      : "✕ Review answer";
+
   return (
     `<div class="ear-quiz-card">` +
     directionBar +
+    `<div class="ear-prompt-row">` +
     `<p class="ear-prompt">${escapeHtml(state.current.prompt)}</p>` +
+    `<span class="fet-phase-pill ${earPhaseClass}">${earPhaseLabel}</span>` +
+    `</div>` +
     `<div class="ear-audio-bar">` +
     `<button type="button" class="ear-btn ear-btn--play" data-act="ear-play">▶ Play Audio</button>` +
     `<button type="button" class="ear-btn ear-btn--next" data-act="ear-next">${

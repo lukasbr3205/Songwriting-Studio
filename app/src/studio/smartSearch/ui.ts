@@ -12,6 +12,7 @@ export type SearchCategoryFilter =
   | "guide";
 
 export type SearchResultKind = Exclude<SearchCategoryFilter, "all">;
+export type TargetTrackKind = "midi" | "chord" | "drum" | "audio";
 
 export interface SynthesizedRig {
   title?: string;
@@ -73,10 +74,12 @@ export interface SearchResultItem {
   instrumentId?: string;
 
   // Lesson fields
+  lesson?: { readonly id: string };
   level?: string;
   goal?: string;
 
   // Session fields
+  session?: { readonly id: string };
   channel?: string;
   teacher?: string;
   duration?: string;
@@ -138,12 +141,19 @@ const COMP_LABELS: Record<string, string> = {
   fet: "FET Comp",
 };
 
+const TRACK_KIND_LABELS: Record<TargetTrackKind, string> = {
+  midi: "Instrument",
+  chord: "Chords",
+  drum: "Drums",
+  audio: "Audio",
+};
+
 const INSTRUMENT_LABELS: Record<string, string> = {
   "acoustic-piano": "Acoustic Piano",
   "felt-piano": "Felt Piano",
   "electric-piano": "Electric Piano",
-  "rhodes": "Rhodes EP",
-  "wurlitzer": "Wurlitzer EP",
+  rhodes: "Rhodes EP",
+  wurlitzer: "Wurlitzer EP",
   "nylon-guitar": "Nylon Guitar",
   "steel-guitar": "Steel Acoustic",
   "acoustic-guitar": "Acoustic Guitar",
@@ -157,15 +167,20 @@ const INSTRUMENT_LABELS: Record<string, string> = {
   "sub-bass": "Sub Bass",
   "warm-pad": "Warm Pad",
   "analog-pad": "Analog Pad",
-  "strings": "Studio Strings",
-  "organ": "Tonewheel Organ",
+  strings: "Studio Strings",
+  organ: "Tonewheel Organ",
   "lead-synth": "Lead Synth",
   "pluck-synth": "Pluck Synth",
-  "drums": "Studio Kit",
+  drums: "Studio Kit",
   "acoustic-kit": "Acoustic Kit",
   "lofi-kit": "Lo-Fi Kit",
-  "voice": "Lead Vocal",
+  voice: "Lead Vocal",
+  audio: "Audio / Vocal",
 };
+
+export function smartSearchItemKey(kind: SearchResultKind | "ai", id: string): string {
+  return `${kind}:${id}`;
+}
 
 function esc(value: unknown): string {
   return String(value ?? "")
@@ -206,39 +221,61 @@ function formatDuration(duration?: string, durationSeconds?: number): string {
   return "";
 }
 
-interface SignalBadge {
-  readonly role: "inst" | "amp" | "comp" | "fx";
-  readonly label: string;
+function inferRigKind(instrumentId: string | undefined, category?: string): TargetTrackKind {
+  const id = (instrumentId ?? "").trim().toLowerCase();
+  if (id === "audio") return "audio";
+  if (
+    id === "drums" ||
+    id.includes("drum") ||
+    id.endsWith("-kit") ||
+    (category ?? "").trim().toLowerCase() === "drums"
+  ) {
+    return "drum";
+  }
+  return "midi";
 }
 
-function buildSignalChain(
+function isTargetCompatible(
+  rigKind: TargetTrackKind,
+  activeTrackName?: string,
+  activeTrackKind?: TargetTrackKind | null,
+): boolean {
+  if (!activeTrackName?.trim()) return false;
+  if (!activeTrackKind) return true;
+  if (rigKind === "audio") return activeTrackKind === "audio";
+  if (rigKind === "drum") return activeTrackKind === "drum";
+  return activeTrackKind === "midi" || activeTrackKind === "chord";
+}
+
+interface ChainStages {
+  readonly source: string;
+  readonly amp: string | null;
+  readonly effects: readonly string[];
+}
+
+function extractChainStages(
   instrumentId: string | undefined,
   instrumentLabel: string | undefined,
   fx: Effects | undefined,
-  includeEqSummary: boolean,
-): SignalBadge[] {
-  const badges: SignalBadge[] = [];
-
-  if (instrumentId || instrumentLabel) {
-    badges.push({
-      role: "inst",
-      label: formatInstrumentName(instrumentId, instrumentLabel),
-    });
+): ChainStages {
+  const source = formatInstrumentName(instrumentId, instrumentLabel);
+  if (!fx) {
+    return { source, amp: null, effects: [] };
   }
 
-  if (!fx) return badges;
-
+  let amp: string | null = null;
   if (fx.amp && fx.amp !== "off") {
     const ampName = AMP_LABELS[fx.amp] ?? fx.amp;
-    const gain = typeof fx.ampGain === "number" && fx.ampGain > 0 ? ` ${Math.round(fx.ampGain)}%` : "";
-    badges.push({ role: "amp", label: `${ampName}${gain}` });
+    const gain = typeof fx.ampGain === "number" && fx.ampGain > 0 ? ` · ${Math.round(fx.ampGain)}%` : "";
+    amp = `${ampName}${gain}`;
   }
 
+  const effects: string[] = [];
   const compAmount = typeof fx.compression === "number" ? fx.compression : 0;
   if (compAmount > 0 || (fx.compModel && typeof fx.compRatio === "number" && fx.compRatio > 1.2)) {
     const compName = (fx.compModel && COMP_LABELS[fx.compModel]) || "Comp";
     const detail = compAmount > 0 ? ` ${Math.round(compAmount)}%` : "";
-    badges.push({ role: "comp", label: `${compName}${detail}` });
+    effects.push(`${compName}${detail}`);
   }
 
   const eqActive =
@@ -248,20 +285,11 @@ function buildSignalChain(
     (typeof fx.presence === "number" && Math.abs(fx.presence) >= 1) ||
     (typeof fx.hpf === "number" && fx.hpf >= 40) ||
     (typeof fx.lpf === "number" && fx.lpf < 16000);
+  if (eqActive) effects.push("EQ");
 
-  if (includeEqSummary && eqActive) {
-    badges.push({ role: "fx", label: "EQ Sculpt" });
-  }
-
-  if (typeof fx.tape === "number" && fx.tape > 0) {
-    badges.push({ role: "fx", label: `Tape ${Math.round(fx.tape)}%` });
-  }
-  if (typeof fx.chorus === "number" && fx.chorus > 0) {
-    badges.push({ role: "fx", label: `Chorus ${Math.round(fx.chorus)}%` });
-  }
-  if (typeof fx.phaser === "number" && fx.phaser > 0) {
-    badges.push({ role: "fx", label: `Phaser ${Math.round(fx.phaser)}%` });
-  }
+  if (typeof fx.tape === "number" && fx.tape > 0) effects.push(`Tape ${Math.round(fx.tape)}%`);
+  if (typeof fx.chorus === "number" && fx.chorus > 0) effects.push(`Chorus ${Math.round(fx.chorus)}%`);
+  if (typeof fx.phaser === "number" && fx.phaser > 0) effects.push(`Phaser ${Math.round(fx.phaser)}%`);
 
   const delayVal =
     typeof fx.delayMix === "number" && fx.delayMix > 0
@@ -269,32 +297,57 @@ function buildSignalChain(
       : typeof fx.delay === "number" && fx.delay > 0
         ? fx.delay
         : 0;
-  if (delayVal > 0) {
-    badges.push({ role: "fx", label: `Delay ${Math.round(delayVal)}%` });
-  }
+  if (delayVal > 0) effects.push(`Delay ${Math.round(delayVal)}%`);
 
-  if (typeof fx.reverb === "number" && fx.reverb > 0) {
-    badges.push({ role: "fx", label: `Reverb ${Math.round(fx.reverb)}%` });
-  }
+  if (typeof fx.reverb === "number" && fx.reverb > 0) effects.push(`Reverb ${Math.round(fx.reverb)}%`);
 
-  if (!includeEqSummary && eqActive && badges.length <= 2) {
-    badges.push({ role: "fx", label: "EQ" });
-  }
-
-  return badges;
+  return { source, amp, effects };
 }
 
-function renderSignalChain(badges: readonly SignalBadge[], withArrows: boolean): string {
-  if (badges.length === 0) return "";
-  return `<div class="ss-chain" aria-label="Signal chain">${badges
-    .map((badge, idx) => {
-      const arrow =
-        withArrows && idx > 0
-          ? '<span class="ss-chain-arrow" aria-hidden="true">→</span>'
-          : "";
-      return `${arrow}<span class="ss-chip ss-chip--${badge.role}">${esc(badge.label)}</span>`;
-    })
-    .join("")}</div>`;
+function summarizeTonalCue(stages: ChainStages, fallback?: string): string {
+  const parts: string[] = [stages.source];
+  if (stages.amp) parts.push(stages.amp.replace(" · ", " "));
+  if (stages.effects.length > 0) {
+    parts.push(stages.effects.slice(0, 2).join(" · "));
+  }
+  if (parts.length > 1) return parts.join(" → ");
+  if (fallback && fallback.trim()) return fallback.trim();
+  return `${stages.source} · Instrument only`;
+}
+
+function renderChainDiagram(stages: ChainStages, isInstrumentOnly: boolean): string {
+  const nodes: string[] = [];
+
+  nodes.push(`<div class="ss-stage ss-stage--inst">
+    <span class="ss-stage-kicker">Instrument</span>
+    <span class="ss-stage-value">${esc(stages.source)}</span>
+  </div>`);
+
+  if (!isInstrumentOnly) {
+    nodes.push('<span class="ss-stage-arrow" aria-hidden="true">→</span>');
+    nodes.push(`<div class="ss-stage ss-stage--amp${stages.amp ? "" : " is-bypass"}">
+      <span class="ss-stage-kicker">Amp</span>
+      <span class="ss-stage-value">${esc(stages.amp ?? "Direct / Bypass")}</span>
+    </div>`);
+
+    nodes.push('<span class="ss-stage-arrow" aria-hidden="true">→</span>');
+    nodes.push(`<div class="ss-stage ss-stage--fx${stages.effects.length > 0 ? "" : " is-bypass"}">
+      <span class="ss-stage-kicker">Effects</span>
+      <span class="ss-stage-value">${
+        stages.effects.length > 0
+          ? stages.effects.map((fxName) => `<span class="ss-fx-tag">${esc(fxName)}</span>`).join("")
+          : "Dry"
+      }</span>
+    </div>`);
+  } else {
+    nodes.push('<span class="ss-stage-arrow" aria-hidden="true">→</span>');
+    nodes.push(`<div class="ss-stage ss-stage--fx is-bypass">
+      <span class="ss-stage-kicker">Amp &amp; FX</span>
+      <span class="ss-stage-value">Instrument only (keeps current track FX)</span>
+    </div>`);
+  }
+
+  return `<div class="ss-chain-diagram" role="group" aria-label="Signal chain">${nodes.join("")}</div>`;
 }
 
 function computeCounts(response: SmartSearchResponse): Record<SearchCategoryFilter, number> {
@@ -336,202 +389,395 @@ function computeCounts(response: SmartSearchResponse): Record<SearchCategoryFilt
   };
 }
 
-function renderAiSuggestionCard(rig: SynthesizedRig, activeTrackName?: string): string {
-  const title = rig.title?.trim() || rig.name?.trim() || "Custom Studio Rig";
-  const reasoning = rig.reasoning?.trim() || rig.summary?.trim() || "";
-  const badges = buildSignalChain(rig.instrument, rig.instrumentLabel, rig.fx, true);
-  const trackHint = activeTrackName?.trim()
-    ? `Apply rig to ${activeTrackName.trim()}`
-    : "Apply rig to active track";
+type SelectableEntry =
+  | { readonly key: string; readonly kind: "ai"; readonly rig: SynthesizedRig }
+  | { readonly key: string; readonly kind: SearchResultKind; readonly item: SearchResultItem };
 
-  const metaPills: string[] = [];
-  if (typeof rig.bpm === "number" && rig.bpm > 0) metaPills.push(`${Math.round(rig.bpm)} BPM`);
-  if (rig.key && rig.key.trim()) metaPills.push(`Key of ${rig.key.trim()}`);
+function renderRow(entry: SelectableEntry, isSelected: boolean): string {
+  // Arrow keys move the current row. Tab should reach the selected action
+  // and its details without crossing every other result in the list.
+  const rowTabIndex = isSelected ? 0 : -1;
+  if (entry.kind === "ai") {
+    const rig = entry.rig;
+    const title = rig.title?.trim() || rig.name?.trim() || "Suggested Studio Rig";
+    const stages = extractChainStages(rig.instrument, rig.instrumentLabel, rig.fx);
+    const cue = summarizeTonalCue(stages, rig.reasoning ?? rig.summary);
+    const auditionLabel = rig.instrument === "audio" ? "Preview" : "Audition";
 
-  return `<section class="ss-ai-card" aria-label="Suggested rig">
-  <div class="ss-ai-head">
-    <span class="ss-ai-badge">
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
-      Suggested rig
+    return `<div class="ss-row ss-row--ai${isSelected ? " is-selected" : ""}" data-ss-row="${esc(entry.key)}">
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-select" data-act="ss-select-result" data-ss-key="${esc(entry.key)}" aria-current="${isSelected ? "true" : "false"}">
+    <span class="ss-row-top">
+      <span class="ss-row-title">${esc(title)}</span>
+      <span class="ss-kind-pill ss-kind-pill--ai">Suggested Rig</span>
     </span>
-    ${
-      metaPills.length > 0
-        ? `<div class="ss-meta-row">${metaPills.map((m) => `<span class="ss-meta-pill">${esc(m)}</span>`).join("")}</div>`
-        : ""
-    }
-  </div>
-  <h3 class="ss-ai-title">${esc(title)}</h3>
-  ${renderSignalChain(badges, true)}
-  ${reasoning ? `<p class="ss-ai-reason"><strong>Why it fits:</strong> ${esc(reasoning)}</p>` : ""}
-  <p class="ss-change-preview"><strong>What it changes:</strong> Sets track instrument to <em>${esc(rig.instrument)}</em> and replaces track FX chain. Audition leaves your arrangement untouched. <em>(Starting-point estimate, not a historic session setting.)</em></p>
-  <div class="ss-actions">
-    <button type="button" class="ss-btn ss-btn--primary" data-act="ss-apply-custom" title="${esc(trackHint)}">Apply to Track</button>
-    <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-new-track-custom">+ New Track</button>
-    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-custom="true" data-instrument="${esc(rig.instrument)}">Audition</button>
-  </div>
-</section>`;
+    <span class="ss-row-cue">${esc(cue)}</span>
+  </button>
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-action ss-row-audition" data-act="ss-audition" data-custom="true" data-instrument="${esc(rig.instrument)}" aria-label="Audition ${esc(title)}">▶ ${auditionLabel}</button>
+</div>`;
+  }
+
+  const item = entry.item;
+
+  if (item.kind === "recipe") {
+    const r = item.recipe;
+    const recipeId = r?.id ?? item.id;
+    const title = r?.title ?? item.title;
+    const artist = r?.artist ?? item.artist ?? item.subtitle ?? "";
+    const instrumentId = r?.instrument ?? item.instrument ?? item.instrumentId ?? "electric-clean";
+    const instrumentLabel = r?.instrumentLabel ?? item.instrumentLabel;
+    const fx = r?.fx ?? item.fx;
+    const stages = extractChainStages(instrumentId, instrumentLabel, fx);
+    const cue = summarizeTonalCue(stages, r?.whyItSoundsLikeIt ?? item.description);
+    const displayTitle =
+      artist && !title.toLowerCase().includes(artist.toLowerCase()) ? `${artist} · ${title}` : title;
+    const auditionLabel = instrumentId === "audio" ? "Preview" : "Audition";
+
+    return `<div class="ss-row ss-row--recipe${isSelected ? " is-selected" : ""}" data-ss-row="${esc(entry.key)}">
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-select" data-act="ss-select-result" data-ss-key="${esc(entry.key)}" aria-current="${isSelected ? "true" : "false"}">
+    <span class="ss-row-top">
+      <span class="ss-row-title">${esc(displayTitle)}</span>
+      <span class="ss-kind-pill ss-kind-pill--recipe">Tone Rig</span>
+    </span>
+    <span class="ss-row-cue">${esc(cue)}</span>
+  </button>
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-action ss-row-audition" data-act="ss-audition" data-recipe="${esc(recipeId)}" data-instrument="${esc(instrumentId)}" aria-label="Audition ${esc(displayTitle)}">▶ ${auditionLabel}</button>
+</div>`;
+  }
+
+  if (item.kind === "instrument") {
+    const instrumentId = item.instrumentId ?? item.instrument ?? item.id;
+    const category = item.category ?? item.domain ?? "Instrument";
+    const cue = item.description ?? item.summary ?? item.subtitle ?? "Studio instrument";
+    const auditionLabel = instrumentId === "audio" ? "Preview" : "Audition";
+
+    return `<div class="ss-row ss-row--instrument${isSelected ? " is-selected" : ""}" data-ss-row="${esc(entry.key)}">
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-select" data-act="ss-select-result" data-ss-key="${esc(entry.key)}" aria-current="${isSelected ? "true" : "false"}">
+    <span class="ss-row-top">
+      <span class="ss-row-title">${esc(item.title)}</span>
+      <span class="ss-kind-pill ss-kind-pill--instrument">${esc(category)}</span>
+    </span>
+    <span class="ss-row-cue">${esc(cue)}</span>
+  </button>
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-action ss-row-audition" data-act="ss-audition" data-instrument="${esc(instrumentId)}" aria-label="Audition ${esc(item.title)}">▶ ${auditionLabel}</button>
+</div>`;
+  }
+
+  if (item.kind === "lesson") {
+    const pill = item.level ? `Lesson · ${item.level}` : "Lesson";
+    const cue = item.goal ?? item.description ?? item.summary ?? item.subtitle ?? "Interactive studio lesson";
+
+    return `<div class="ss-row ss-row--lesson${isSelected ? " is-selected" : ""}" data-ss-row="${esc(entry.key)}">
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-select" data-act="ss-select-result" data-ss-key="${esc(entry.key)}" aria-current="${isSelected ? "true" : "false"}">
+    <span class="ss-row-top">
+      <span class="ss-row-title">${esc(item.title)}</span>
+      <span class="ss-kind-pill ss-kind-pill--lesson">${esc(pill)}</span>
+    </span>
+    <span class="ss-row-cue">${esc(cue)}</span>
+  </button>
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-action ss-row-open" data-act="ss-open-lesson" data-lesson="${esc(item.lesson?.id ?? item.id.replace(/^lesson:/, ""))}" aria-label="Open lesson ${esc(item.title)}">Open</button>
+</div>`;
+  }
+
+  if (item.kind === "session") {
+    const speaker = item.artist ?? item.channel ?? item.teacher ?? item.subtitle ?? "";
+    const duration = formatDuration(item.duration, item.durationSeconds);
+    const cue = [speaker, duration, item.description ?? item.summary ?? ""].filter(Boolean).join(" · ") || "Guided session";
+
+    return `<div class="ss-row ss-row--session${isSelected ? " is-selected" : ""}" data-ss-row="${esc(entry.key)}">
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-select" data-act="ss-select-result" data-ss-key="${esc(entry.key)}" aria-current="${isSelected ? "true" : "false"}">
+    <span class="ss-row-top">
+      <span class="ss-row-title">${esc(item.title)}</span>
+      <span class="ss-kind-pill ss-kind-pill--session">Session</span>
+    </span>
+    <span class="ss-row-cue">${esc(cue)}</span>
+  </button>
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-action ss-row-open" data-act="ss-open-session" data-session="${esc(item.session?.id ?? item.id.replace(/^session:/, ""))}" aria-label="Open session ${esc(item.title)}">Open</button>
+</div>`;
+  }
+
+  // guide
+  const anchor = item.anchor ?? item.sectionId ?? item.id;
+  const href = `./guide.html#${safeFragment(anchor)}`;
+  const category = item.category ?? item.domain ?? "Gear Guide";
+  const cue = item.summary ?? item.description ?? item.subtitle ?? "Studio Gear Guide reference";
+
+  return `<div class="ss-row ss-row--guide${isSelected ? " is-selected" : ""}" data-ss-row="${esc(entry.key)}">
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-select" data-act="ss-select-result" data-ss-key="${esc(entry.key)}" aria-current="${isSelected ? "true" : "false"}">
+    <span class="ss-row-top">
+      <span class="ss-row-title">${esc(item.title)}</span>
+      <span class="ss-kind-pill ss-kind-pill--guide">${esc(category)}</span>
+    </span>
+    <span class="ss-row-cue">${esc(cue)}</span>
+  </button>
+  <a tabindex="${rowTabIndex}" class="ss-row-action ss-row-open" href="${esc(href)}" target="_blank" rel="noopener" aria-label="Open ${esc(item.title)} in Studio Guide">Guide ↗</a>
+</div>`;
 }
 
-function renderRecipeCard(item: SearchResultItem, activeTrackName?: string): string {
-  const r = item.recipe;
-  const recipeId = r?.id ?? item.id;
-  const title = r?.title ?? item.title;
-  const artist = r?.artist ?? item.artist ?? item.subtitle ?? "";
-  const domain = r?.domain ?? item.domain ?? item.category ?? "Tone Rig";
-  const instrumentId = r?.instrument ?? item.instrument ?? item.instrumentId ?? "electric-clean";
-  const instrumentLabel = r?.instrumentLabel ?? item.instrumentLabel;
-  const fx = r?.fx ?? item.fx;
-  const why = r?.whyItSoundsLikeIt ?? item.whyItSoundsLikeIt ?? item.description ?? item.summary ?? "";
-  const tip = r?.playingTip ?? item.playingTip ?? "";
-  const progression = r?.progression ?? item.progression ?? "";
-  const bpm = r?.bpm ?? item.bpm;
-  const key = r?.key ?? item.key;
+function renderDisclosure(
+  summaryLabel: string,
+  blocks: readonly string[],
+): string {
+  const nonEmpty = blocks.filter(Boolean);
+  if (nonEmpty.length === 0) return "";
+  return `<details class="ss-disclosure">
+    <summary class="ss-disclosure-summary">${esc(summaryLabel)}</summary>
+    <div class="ss-disclosure-body">${nonEmpty.join("")}</div>
+  </details>`;
+}
 
-  const badges = buildSignalChain(instrumentId, instrumentLabel, fx, false);
-  const trackHint = activeTrackName?.trim()
-    ? `Apply tone rig to ${activeTrackName.trim()}`
-    : "Apply tone rig to active track";
+function renderDetailPane(
+  entry: SelectableEntry,
+  activeTrackName?: string,
+  activeTrackKind?: TargetTrackKind | null,
+): string {
+  const trimmedTrack = activeTrackName?.trim() ?? "";
+  const targetKindLabel = activeTrackKind ? TRACK_KIND_LABELS[activeTrackKind] : "";
 
-  const heading = artist && !title.toLowerCase().includes(artist.toLowerCase())
-    ? `<span class="ss-card-artist">${esc(artist)}</span><span class="ss-card-sep" aria-hidden="true">·</span><span class="ss-card-name">${esc(title)}</span>`
-    : `<span class="ss-card-name">${esc(title)}</span>`;
+  if (entry.kind === "ai") {
+    const rig = entry.rig;
+    const title = rig.title?.trim() || rig.name?.trim() || "Suggested Studio Rig";
+    const reasoning = rig.reasoning?.trim() || rig.summary?.trim() || "";
+    const stages = extractChainStages(rig.instrument, rig.instrumentLabel, rig.fx);
+    const rigKind = inferRigKind(rig.instrument);
+    const compatible = isTargetCompatible(rigKind, trimmedTrack, activeTrackKind);
+    const applyLabel = trimmedTrack ? `Apply to ${trimmedTrack}` : "Apply to Track";
+    const metaPills: string[] = [];
+    if (typeof rig.bpm === "number" && rig.bpm > 0) metaPills.push(`${Math.round(rig.bpm)} BPM`);
+    if (rig.key && rig.key.trim()) metaPills.push(`Key of ${rig.key.trim()}`);
 
-  const metaBits: string[] = [];
-  if (typeof bpm === "number" && bpm > 0) metaBits.push(`${Math.round(bpm)} BPM`);
-  if (key && key.trim()) metaBits.push(key.trim());
+    const consequence = compatible
+      ? `Replaces instrument (${esc(stages.source)}) and FX chain on <strong>${esc(trimmedTrack)}</strong>. Auditioning leaves your song untouched.`
+      : trimmedTrack
+        ? `<strong>${esc(trimmedTrack)}</strong> is a ${esc(targetKindLabel || "different")} track. Use <strong>Create track</strong> to add this ${esc(TRACK_KIND_LABELS[rigKind])} rig without altering ${esc(trimmedTrack)}.`
+        : `No active track selected. <strong>Create track</strong> adds a new ${esc(TRACK_KIND_LABELS[rigKind])} track with this rig.`;
 
-  return `<article class="ss-card ss-card--recipe">
-  <div class="ss-card-top">
-    <h4 class="ss-card-title">${heading}</h4>
-    <div class="ss-card-pills">
-      <span class="ss-domain-pill ss-domain-pill--recipe">${esc(domain)}</span>
+    const disclosure = renderDisclosure("Why this rig fits & studio note", [
+      reasoning ? `<p class="ss-detail-note">${esc(reasoning)}</p>` : "",
+      `<p class="ss-detail-caveat">Starting-point estimate synthesized locally from your query, not a historic session sheet.</p>`,
+    ]);
+
+    return `<section class="ss-detail-card ss-detail-card--ai" aria-label="Selected result details">
+  <div class="ss-detail-head">
+    <div class="ss-detail-pills">
+      <span class="ss-kind-pill ss-kind-pill--ai">Suggested Rig</span>
+      ${metaPills.map((m) => `<span class="ss-meta-pill">${esc(m)}</span>`).join("")}
+    </div>
+    <h3 id="ss-selection-title" class="ss-detail-title">${esc(title)}</h3>
+  </div>
+  ${renderChainDiagram(stages, false)}
+  <p class="ss-consequence-note${compatible ? "" : " is-warn"}">${consequence}</p>
+  <div class="ss-detail-actions">
+    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-custom="true" data-instrument="${esc(rig.instrument)}">▶ ${rig.instrument === "audio" ? "Preview FX on choir" : "Audition"}</button>
+    ${
+      compatible
+        ? `<button type="button" class="ss-btn ss-btn--primary" data-act="ss-apply-custom">${esc(applyLabel)}</button>
+           <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-new-track-custom">Create track</button>`
+        : `<button type="button" class="ss-btn ss-btn--primary" data-act="ss-new-track-custom">Create track</button>
+           ${trimmedTrack ? `<button type="button" class="ss-btn ss-btn--disabled" disabled title="Incompatible with ${esc(trimmedTrack)} (${esc(targetKindLabel)})">${esc(applyLabel)}</button>` : ""}`
+    }
+  </div>
+  ${disclosure}
+</section>`;
+  }
+
+  const item = entry.item;
+
+  if (item.kind === "recipe") {
+    const r = item.recipe;
+    const recipeId = r?.id ?? item.id;
+    const title = r?.title ?? item.title;
+    const artist = r?.artist ?? item.artist ?? item.subtitle ?? "";
+    const domain = r?.domain ?? item.domain ?? item.category ?? "Tone Rig";
+    const instrumentId = r?.instrument ?? item.instrument ?? item.instrumentId ?? "electric-clean";
+    const instrumentLabel = r?.instrumentLabel ?? item.instrumentLabel;
+    const fx = r?.fx ?? item.fx;
+    const why = r?.whyItSoundsLikeIt ?? item.whyItSoundsLikeIt ?? item.description ?? item.summary ?? "";
+    const tip = r?.playingTip ?? item.playingTip ?? "";
+    const progression = r?.progression ?? item.progression ?? "";
+    const bpm = r?.bpm ?? item.bpm;
+    const key = r?.key ?? item.key;
+    const tempoChange = bpm && Number.isFinite(bpm)
+      ? " and set starting tempo to " + Math.max(40, Math.min(220, Math.round(bpm))) + " BPM"
+      : "";
+
+    const stages = extractChainStages(instrumentId, instrumentLabel, fx);
+    const rigKind = inferRigKind(instrumentId, domain);
+    const compatible = isTargetCompatible(rigKind, trimmedTrack, activeTrackKind);
+    const applyLabel = trimmedTrack ? `Apply to ${trimmedTrack}` : "Apply to Track";
+
+    const metaBits: string[] = [];
+    if (typeof bpm === "number" && bpm > 0) metaBits.push(`${Math.round(bpm)} BPM`);
+    if (key && key.trim()) metaBits.push(key.trim());
+
+    const consequence = compatible
+      ? `Replaces instrument (<strong>${esc(stages.source)}</strong>)${fx ? " and FX chain" : ""} on <strong>${esc(trimmedTrack)}</strong>. Auditioning never modifies your song.`
+      : trimmedTrack
+        ? `<strong>${esc(trimmedTrack)}</strong> is a ${esc(targetKindLabel || "different")} track. Use <strong>Create track</strong> to add this ${esc(TRACK_KIND_LABELS[rigKind])} rig without altering ${esc(trimmedTrack)}.`
+        : `No active track selected. <strong>Create track</strong> adds a new track with this tone rig.`;
+
+    const disclosure = renderDisclosure("Tone notes, playing tip & match rationale", [
+      why ? `<p class="ss-detail-note">${esc(why)}</p>` : "",
+      tip ? `<p class="ss-detail-tip"><strong>Playing tip:</strong> ${esc(tip)}</p>` : "",
+      progression ? `<p class="ss-detail-tip"><strong>Progression:</strong> <code>${esc(progression)}</code></p>` : "",
+      item.matchedTerms && item.matchedTerms.length > 0
+        ? `<p class="ss-why-terms"><strong>Matched:</strong> ${item.matchedTerms.slice(0, 6).map((t) => `<span>${esc(t)}</span>`).join(" ")}</p>`
+        : "",
+    ]);
+
+    return `<section class="ss-detail-card ss-detail-card--recipe" aria-label="Selected result details">
+  <div class="ss-detail-head">
+    <div class="ss-detail-pills">
+      <span class="ss-kind-pill ss-kind-pill--recipe">${esc(domain)}</span>
       ${metaBits.map((m) => `<span class="ss-meta-pill">${esc(m)}</span>`).join("")}
     </div>
+    <h3 id="ss-selection-title" class="ss-detail-title">${artist && !title.toLowerCase().includes(artist.toLowerCase()) ? `<span class="ss-detail-artist">${esc(artist)}</span> · ` : ""}${esc(title)}</h3>
   </div>
-  ${renderSignalChain(badges, true)}
-  ${why ? `<p class="ss-card-desc">${esc(why)}</p>` : ""}
-  ${
-    tip
-      ? `<p class="ss-playing-tip"><strong>Playing tip:</strong> ${esc(tip)}</p>`
-      : ""
-  }
-  ${
-    item.matchedTerms && item.matchedTerms.length > 0
-      ? `<p class="ss-why-terms"><strong>Matched:</strong> ${item.matchedTerms.slice(0, 5).map((t) => `<span>${esc(t)}</span>`).join(" ")}</p>`
-      : ""
-  }
-  <p class="ss-change-preview"><strong>What it changes:</strong> Sets <em>${esc(instrumentLabel ?? instrumentId)}</em>${fx ? " + curated FX chain" : ""} on ${activeTrackName?.trim() ? esc(activeTrackName.trim()) : "active track"}. Auditioning never alters your tracks.</p>
-  <div class="ss-actions">
-    <button type="button" class="ss-btn ss-btn--primary" data-act="ss-apply-recipe" data-recipe="${esc(recipeId)}" title="${esc(trackHint)}">Apply to Track</button>
-    <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-new-track-recipe" data-recipe="${esc(recipeId)}">+ New Track</button>
+  ${renderChainDiagram(stages, false)}
+  <p class="ss-consequence-note${compatible ? "" : " is-warn"}">${consequence}</p>
+  <div class="ss-detail-actions">
+    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-recipe="${esc(recipeId)}" data-instrument="${esc(instrumentId)}">▶ ${instrumentId === "audio" ? "Preview FX on choir" : "Audition"}</button>
+    ${
+      compatible
+        ? `<button type="button" class="ss-btn ss-btn--primary" data-act="ss-apply-recipe" data-recipe="${esc(recipeId)}">${esc(applyLabel)}</button>
+           <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-new-track-recipe" data-recipe="${esc(recipeId)}">Create track</button>`
+        : `<button type="button" class="ss-btn ss-btn--primary" data-act="ss-new-track-recipe" data-recipe="${esc(recipeId)}">Create track</button>
+           ${trimmedTrack ? `<button type="button" class="ss-btn ss-btn--disabled" disabled title="Incompatible with ${esc(trimmedTrack)} (${esc(targetKindLabel)})">${esc(applyLabel)}</button>` : ""}`
+    }
     ${
       progression
-        ? `<button type="button" class="ss-btn ss-btn--accent" data-act="ss-load-chords" data-recipe="${esc(recipeId)}" title="${esc(progression)}">Load Chords</button>`
+        ? `<button type="button" class="ss-btn ss-btn--accent" data-act="ss-load-chords" data-recipe="${esc(recipeId)}" title="Append ${esc(progression)} to your Chords track${tempoChange}">Load chords${tempoChange}</button>`
         : ""
     }
-    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-recipe="${esc(recipeId)}" data-instrument="${esc(instrumentId)}">${instrumentId === "audio" ? "Preview FX on choir" : "Audition"}</button>
   </div>
-</article>`;
-}
+  ${disclosure}
+</section>`;
+  }
 
-function renderInstrumentCard(item: SearchResultItem, activeTrackName?: string): string {
-  const instrumentId = item.instrumentId ?? item.instrument ?? item.id;
-  const category = item.category ?? item.domain ?? "Instrument";
-  const desc = item.description ?? item.summary ?? item.subtitle ?? "";
-  const trackHint = activeTrackName?.trim()
-    ? `Use on ${activeTrackName.trim()}`
-    : "Use on active track";
+  if (item.kind === "instrument") {
+    const instrumentId = item.instrumentId ?? item.instrument ?? item.id;
+    const category = item.category ?? item.domain ?? "Instrument";
+    const desc = item.description ?? item.summary ?? item.subtitle ?? "";
+    const stages = extractChainStages(instrumentId, item.title, undefined);
+    const rigKind = inferRigKind(instrumentId, category);
+    const compatible = isTargetCompatible(rigKind, trimmedTrack, activeTrackKind);
+    const applyLabel = trimmedTrack ? `Apply to ${trimmedTrack}` : "Apply to Track";
 
-  return `<article class="ss-card ss-card--instrument">
-  <div class="ss-card-top">
-    <h4 class="ss-card-title"><span class="ss-card-name">${esc(item.title)}</span></h4>
-    <div class="ss-card-pills">
-      <span class="ss-domain-pill ss-domain-pill--instrument">${esc(category)}</span>
+    const consequence = compatible
+      ? `Switches instrument on <strong>${esc(trimmedTrack)}</strong> to <strong>${esc(item.title)}</strong> while keeping existing track FX. Auditioning never changes your song.`
+      : trimmedTrack
+        ? `<strong>${esc(trimmedTrack)}</strong> is a ${esc(targetKindLabel || "different")} track. Use <strong>Create track</strong> to add a new ${esc(TRACK_KIND_LABELS[rigKind])} track.`
+        : `No active track selected. <strong>Create track</strong> adds a new ${esc(TRACK_KIND_LABELS[rigKind])} track.`;
+
+    const disclosure = renderDisclosure("Sound notes & match rationale", [
+      desc ? `<p class="ss-detail-note">${esc(desc)}</p>` : "",
+      item.matchedTerms && item.matchedTerms.length > 0
+        ? `<p class="ss-why-terms"><strong>Matched:</strong> ${item.matchedTerms.slice(0, 6).map((t) => `<span>${esc(t)}</span>`).join(" ")}</p>`
+        : "",
+    ]);
+
+    return `<section class="ss-detail-card ss-detail-card--instrument" aria-label="Selected result details">
+  <div class="ss-detail-head">
+    <div class="ss-detail-pills">
+      <span class="ss-kind-pill ss-kind-pill--instrument">${esc(category)}</span>
     </div>
+    <h3 id="ss-selection-title" class="ss-detail-title">${esc(item.title)}</h3>
   </div>
-  ${desc ? `<p class="ss-card-desc">${esc(desc)}</p>` : ""}
-  <div class="ss-actions">
-    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-instrument="${esc(instrumentId)}">${instrumentId === "audio" ? "Preview FX on choir" : "Audition"}</button>
-    <button type="button" class="ss-btn ss-btn--primary" data-act="ss-use-instrument" data-instrument="${esc(instrumentId)}" title="${esc(trackHint)}">Use on Track</button>
-    <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-add-instrument" data-instrument="${esc(instrumentId)}">+ New Track</button>
+  ${renderChainDiagram(stages, true)}
+  <p class="ss-consequence-note${compatible ? "" : " is-warn"}">${consequence}</p>
+  <div class="ss-detail-actions">
+    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-instrument="${esc(instrumentId)}">▶ ${instrumentId === "audio" ? "Preview FX on choir" : "Audition"}</button>
+    ${
+      compatible
+        ? `<button type="button" class="ss-btn ss-btn--primary" data-act="ss-use-instrument" data-instrument="${esc(instrumentId)}">${esc(applyLabel)}</button>
+           <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-add-instrument" data-instrument="${esc(instrumentId)}">Create track</button>`
+        : `<button type="button" class="ss-btn ss-btn--primary" data-act="ss-add-instrument" data-instrument="${esc(instrumentId)}">Create track</button>
+           ${trimmedTrack ? `<button type="button" class="ss-btn ss-btn--disabled" disabled title="Incompatible with ${esc(trimmedTrack)} (${esc(targetKindLabel)})">${esc(applyLabel)}</button>` : ""}`
+    }
   </div>
-</article>`;
-}
+  ${disclosure}
+</section>`;
+  }
 
-function renderLessonCard(item: SearchResultItem): string {
-  const pillParts = [item.category ?? item.domain, item.level].filter(
-    (v): v is string => Boolean(v && v.trim()),
-  );
-  const pillText = pillParts.length > 0 ? pillParts.join(" · ") : "Lesson";
-  const goal = item.goal ?? item.description ?? item.summary ?? item.subtitle ?? "";
+  if (item.kind === "lesson") {
+    const pillParts = [item.category ?? item.domain, item.level].filter(
+      (v): v is string => Boolean(v && v.trim()),
+    );
+    const pillText = pillParts.length > 0 ? pillParts.join(" · ") : "Lesson";
+    const goal = item.goal ?? item.description ?? item.summary ?? item.subtitle ?? "";
+    const disclosure = renderDisclosure("Match rationale", [
+      item.matchedTerms && item.matchedTerms.length > 0
+        ? `<p class="ss-why-terms"><strong>Matched:</strong> ${item.matchedTerms.slice(0, 6).map((t) => `<span>${esc(t)}</span>`).join(" ")}</p>`
+        : "",
+    ]);
 
-  return `<article class="ss-card ss-card--lesson">
-  <div class="ss-card-top">
-    <h4 class="ss-card-title"><span class="ss-card-name">${esc(item.title)}</span></h4>
-    <div class="ss-card-pills">
-      <span class="ss-domain-pill ss-domain-pill--lesson">${esc(pillText)}</span>
+    return `<section class="ss-detail-card ss-detail-card--lesson" aria-label="Selected result details">
+  <div class="ss-detail-head">
+    <div class="ss-detail-pills">
+      <span class="ss-kind-pill ss-kind-pill--lesson">${esc(pillText)}</span>
     </div>
+    <h3 id="ss-selection-title" class="ss-detail-title">${esc(item.title)}</h3>
   </div>
-  ${goal ? `<p class="ss-card-desc">${esc(goal)}</p>` : ""}
-  <div class="ss-actions">
-    <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-open-lesson" data-lesson="${esc(item.id)}">Open Lesson</button>
+  ${goal ? `<p class="ss-detail-note">${esc(goal)}</p>` : ""}
+  <p class="ss-consequence-note">Switches to the Lessons view without altering your current song.</p>
+  <div class="ss-detail-actions">
+    <button type="button" class="ss-btn ss-btn--primary" data-act="ss-open-lesson" data-lesson="${esc(item.lesson?.id ?? item.id.replace(/^lesson:/, ""))}">Open lesson</button>
   </div>
-</article>`;
-}
+  ${disclosure}
+</section>`;
+  }
 
-function renderSessionCard(item: SearchResultItem): string {
-  const speaker = item.artist ?? item.channel ?? item.teacher ?? item.subtitle ?? "";
-  const duration = formatDuration(item.duration, item.durationSeconds);
-  const desc = item.description ?? item.summary ?? "";
+  if (item.kind === "session") {
+    const speaker = item.artist ?? item.channel ?? item.teacher ?? item.subtitle ?? "";
+    const duration = formatDuration(item.duration, item.durationSeconds);
+    const desc = item.description ?? item.summary ?? "";
+    const disclosure = renderDisclosure("Match rationale", [
+      item.matchedTerms && item.matchedTerms.length > 0
+        ? `<p class="ss-why-terms"><strong>Matched:</strong> ${item.matchedTerms.slice(0, 6).map((t) => `<span>${esc(t)}</span>`).join(" ")}</p>`
+        : "",
+    ]);
 
-  return `<article class="ss-card ss-card--session">
-  <div class="ss-card-top">
-    <h4 class="ss-card-title"><span class="ss-card-name">${esc(item.title)}</span></h4>
-    <div class="ss-card-pills">
-      ${speaker ? `<span class="ss-domain-pill ss-domain-pill--session">${esc(speaker)}</span>` : ""}
+    return `<section class="ss-detail-card ss-detail-card--session" aria-label="Selected result details">
+  <div class="ss-detail-head">
+    <div class="ss-detail-pills">
+      <span class="ss-kind-pill ss-kind-pill--session">${esc(speaker || "Session")}</span>
       ${duration ? `<span class="ss-meta-pill">${esc(duration)}</span>` : ""}
     </div>
+    <h3 id="ss-selection-title" class="ss-detail-title">${esc(item.title)}</h3>
   </div>
-  ${desc ? `<p class="ss-card-desc">${esc(desc)}</p>` : ""}
-  <div class="ss-actions">
-    <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-open-session" data-session="${esc(item.id)}">Open Session</button>
+  ${desc ? `<p class="ss-detail-note">${esc(desc)}</p>` : ""}
+  <p class="ss-consequence-note">Opens this guided session in Lessons without altering your current song.</p>
+  <div class="ss-detail-actions">
+    <button type="button" class="ss-btn ss-btn--primary" data-act="ss-open-session" data-session="${esc(item.session?.id ?? item.id.replace(/^session:/, ""))}">Open session</button>
   </div>
-</article>`;
-}
+  ${disclosure}
+</section>`;
+  }
 
-function renderGuideCard(item: SearchResultItem): string {
+  // guide
   const anchor = item.anchor ?? item.sectionId ?? item.id;
   const href = `./guide.html#${safeFragment(anchor)}`;
   const summary = item.summary ?? item.description ?? item.subtitle ?? "";
   const category = item.category ?? item.domain ?? "Gear Guide";
+  const disclosure = renderDisclosure("Match rationale", [
+    item.matchedTerms && item.matchedTerms.length > 0
+      ? `<p class="ss-why-terms"><strong>Matched:</strong> ${item.matchedTerms.slice(0, 6).map((t) => `<span>${esc(t)}</span>`).join(" ")}</p>`
+      : "",
+  ]);
 
-  return `<article class="ss-card ss-card--guide">
-  <div class="ss-card-top">
-    <h4 class="ss-card-title"><span class="ss-card-name">${esc(item.title)}</span></h4>
-    <div class="ss-card-pills">
-      <span class="ss-domain-pill ss-domain-pill--guide">${esc(category)}</span>
+  return `<section class="ss-detail-card ss-detail-card--guide" aria-label="Selected result details">
+  <div class="ss-detail-head">
+    <div class="ss-detail-pills">
+      <span class="ss-kind-pill ss-kind-pill--guide">${esc(category)}</span>
     </div>
+    <h3 id="ss-selection-title" class="ss-detail-title">${esc(item.title)}</h3>
   </div>
-  ${summary ? `<p class="ss-card-desc">${esc(summary)}</p>` : ""}
-  <div class="ss-actions">
+  ${summary ? `<p class="ss-detail-note">${esc(summary)}</p>` : ""}
+  <p class="ss-consequence-note">Opens the Studio Gear Guide in a new tab; your song stays open here.</p>
+  <div class="ss-detail-actions">
     <a class="ss-btn ss-btn--guide" href="${esc(href)}" target="_blank" rel="noopener">Open in Studio Guide ↗</a>
   </div>
-</article>`;
-}
-
-function renderResultCard(item: SearchResultItem, activeTrackName?: string): string {
-  switch (item.kind) {
-    case "recipe":
-      return renderRecipeCard(item, activeTrackName);
-    case "instrument":
-      return renderInstrumentCard(item, activeTrackName);
-    case "lesson":
-      return renderLessonCard(item);
-    case "session":
-      return renderSessionCard(item);
-    case "guide":
-      return renderGuideCard(item);
-  }
+  ${disclosure}
+</section>`;
 }
 
 function renderQuickPrompts(): string {
@@ -560,6 +806,8 @@ export function renderSmartSearchModal(
   response: SmartSearchResponse,
   isOpen: boolean,
   activeTrackName?: string,
+  selectedResultKey?: string | null,
+  activeTrackKind?: TargetTrackKind | null,
 ): string {
   const query = response.query ?? "";
   const trimmedQuery = query.trim();
@@ -576,39 +824,54 @@ export function renderSmartSearchModal(
     Boolean(response.aiSuggestion) &&
     (activeFilter === "all" || activeFilter === "recipe");
 
-  const hasContent = showAiCard || visibleResults.length > 0;
+  const entries: SelectableEntry[] = [];
+  if (showAiCard && response.aiSuggestion) {
+    entries.push({ key: smartSearchItemKey("ai", "suggested"), kind: "ai", rig: response.aiSuggestion });
+  }
+  for (const item of visibleResults) {
+    entries.push({ key: smartSearchItemKey(item.kind, item.id), kind: item.kind, item });
+  }
+
+  const hasContent = entries.length > 0;
+  const selectedEntry = hasContent
+    ? (entries.find((e) => e.key === selectedResultKey) ?? entries[0])
+    : null;
+
+  const lowConfBanner =
+    trimmedQuery &&
+    hasContent &&
+    (!showAiCard || (response.aiSuggestion && (response.aiSuggestion.confidence ?? 1) < 0.65)) &&
+    (visibleResults.length === 0 || (visibleResults[0].score ?? 0) < 45)
+      ? `<div class="ss-low-conf" role="status"><strong>Closest local matches:</strong> Try naming an instrument (&ldquo;felt piano&rdquo;, &ldquo;muted trumpet&rdquo;) or artist/song for tighter results.</div>`
+      : "";
+
+  const splitHtml =
+    hasContent && selectedEntry
+      ? `<div class="ss-split">
+  <div class="ss-list-pane" role="group" aria-label="${trimmedQuery ? "Search results" : "Featured studio results"}">
+    ${entries.map((entry) => renderRow(entry, entry.key === selectedEntry.key)).join("")}
+  </div>
+  <aside class="ss-detail-pane">
+    ${renderDetailPane(selectedEntry, activeTrackName, activeTrackKind)}
+  </aside>
+</div>`
+      : "";
 
   const bodyHtml = !trimmedQuery
-    ? `${renderQuickPrompts()}${
-        hasContent
-          ? `<section class="ss-results-section" aria-label="Featured studio results">
-              <div class="ss-section-label">Featured in Studio</div>
-              <div class="ss-results-list">${visibleResults.map((item) => renderResultCard(item, activeTrackName)).join("")}</div>
-            </section>`
-          : ""
-      }`
+    ? `${renderQuickPrompts()}${splitHtml}`
     : hasContent
-      ? `${
-          ((!showAiCard || (response.aiSuggestion && (response.aiSuggestion.confidence ?? 1) < 0.65)) &&
-            (visibleResults.length === 0 || (visibleResults[0].score ?? 0) < 45))
-            ? `<div class="ss-low-conf" role="status"><strong>Low-confidence match:</strong> Closest available starting points shown below. Try naming an instrument (&ldquo;felt piano&rdquo;, &ldquo;muted trumpet&rdquo;) or style (&ldquo;fingerstyle 6/8&rdquo;).</div>`
-            : ""
-        }${showAiCard && response.aiSuggestion ? renderAiSuggestionCard(response.aiSuggestion, activeTrackName) : ""}${
-          visibleResults.length > 0
-            ? `<section class="ss-results-section" aria-label="Search results">
-                <div class="ss-results-list">${visibleResults.map((item) => renderResultCard(item, activeTrackName)).join("")}</div>
-              </section>`
-            : ""
-        }`
+      ? `${lowConfBanner}${splitHtml}`
       : `<div class="ss-empty" role="status">
           <p class="ss-empty-title">No exact matches for &ldquo;${esc(trimmedQuery)}&rdquo;</p>
           <p class="ss-empty-hint">Try an artist or song (&ldquo;John Mayer Gravity&rdquo;), a sound texture (&ldquo;warm felt piano&rdquo;), or a studio topic (&ldquo;compressor&rdquo;).</p>
           ${renderQuickPrompts()}
         </div>`;
 
-  const trackBadge = activeTrackName?.trim()
-    ? `<span class="ss-target-track" title="Active target track">Target: <strong>${esc(activeTrackName.trim())}</strong></span>`
-    : "";
+  const trimmedTrack = activeTrackName?.trim() ?? "";
+  const kindSuffix = activeTrackKind ? ` <span class="ss-target-kind">${esc(TRACK_KIND_LABELS[activeTrackKind])}</span>` : "";
+  const trackBadge = trimmedTrack
+    ? `<span class="ss-target-track" title="Changes apply to ${esc(trimmedTrack)}">Target: <strong>${esc(trimmedTrack)}</strong>${kindSuffix}</span>`
+    : `<span class="ss-target-track is-none">Target: <strong>New track</strong></span>`;
 
   return `<div id="smart-search-modal" class="ss-backdrop${isOpen ? " is-open" : ""}" role="dialog" aria-modal="true" aria-labelledby="ss-modal-title"${isOpen ? "" : " hidden"}>
   <div class="ss-dialog" role="document">
@@ -623,6 +886,7 @@ export function renderSmartSearchModal(
           class="ss-input"
           type="text"
           role="searchbox"
+          ${hasContent ? 'aria-describedby="ss-browse-hint ss-selection-title"' : ""}
           inputmode="search"
           autocomplete="off"
           autocorrect="off"
@@ -638,8 +902,8 @@ export function renderSmartSearchModal(
         }
         <button type="button" class="ss-icon-btn ss-close-btn" data-act="ss-close" aria-label="Close Smart Search" title="Close (Esc)">Esc</button>
       </div>
-      <div class="ss-filter-bar" role="group" aria-label="Filter results by category">
-        <div class="ss-filter-pills">
+      <div class="ss-filter-bar">
+        <div class="ss-filter-pills" role="group" aria-label="Filter results by category">
           ${CATEGORY_TABS.map((tab) => {
             const selected = activeFilter === tab.id;
             const count = counts[tab.id];
@@ -653,8 +917,8 @@ export function renderSmartSearchModal(
       ${bodyHtml}
     </div>
     <div class="ss-footer">
-      <span class="ss-footer-hint">Local suggestions from sound descriptions and curated tone recipes</span>
-      <span class="ss-footer-keys"><kbd class="ss-kbd">Esc</kbd> to close</span>
+      <span id="ss-browse-hint" class="ss-footer-hint"><kbd class="ss-kbd">↑</kbd><kbd class="ss-kbd">↓</kbd> browse · Audition never alters your song</span>
+      <span class="ss-footer-keys"><kbd class="ss-kbd">Esc</kbd> close</span>
     </div>
   </div>
 </div>`;

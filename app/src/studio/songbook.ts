@@ -64,6 +64,7 @@ interface Session {
 }
 const sessions = new Map<string, Session>();
 let current: Session | undefined;
+let sbComposing = false;
 const key = (id: string) => "pr-songbook-v2:" + id;
 const blank = (kind: Kind, title: string, body = ""): Entry => ({
   kind,
@@ -308,6 +309,29 @@ function handle(ev: Event) {
   const value = (id: string) =>
     (document.getElementById(id) as HTMLSelectElement).value;
   try {
+    if (ev.type === "compositionstart") {
+      sbComposing = true;
+      return;
+    }
+    if (ev.type === "compositionend") {
+      sbComposing = false;
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+        if (el.id === "sb-title") e.title = el.value;
+        else if (el.id === "sb-text") {
+          e.body = el.value;
+          const send = root.querySelector<HTMLElement>(
+            '[data-act="songbook-chords"]',
+          );
+          if (send) send.dataset.symbol = e.body;
+          document.getElementById("sb-count")!.textContent =
+            e.body.trim().split(/\s+/).filter(Boolean).length + " words";
+        } else return;
+        updateList();
+        persist(s);
+        note();
+      }
+      return;
+    }
     if (
       ev.type === "input" &&
       (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
@@ -327,6 +351,13 @@ function handle(ev: Event) {
         document.getElementById("sb-count")!.textContent =
           e.body.trim().split(/\s+/).filter(Boolean).length + " words";
       } else return;
+      const composingNow =
+        sbComposing || (typeof InputEvent !== "undefined" && ev instanceof InputEvent && ev.isComposing);
+      if (composingNow) {
+        s.status = "Composing…";
+        note();
+        return;
+      }
       updateList();
       persist(s);
       note();
@@ -430,7 +461,7 @@ function handle(ev: Event) {
   }
 }
 if (typeof document !== "undefined")
-  for (const name of ["input", "click", "change"])
+  for (const name of ["input", "click", "change", "compositionstart", "compositionend"])
     document.addEventListener(name, handle);
 
 

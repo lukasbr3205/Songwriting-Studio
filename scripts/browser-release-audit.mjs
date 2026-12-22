@@ -1,3 +1,4 @@
+import { headerAction } from "./header-actions.mjs";
 // Step 10 Release Audit: Real Songwriting Session from Clean Profile,
 // Dark & Light Visual QA (1440x900, 1280x720, 390x844, 200% zoom),
 // Control Inventory, Performance Profiling, and Nested-Path Asset Proof.
@@ -132,8 +133,8 @@ try {
   mobile.on("pageerror", (e) => errors.push("mobile: " + e.message));
   await mobile.goto(base.href);
   await mobile.locator(".timeline").waitFor();
-  await mobile.locator('#theme-toggle').click();
-  await mobile.locator('[data-view="lessons"]').click();
+  await headerAction(mobile, '#theme-toggle');
+  await headerAction(mobile, '[data-view="lessons"]');
   await mobile.locator(".pl-path-card").first().waitFor();
   const mSw = await mobile.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(mSw <= 392, `Mobile Light overflow: ${mSw}`);

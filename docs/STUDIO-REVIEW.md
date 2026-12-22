@@ -1,6 +1,6 @@
 # Integrated studio handoff
 
-Use `feat/gemini-studio-integration` in [Songwriting-Studio](https://github.com/lukasbr3205/Songwriting-Studio) as the starting point. Follow [the contribution guide](COLLABORATION.md) for parallel work. Leave main and the original live site unchanged.
+This report covers the build before the UI redesign. Start new work from [the UI integration](UI-REVIEW.md). Follow [the contribution guide](COLLABORATION.md) for parallel work. Leave main and the original live site unchanged.
 
 ## What is included
 

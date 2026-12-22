@@ -74,6 +74,8 @@ export interface MelodyBuilderState {
   readonly activeHarmonySlot?: "A" | "B";
   readonly draftLocked?: boolean;
   readonly pendingModulationId?: string | null;
+  readonly inspectedPitch?: number | null;
+  readonly inspectorDismissed?: boolean;
 }
 
 export const DEFAULT_STEP_TICKS = 240;

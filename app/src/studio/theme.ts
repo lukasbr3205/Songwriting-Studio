@@ -3,24 +3,26 @@ const key = "pocket-rehearsal-theme";
 const button = document.querySelector<HTMLButtonElement>("#theme-toggle");
 
 const SUN_SVG =
-  '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+  '<svg class="pr-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.2v1.8m0 12v1.8M4.5 4.5l1.3 1.3m8.4 8.4 1.3 1.3M2.2 10H4m12 0h1.8M5.8 14.2l-1.3 1.3m11-11-1.3 1.3"/></svg>';
 const MOON_SVG =
-  '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+  '<svg class="pr-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><path d="M16.8 11.2A7.2 7.2 0 1 1 8.8 3.2 5.6 5.6 0 0 0 16.8 11.2z"/></svg>';
 
 function paint(light: boolean) {
   document.documentElement.dataset.theme = light ? "light" : "dark";
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = light ? "#F4F1EA" : "#171A1D";
+  if (meta) meta.content = light ? "#F5F2EB" : "#151B21";
   if (button) {
     button.innerHTML =
       (light ? MOON_SVG : SUN_SVG) +
       '<span class="theme-label">' +
       (light ? "Dark" : "Light") +
       "</span>";
-    button.title = light
+    const label = light
       ? "Switch to graphite dark theme"
       : "Switch to warm paper light theme";
-    button.setAttribute("aria-label", button.title);
+    button.removeAttribute("title");
+    button.setAttribute("data-tooltip", label);
+    button.setAttribute("aria-label", label);
     button.setAttribute("aria-pressed", String(light));
   }
 }

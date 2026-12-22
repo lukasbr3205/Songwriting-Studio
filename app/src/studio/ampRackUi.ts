@@ -1008,21 +1008,23 @@ export function renderProFxRack(
   const compActive = compAmt > 0 && !bypassComp;
 
   const eqActive =
-    readSliderValue(safeFx, "hpf") > 0 ||
-    readSliderValue(safeFx, "low") !== 0 ||
-    readSliderValue(safeFx, "mid") !== 0 ||
-    readSliderValue(safeFx, "presence") !== 0 ||
-    readSliderValue(safeFx, "high") !== 0 ||
-    readSliderValue(safeFx, "lpf") < PRO_FX_SLIDERS.lpf.defaultValue;
+    !bypassEq &&
+    (readSliderValue(safeFx, "hpf") > 0 ||
+      readSliderValue(safeFx, "low") !== 0 ||
+      readSliderValue(safeFx, "mid") !== 0 ||
+      readSliderValue(safeFx, "presence") !== 0 ||
+      readSliderValue(safeFx, "high") !== 0 ||
+      readSliderValue(safeFx, "lpf") < PRO_FX_SLIDERS.lpf.defaultValue);
 
   const limiterOn = readLimiter(safeFx);
   const modSpaceActive =
-    readSliderValue(safeFx, "tape") > 0 ||
-    readSliderValue(safeFx, "chorus") > 0 ||
-    readSliderValue(safeFx, "phaser") > 0 ||
-    readSliderValue(safeFx, "delayMix") > 0 ||
-    readSliderValue(safeFx, "reverb") > 0 ||
-    limiterOn;
+    !bypassSpace &&
+    (readSliderValue(safeFx, "tape") > 0 ||
+      readSliderValue(safeFx, "chorus") > 0 ||
+      readSliderValue(safeFx, "phaser") > 0 ||
+      readSliderValue(safeFx, "delayMix") > 0 ||
+      readSliderValue(safeFx, "reverb") > 0 ||
+      limiterOn);
 
   const presetGroupsHtml = PRESET_CATEGORIES.map((category) => {
     const options = PRO_FX_PRESETS.filter((p) => p.category === category)
@@ -1064,7 +1066,7 @@ export function renderProFxRack(
     // Rack Modules Grid
     `<div class="pro-fx-grid">` +
     // 1. Amp & Cabinet Simulator
-    `<fieldset class="pro-fx-module pro-fx-module--amp${ampActive ? " is-active" : ""}" data-pro-fx-section="amp">` +
+    `<fieldset class="pro-fx-module pro-fx-module--amp${bypassAmp ? " is-bypassed" : ampActive ? " is-active" : " is-flat"}" data-pro-fx-section="amp">` +
     `<legend class="sr-only">Amp and Cabinet Simulator</legend>` +
     `<div class="pro-fx-module-head">` +
     `<span class="pro-fx-led" aria-hidden="true"></span>` +
@@ -1083,13 +1085,15 @@ export function renderProFxRack(
       AMP_MODELS,
     ) +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "ampGain") +
+    `<details class="pro-fx-advanced"><summary>Signal chain &amp; amp notes</summary>` +
     `<p class="rack-tip">${escapeHtml(amps.find((a) => a.id === ampModel)!.description)}</p>` +
     `<p class="rack-tip">Set compressor Amount above zero to use the selected model. Compare at the same volume with makeup gain.</p>` +
     `<a href="./guide.html#signal-chain" target="_blank" rel="noopener">Explore the signal chain ↗</a>` +
+    `</details>` +
     `</div>` +
     `</fieldset>` +
     // 2. Studio Compressor
-    `<fieldset class="pro-fx-module pro-fx-module--comp${compActive ? " is-active" : ""}" data-pro-fx-section="compressor">` +
+    `<fieldset class="pro-fx-module pro-fx-module--comp${bypassComp ? " is-bypassed" : compActive ? " is-active" : " is-flat"}" data-pro-fx-section="compressor">` +
     `<legend class="sr-only">Compressor</legend>` +
     `<div class="pro-fx-module-head">` +
     `<span class="pro-fx-led" aria-hidden="true"></span>` +
@@ -1114,22 +1118,18 @@ export function renderProFxRack(
     `</div>` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "compression") +
     `<div class="pro-fx-control-pair">` +
-    renderSliderControl(
-      trackId,
-      trackName,
-      domPrefix,
-      safeFx,
-      "compThreshold",
-    ) +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "compThreshold") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "compRatio") +
+    `</div>` +
+    `<details class="pro-fx-advanced"><summary>Attack, release &amp; makeup</summary><div class="pro-fx-control-pair">` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "compAttack") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "compRelease") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "compMakeup") +
-    `</div>` +
+    `</div></details>` +
     `</div>` +
     `</fieldset>` +
     // 3. 4-Band EQ & Filters
-    `<fieldset class="pro-fx-module pro-fx-module--eq${eqActive ? " is-active" : ""}" data-pro-fx-section="eq">` +
+    `<fieldset class="pro-fx-module pro-fx-module--eq${bypassEq ? " is-bypassed" : eqActive ? " is-active" : " is-flat"}" data-pro-fx-section="eq">` +
     `<legend class="sr-only">4-Band EQ and Filters</legend>` +
     `<div class="pro-fx-module-head">` +
     `<span class="pro-fx-led" aria-hidden="true"></span>` +
@@ -1146,18 +1146,19 @@ export function renderProFxRack(
     `<div class="pro-fx-eq-bands">` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "low") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "mid") +
-    `<div class="pro-fx-control-pair">` +
+    `<details class="pro-fx-advanced"><summary>Mid frequency, Q &amp; presence</summary><div class="pro-fx-control-pair">` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "midFreq") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "midQ") +
     `</div>` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "presence") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "presenceHz") +
+    `</details>` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "high") +
     `</div>` +
     `</div>` +
     `</fieldset>` +
     // 4. Modulation, Space & Color
-    `<fieldset class="pro-fx-module pro-fx-module--space${modSpaceActive ? " is-active" : ""}" data-pro-fx-section="space">` +
+    `<fieldset class="pro-fx-module pro-fx-module--space${bypassSpace ? " is-bypassed" : modSpaceActive ? " is-active" : " is-flat"}" data-pro-fx-section="space">` +
     `<legend class="sr-only">Modulation, Space and Color</legend>` +
     `<div class="pro-fx-module-head">` +
     `<span class="pro-fx-led" aria-hidden="true"></span>` +
