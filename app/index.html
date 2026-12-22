@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="theme-color" content="#151B21" />
+    <meta name="theme-color" content="#0C0C12" />
     <title>Pocket Rehearsal | Songwriting Studio</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./studio.css" />
@@ -28,24 +28,17 @@
     <link rel="stylesheet" href="./functional-ear.css" />
     <link rel="stylesheet" href="./warm-studio-theme.css" />
     <link rel="stylesheet" href="./design-system.css" />
+    <link rel="stylesheet" href="./midnight.css" />
     <script type="module" src="./assets/studio/theme.js"></script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to workspace</a>
     <header class="top">
       <div class="brand">
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 32 32"
-          width="34"
-          height="34"
-          stroke="currentColor"
-          fill="none"
-          stroke-width="3.4"
-          stroke-linecap="round"
-        >
-          <path d="M4 13v6m6-11v16m6-20v24m6-18v12m6-9v6" /></svg
-        ><span class="brand-name">Pocket Rehearsal</span><span id="mobile-active-view" class="mobile-active-view" aria-hidden="true">Studio</span>
+        <svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-width="4">
+          <path d="M4 18v-4M10 23V9M16 28V4M22 23V9M28 18v-4" stroke="currentColor"/>
+          <path d="M16 20V4M22 14V9M28 18v-4" stroke="#69ead1"/>
+        </svg><span class="brand-name">Pocket Rehearsal</span><span id="mobile-active-view" class="mobile-active-view" aria-hidden="true">Studio</span>
       </div>
       <nav id="mobile-nav" aria-label="Workspace">
         <button type="button" data-view="studio" data-icon="studio">Studio</button
@@ -55,13 +48,13 @@
       </nav>
       <button type="button" class="ss-trigger-btn" aria-label="Smart Search sounds and lessons" data-act="ss-open" aria-haspopup="dialog" aria-controls="smart-search-modal" data-tooltip="Smart Search sounds &amp; lessons" data-shortcut="⌘/Ctrl+K">
         <svg class="ss-trigger-icon pr-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><circle cx="9.2" cy="9.2" r="5.4"/><path d="m16.5 16.5-3.4-3.4"/></svg>
-        <span class="ss-trigger-label">Search sounds &amp; lessons</span>
+        <span class="ss-trigger-label">Search</span>
         <kbd class="ss-kbd">⌘K</kbd>
       </button>
       <div class="file-actions">
         <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" data-act="mobile-drawer" aria-expanded="false" aria-controls="mobile-nav">Menu</button>
         <button type="button" id="theme-toggle" class="theme-toggle-btn">Light</button>
-        <button type="button" aria-label="Quick start and shortcuts" data-tooltip="Quick start and shortcuts" data-act="help">?</button
+        <button type="button" aria-label="Quick start and shortcuts" data-tooltip="Quick start and shortcuts" data-act="help" data-icon="help"></button
         ><button type="button" data-act="new">New</button
         ><button type="button" data-act="open" data-icon="folder">Open</button
         ><button
@@ -105,6 +98,11 @@
     </header>
     <section class="transport" aria-label="Playback controls">
       <div class="project">
+        <svg class="album" viewBox="0 0 40 40" aria-hidden="true">
+          <defs><linearGradient id="cover" x2="0.8" y2="1"><stop stop-color="#5039ad"/><stop offset=".55" stop-color="#ad92ff"/><stop offset="1" stop-color="#f7b3ad"/></linearGradient></defs>
+          <rect width="40" height="40" fill="url(#cover)"/><circle cx="27" cy="15" r="7" fill="#ffebd2"/>
+          <path d="M0 21q8-4 21 3t19-2v18H0" fill="#584baf"/><path d="M0 32q8 0 17-4t23 2v12H0" fill="#222150"/><path d="M0 37q17-6 40-2v6H0" fill="#111327"/>
+        </svg>
         <input
           aria-label="Project name"
           id="project-name"

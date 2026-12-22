@@ -33,6 +33,7 @@ for (const file of [
   "functional-ear.css",
   "warm-studio-theme.css",
   "design-system.css",
+  "midnight.css",
 ]) {
   cpSync("app/" + file, "dist/" + file);
 }

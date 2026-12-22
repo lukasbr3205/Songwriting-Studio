@@ -52,6 +52,7 @@ try {
     await document.fonts.ready;
     return [...new Set([...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, "")))];
   });
+  assert.ok(loadedFonts.includes("DM Sans"), "Studio typeface must load locally");
   assert.ok(loadedFonts.includes("IBM Plex Sans"), `Expected IBM Plex Sans loaded, got ${loadedFonts.join(", ")}`);
   assert.ok(loadedFonts.includes("IBM Plex Mono"), `Expected IBM Plex Mono loaded, got ${loadedFonts.join(", ")}`);
   assert.deepEqual(remoteRequests, [], `Unexpected remote requests: ${remoteRequests.join(", ")}`);

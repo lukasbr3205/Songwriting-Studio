@@ -2,7 +2,9 @@
 
 A local-first songwriting studio for guitarists and singers. Play the eight-bar **Blue Hour** sketch or choose **New** to start empty. Save projects in the browser, record and compare takes, edit chord sections and MIDI, or practice with 60 guided lessons.
 
-[Studio preview](https://pocket-rehearsal-studio-preview.bracedbison32.chatgpt.site) · [User guide](docs/STUDIO-PREVIEW.md) · [How the code works](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOY.md)
+[Earlier hosted preview](https://pocket-rehearsal-studio-preview.bracedbison32.chatgpt.site) · [User guide](docs/STUDIO-PREVIEW.md) · [How the code works](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOY.md)
+
+In the Midnight workspace, choose a chord in **Harmony**. Press the center of the wheel to hear it or play individual notes around the ring. Open **Editor** on a chord clip to try the same notes on the keys. Violet marks the root and mint marks other sounding pitches. Editing the progression updates both previews before you apply it to the clip.
 
 Explore the updated arrangement editor, automation, mixer, take management and interactive assignments. Read the [UI integration review](docs/UI-REVIEW.md) for the latest fixes, test results and remaining work.
 
@@ -28,12 +30,12 @@ Open **Studio Guide** in the top bar for the searchable gear reference. See [Wav
 
 ## Shared development
 
-[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/pocket-ui**, stacked on **feat/gemini-studio-integration** in [PR #11](https://github.com/lukasbr3205/Songwriting-Studio/pull/11).
+[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/midnight-studio**, stacked on **feat/pocket-ui** in [PR #12](https://github.com/lukasbr3205/Songwriting-Studio/pull/12).
 
 Use Node 24 with npm. Run the following from a fresh checkout.
 
 ```sh
-git clone --branch feat/pocket-ui https://github.com/lukasbr3205/Songwriting-Studio.git
+git clone --branch feat/midnight-studio https://github.com/lukasbr3205/Songwriting-Studio.git
 cd Songwriting-Studio
 npm ci
 npm run check

@@ -2,6 +2,7 @@
 // reusable exercise contract with 6 deep path-specific interactive exercises,
 // isolated project import preview, and durable lesson <-> project links.
 
+import { icon } from "./icons.ts";
 import { lessons } from "./lessons.ts";
 import { WORKBOOK_META } from "./curriculum/meta/index.ts";
 import { loadQuizProgress } from "./curriculum/quizzes/quizUi.ts";
@@ -1064,12 +1065,16 @@ export function renderPathGuide(
     : undefined;
   const storageStatus = getPracticeStorageStatus();
 
+  const pathIcon: Record<PathName, string> = {
+    Melody:"pad", Harmony:"piano", Guitar:"guitar", "Voice & ear":"audio", Lyrics:"book", Production:"mixer",
+  };
   const pathCards = (Object.values(PATH_PROFILES) as PathProfile[])
     .map((p) => {
       const pathLessons = allLessons.filter((l) => l.category === p.name);
       const doneAssignments = pathLessons.filter((l) => getLessonStates(store, l.id).assignment).length;
       const isSelected = activeCategory === p.name;
       return `<button type="button" class="pl-path-card${isSelected ? " is-active" : ""}" data-act="pl-pick-path" data-path="${esc(p.name)}" aria-pressed="${isSelected ? "true" : "false"}">
+        <span class="path-progress" aria-hidden="true" style="--written:${doneAssignments / Math.max(1, pathLessons.length)}turn">${icon(pathIcon[p.name], 21)}</span>
         <div class="pl-path-card__top"><strong>${esc(p.name)}</strong><span>${doneAssignments}/${pathLessons.length} written</span></div>
         <p>${esc(p.summary)}</p>
         <div class="pl-path-card__skills">${p.skills.map((sk) => `<span>${esc(sk)}</span>`).join("")}</div>
@@ -1121,10 +1126,10 @@ export function renderPathGuide(
       ${resumeBanner}
     </div>
     ${jumpReturnBanner}
-    <div class="pl-storage-scope">
+    <details class="pl-storage-scope"><summary>Where is my progress saved?</summary>
       <strong>Local browser-only learning history:</strong> lesson progress, ear accuracy, and saved links stay in this browser.
       <strong>Portable song backup:</strong> use Save / Backup in Studio to export your songs, recordings, and songbook drafts.
-    </div>
+    </details>
     <div class="pl-path-grid">${pathCards}</div>
   </section>`;
 }
