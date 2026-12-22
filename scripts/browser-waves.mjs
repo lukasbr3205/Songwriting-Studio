@@ -33,7 +33,7 @@ try {
   const theme = async (t) => {
     assert.equal(await p.getAttribute("html", "data-theme"), t);
     const palette = await p.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
-    assert.equal(palette.toUpperCase(), t === "light" ? "#F5F2EB" : "#151B21");
+    assert.equal(palette.toUpperCase(), t === "light" ? "#F4F3FA" : "#0C0C12");
   };
   const fits = async () =>
     assert.ok(
@@ -44,6 +44,32 @@ try {
     );
   await p.goto(base.href);
   await theme("dark");
+  // Audition a chord and a single note in a disposable session.
+  assert.equal(await p.locator(".orbit-note").count(), 12);
+  assert.equal(await p.locator(".keybed button").count(), 24);
+  assert.equal(await p.locator(".keybed .voiced").count(), 4);
+  await click(".orbit-play");
+  await signal();
+  await p.keyboard.press("Tab");
+  assert.equal(await p.locator(".orbit-note:focus").getAttribute("data-pitch"), "50");
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("Enter");
+  await p.waitForSelector(".orbit-note.sounding");
+  await click(".keybed .root");
+  await p.waitForSelector(".keybed .sounding");
+  await p.keyboard.press("ArrowRight");
+  assert.equal(await p.locator(".keybed button:focus").getAttribute("data-pitch"), "51");
+  await click('[data-act=pick-chord][data-index="1"]');
+  assert.equal(await p.textContent(".orbit-play strong"), "Gadd9");
+  assert.equal(await p.textContent(".keybed-heading strong"), "Gadd9");
+  await p.fill("#chord-draft", "C/E");
+  assert.deepEqual(await p.locator(".keybed .voiced").evaluateAll(keys => keys.map(k => Number(k.dataset.pitch))), [52,55,60]);
+  assert.equal(await p.textContent(".orbit-play strong"), "C/E");
+  await p.fill("#chord-draft", "?");
+  assert.equal(await p.locator(".keybed .voiced, .orbit-play").count(), 0);
+  assert.match(await p.locator(".clip").first().innerText(), /Dmaj7/);
+  await p.reload();
+  await p.waitForSelector(".timeline");
   await headerAction(p, "#theme-toggle");
   await theme("light");
   await p.keyboard.press("Control+k");

@@ -1,3 +1,4 @@
+import { chordDisplay, chordKeyboard, chordWheel } from "./chordDisplay.ts";
 import { keyPrefersFlats } from "../theory/chords.ts";
 import { encodeWav, mixdown, renderMixdownDetailed, decodeWav } from "../audio/wav.ts";
 import { defaultProjectMixer, type AutomationCurve, type AutomationParam, type Effects } from "../storage/project.ts";
@@ -582,6 +583,7 @@ let stored = false,
   redo: UndoFrame[] = [];
 let transport: Transport | undefined,
   sink: WebAudioSink | undefined,
+  chordHandles: unknown[] = [],
   auditionHandles: unknown[] = [],
   auditionToken = 0,
   loop = false,
@@ -1068,6 +1070,8 @@ function stopAudition(releaseOwner = true) {
   melodyTransport = undefined;
   melodyLoop = null;
   preview?.dispose();
+  for (const h of chordHandles) sink?.cancel(h);
+  chordHandles = [];
   for (const h of auditionHandles) sink?.cancel(h);
   auditionHandles = [];
   if (releaseOwner && (audioOwner.owner === "audition" || audioOwner.owner === "melody")) {
@@ -1800,8 +1804,8 @@ function renderTimeline() {
         ? 'disabled aria-describedby="reason-add-clip-audio" data-tooltip="Select a chord, instrument, or drum track to add a clip"'
         : 'data-tooltip="Add a new clip to the selected track"',
     ) +
-    button("ranges", "Loop range", 'aria-pressed="' + loopTools + '"') +
-    button("pin-loop", loopPinned ? "Loop pinned" : "Pin loop", 'aria-pressed="' + loopPinned + '" title="Keep playback loop fixed when selecting other clips"') +
+    button("ranges", icon("loop",15) + " Range", 'aria-pressed="' + loopTools + '"') +
+    button("pin-loop", icon("pin",15), 'aria-label="Pin loop" aria-pressed="' + loopPinned + '" title="Keep playback loop fixed when selecting other clips"') +
     button("rehearse", icon("guitar") + " Rehearse", 'title="Loop a chord section with your lyrics and a slower guitar guide"') +
     '<span class="tool-sep" aria-hidden="true"></span>' +
     '<label>Snap <select id="timeline-step">' +
@@ -1899,6 +1903,15 @@ function renderTimeline() {
     "</div></div>"
   );
 }
+function selectedHarmony() {
+  try {
+    const sequence = parseProgression(draft);
+    const token = sequence[clamp(chordIndex, 0, sequence.length - 1)];
+    return chordDisplay(parseChordToken(token).symbol, keyPrefersFlats(project.key, project.mode));
+  } catch {
+    return null; // A blank or unfinished draft has no inferred pitches.
+  }
+}
 function renderChords() {
   let options: string[] = [];
   try {
@@ -1924,8 +1937,10 @@ function renderChords() {
     : null;
   return (
     '<section class="panel harmony"><div class="heading"><h2>Harmony</h2>' +
-    button("side", "×", 'aria-label="Collapse harmony"') +
-    '</div><div class="fields"><div class="inline"><label>Key<select id="key">' +
+    button("side", icon("close",16), 'aria-label="Collapse harmony"') +
+    '</div><div class="fields">' +
+    chordWheel(selectedHarmony()) +
+    '<div class="inline key-fields"><label>Key<select id="key">' +
     [...new Set([...keys, project.key])]
       .map((k) => opt(k, k, k === project.key))
       .join("") +
@@ -1947,7 +1962,7 @@ function renderChords() {
     '<label>Progression<textarea id="chord-draft" class="chord-entry" rows="2" placeholder="Am7:2 D9:2 Gmaj7:4">' +
     esc(draft) +
     "</textarea></label>" +
-    '<div id="chord-preview" class="note-preview">' +
+    '<div id="chord-preview" class="note-preview" aria-live="polite">' +
     esc(info) +
     "</div>" +
     '<div id="sequence-editor"><div class="sequence" role="group" aria-label="Chord progression slots">' +
@@ -1984,7 +1999,7 @@ function renderChords() {
     (selected
       ? '<div class="inline harmony-slot-bar"><label><span class="harmony-slot-name">' +
         esc(selected.symbol) +
-        '</span> beats<input type="number" min="0.125" step="0.125" max="32" id="duration" value="' +
+        '</span> Beats<input type="number" min="0.125" step="0.125" max="32" id="duration" value="' +
         (selected.beats ?? beats) +
         '"></label>' +
         button(
@@ -2075,6 +2090,7 @@ function renderEditor() {
       controls +
       "<p>Select an existing clip or create one at the playhead.</p></section>"
     );
+  const trackControls = controls;
   const coEd = coord();
   const adjacentRight = t.clips.find((x) => x.id !== c.id && x.startTick === c.startTick + c.lengthTicks && x.kind === c.kind);
   const matching = project.tracks.filter((x) => x.kind === t.kind);
@@ -2105,8 +2121,8 @@ function renderEditor() {
       button("delete-track", "Delete track", 'class="danger"') +
       "</div>" +
       '<div class="inline">' +
-      '<label>Start (quarter beats) <input id="clip-start" type="number" step="0.25" min="0" value="' + c.startTick / PPQ + '"></label>' +
-      '<label>Length (quarter beats) <input id="clip-length" type="number" min="0.25" step="0.25" value="' + c.lengthTicks / PPQ + '"></label>' +
+      '<label>Start (beats) <input title="Offset in quarter-note beats" id="clip-start" type="number" step="0.25" min="0" value="' + c.startTick / PPQ + '"></label>' +
+      '<label>Length (beats) <input title="Duration in quarter-note beats" id="clip-length" type="number" min="0.25" step="0.25" value="' + c.lengthTicks / PPQ + '"></label>' +
       button("duplicate", "Duplicate") +
       button("duplicate-new-lane", "Dup → Lane", 'title="Duplicate selection onto a new compatible lane"') +
       (adjacentRight ? button("rejoin-clip", "Rejoin", 'title="Rejoin with the adjacent clip right after this one"') : "") +
@@ -2120,12 +2136,12 @@ function renderEditor() {
       "</div></div></details>" +
       "</div>";
   } else {
-    controls +=
+    controls = (c.kind === "chord" ? "" : trackControls) +
       '<div class="inline">' +
       '<label>Clip name <input id="clip-name" maxlength="80" placeholder="' + esc(t.name) + '" value="' + esc(c.name ?? (c.kind === "chord" ? c.section ?? "" : "")) + '"></label>' +
-      '<label>Start (quarter beats) <input id="clip-start" type="number" step="0.25" min="0" value="' +
+      '<label>Start (beats) <input title="Offset in quarter-note beats" id="clip-start" type="number" step="0.25" min="0" value="' +
       c.startTick / PPQ +
-      '"></label><label>Length (quarter beats) <input id="clip-length" type="number" min="0.25" step="0.25" value="' +
+      '"></label><label>Length (beats) <input title="Duration in quarter-note beats" id="clip-length" type="number" min="0.25" step="0.25" value="' +
       c.lengthTicks / PPQ +
       '"></label>' +
       '<span class="meter-note">' + esc(coEd.formatBarBeat(c.startTick) + " → " + coEd.formatBarBeat(c.startTick + c.lengthTicks)) + "</span>" +
@@ -2146,17 +2162,16 @@ function renderEditor() {
       "</div>";
   }
   let body = "";
-  if (c.kind === "chord")
-    body =
-      '<label>Section name<input id="section" maxlength="80" placeholder="Verse, chorus, bridge…" value="' +
-      esc(c.section ?? "") +
-      '"></label><div class="note-preview">' +
-      esc(
-        c.chords
-          .map((ch) => ch.symbol + " (" + ch.durationTicks / PPQ + " beats)")
-          .join(" · "),
-      ) +
-      "</div>";
+  if (c.kind === "chord") {
+    return '<section class="panel chord-editor"><div class="chord-sound">' +
+      chordKeyboard(selectedHarmony()) + trackControls + "</div>" +
+      '<div class="clip-edit-fields"><div class="heading"><h2>Clip inspector</h2>' +
+      '<span class="tag">' + esc(t.name) + '</span></div>' +
+      '<label>Section<input id="section" maxlength="80" placeholder="Verse, chorus, bridge…" value="' +
+      esc(c.section ?? "") + '"></label>' + controls +
+      '<p class="note-preview">' + esc(c.chords.map(ch => ch.symbol + " (" + ch.durationTicks / PPQ + " beats)").join(" · ")) +
+      "</p></div></section>";
+  }
   if (c.kind === "audio") {
     const takes = project.tracks.filter(
       (t) => t.kind === "audio" && t.clips.length,
@@ -2350,11 +2365,13 @@ function renderStudio() {
     browserRail +
     '<div class="stack"><section class="panel arrangement"><div class="heading">' +
     '<div class="heading-left">' +
-    button("toggle-browser", "Browser", 'class="browser-toggle" aria-expanded="' + String(browserOpen) + '" aria-controls="studio-browser"') +
-    '<h1>Arrangement</h1></div><div class="actions">' +
-    button("add-track-menu", "+ Track ▾", 'class="add-track-chooser primary" aria-haspopup="menu" aria-expanded="false" aria-controls="context" title="Add an instrument, drum, or chord track"') +
-    button("live-rig", "Audio Input", 'class="daw-rig-launch" title="Plug in Guitar or Mic &amp; Record (R)"') +
-    button("import-sound", "Import WAV", 'title="Import a local WAV or audio file onto a new track"') +
+    button("toggle-browser", icon("browser",16), 'aria-label="Browser" data-tooltip="Browser" class="browser-toggle" aria-expanded="' + String(browserOpen) + '" aria-controls="studio-browser"') +
+    '<h1>Arrangement</h1>' +
+    (sidebar ? button("jump-harmony", "Harmony " + icon("chevron-down",14), 'class="jump-harmony"') : "") +
+    '</div><div class="actions">' +
+    button("add-track-menu", "+ Track " + icon("chevron-down",14), 'class="add-track-chooser primary" aria-haspopup="menu" aria-expanded="false" aria-controls="context" title="Add an instrument, drum, or chord track"') +
+    button("live-rig", icon("audio",15) + " Audio Input", 'class="daw-rig-launch" title="Plug in Guitar or Mic &amp; Record (R)"') +
+    button("import-sound", icon("import",15) + " Import WAV", 'title="Import a local WAV or audio file onto a new track"') +
     (sidebar ? "" : button("side", "Harmony")) +
     "</div></div>" +
     (studioReturnLessonId
@@ -3370,6 +3387,10 @@ async function action(a: string, b: HTMLElement) {
     case "ranges":
       loopTools = !loopTools;
       render();
+      break;
+    case "jump-harmony":
+      document.querySelector<HTMLElement>(".panel.harmony")?.scrollIntoView({block:"start"});
+      document.querySelector<HTMLElement>(".orbit-play, #chord-draft")?.focus({preventScroll:true});
       break;
     case "side": {
       const wasOpen = sidebar;
@@ -5219,6 +5240,30 @@ async function action(a: string, b: HTMLElement) {
       sidebar = true;
       switchView("studio");
       break;
+    case "hear-chord":
+    case "hear-pitch": {
+      const notes = a === "hear-chord" ? selectedHarmony()?.pitches : [Number(b.dataset.pitch)];
+      if (!notes?.length || !notes.every(n => Number.isInteger(n) && n >= 48 && n <= 71)) break;
+      const t = track();
+      const token = auditionToken;
+      const s = ensureSink();
+      await s.resume();
+      if (token !== auditionToken) break;
+      const start = s.now() + 0.01;
+      const instrument = t && (t.kind === "chord" || t.kind === "midi") ? t.instrument : "piano";
+      for (const pitch of notes) {
+        if (chordHandles.length >= 32) s.cancel(chordHandles.shift());
+        chordHandles.push(s.schedule({
+          kind: "note", pitch, velocity: 88, tick: 0, durationTicks: PPQ,
+          trackId: "__chord_preview__", instrument, drum: false,
+          gainDb: notes.length > 1 ? -9 : -4, pan: 0,
+        }, start, notes.length > 1 ? 1.1 : 0.68));
+      }
+      b.classList.remove("sounding");
+      void b.offsetWidth;
+      b.classList.add("sounding");
+      break;
+    }
     case "instrument-preview": {
       const t = track();
       if (!t) break;
@@ -6455,8 +6500,10 @@ document.addEventListener("input", (e) => {
     draft = x.value;
     const fresh = document.createElement("div");
     fresh.innerHTML = renderChords();
-    for (const id of ["sequence-editor", "chord-preview"])
+    for (const id of ["sequence-editor", "chord-preview", "chord-wheel"])
       $(id).replaceWith(fresh.querySelector("#" + id)!);
+    const keyboard = document.getElementById("chord-keyboard");
+    if (keyboard) keyboard.outerHTML = chordKeyboard(selectedHarmony());
   }
   if (x.id === "lesson-search") {
     query = x.value;
@@ -7305,6 +7352,20 @@ document.addEventListener("keydown", (e) => {
       restoreTarget?.focus({ preventScroll: true });
       return;
     }
+  }
+  if (target.matches('[data-act="hear-pitch"]') && !e.metaKey && !e.ctrlKey && !e.altKey &&
+      ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
+    const notes = Array.from(target.parentElement!.querySelectorAll<HTMLButtonElement>('[data-act="hear-pitch"]'));
+    const current = notes.findIndex(n => n === target);
+    const step = e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 1;
+    const index = e.key === "Home" ? 0 : e.key === "End" ? notes.length - 1 :
+      target.matches(".orbit-note") ? (current + step + notes.length) % notes.length :
+      clamp(current + step, 0, notes.length - 1);
+    e.preventDefault();
+    for (const note of notes) note.tabIndex = -1;
+    notes[index].tabIndex = 0;
+    notes[index].focus();
+    return;
   }
   if (target.matches(".mel-cell") && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"].includes(e.key)) {
     e.preventDefault();

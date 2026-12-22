@@ -1,6 +1,6 @@
 # Working together in Pocket Rehearsal
 
-Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repository](https://github.com/lukasbr3205/Songwriting-Studio). For follow-up work on [the updated studio](UI-REVIEW.md) use `origin/feat/pocket-ui` as the starting point and open a topic PR against `feat/pocket-ui`. Check the latest heads before starting. The UI branch builds on [PR #11](https://github.com/lukasbr3205/Songwriting-Studio/pull/11) at `f18f78b21702a56e3e8f4ca0adbc959a0f7507bc` and the earlier stacked PRs. Keep their review order intact.
+Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repository](https://github.com/lukasbr3205/Songwriting-Studio). For follow-up work on [the updated studio](UI-REVIEW.md) use `origin/feat/midnight-studio` as the starting point and open a topic PR against `feat/midnight-studio`. Check the latest heads before starting. The Midnight branch builds on [PR #12](https://github.com/lukasbr3205/Songwriting-Studio/pull/12) at `7674e22f11636aa9f775402535a8be0f4155fb81` and the earlier stacked PRs. Keep their review order intact.
 
 ## Start a focused change
 
@@ -9,8 +9,8 @@ Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repo
 
 ```sh
 git fetch origin
-git rev-parse origin/feat/pocket-ui
-git switch --no-track -c gemini/piano-velocity origin/feat/pocket-ui
+git rev-parse origin/feat/midnight-studio
+git switch --no-track -c gemini/piano-velocity origin/feat/midnight-studio
 npm ci
 ```
 
@@ -29,7 +29,7 @@ Use Node 24. Commit only the intended files on your branch before synchronizing.
 
 ```sh
 git fetch origin
-git merge origin/feat/pocket-ui
+git merge origin/feat/midnight-studio
 npm run check
 npm run build
 npm run preview
@@ -47,6 +47,6 @@ node app/tests/browser-catalog.mjs
 
 For lessons, run `node --experimental-strip-types scripts/verify-lessons.mjs` with network access. Open the affected lesson, check its video cue and print-preview the ten pages.
 
-Review `git status --short`, stage only your files and inspect `git diff --cached`. Commit any remaining changes and run `git push -u origin HEAD`. Open a PR **targeting `feat/pocket-ui`** and link the UI integration PR. Include the base SHA, affected files, test results, manual checks and any limitations. Leave integration and deployment to the designated maintainer.
+Review `git status --short`, stage only your files and inspect `git diff --cached`. Commit any remaining changes and run `git push -u origin HEAD`. Open a PR **targeting `feat/midnight-studio`** and link the UI integration PR. Include the base SHA, affected files, test results, manual checks and any limitations. Leave integration and deployment to the designated maintainer.
 
-If an assistant has read-only access, return a reviewed patch against the recorded SHA and the same verification notes to the maintainer. A collaborator can generate the patch with `git diff --binary --full-index origin/feat/pocket-ui...HEAD` after committing and syncing. Use synthetic test data. Keep credentials, browser profiles, local project exports, lyrics, recordings and private chat links out of Git, shared prompts and screenshots.
+If an assistant has read-only access, return a reviewed patch against the recorded SHA and the same verification notes to the maintainer. A collaborator can generate the patch with `git diff --binary --full-index origin/feat/midnight-studio...HEAD` after committing and syncing. Use synthetic test data. Keep credentials, browser profiles, local project exports, lyrics, recordings and private chat links out of Git, shared prompts and screenshots.

@@ -10,7 +10,7 @@ const MOON_SVG =
 function paint(light: boolean) {
   document.documentElement.dataset.theme = light ? "light" : "dark";
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = light ? "#F5F2EB" : "#151B21";
+  if (meta) meta.content = light ? "#F4F3FA" : "#0C0C12";
   if (button) {
     button.innerHTML =
       (light ? MOON_SVG : SUN_SVG) +
@@ -18,8 +18,8 @@ function paint(light: boolean) {
       (light ? "Dark" : "Light") +
       "</span>";
     const label = light
-      ? "Switch to graphite dark theme"
-      : "Switch to warm paper light theme";
+      ? "Switch to Midnight dark theme"
+      : "Switch to light theme";
     button.removeAttribute("title");
     button.setAttribute("data-tooltip", label);
     button.setAttribute("aria-label", label);
