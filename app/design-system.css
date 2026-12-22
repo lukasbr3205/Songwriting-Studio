@@ -152,37 +152,78 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* ---------- 2. Design Tokens (Dark Graphite Default) ---------- */
+/* ---------- 2. Semantic Design Tokens — Ink & Copper (UI Pass 01) ---------- */
 :root {
+  /* Typography */
   --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --font-serif: "Source Serif 4", Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --pr-text-label: 12px;
+  --pr-text-control: 13px;
+  --pr-text-body: 14px;
+  --pr-text-reading: 16.5px;
 
-  /* Core Graphite Palette */
-  --pr-bg: #171A1D;
-  --pr-surface: #22272B;
-  --pr-recessed: #1B1F23;
-  --pr-elevated: #2A3036;
-  --pr-border: #394148;
-  --pr-border-subtle: #2C3339;
-  --pr-ink: #F1EFE8;
-  --pr-muted: #B4BFC5;
-  --pr-accent: #F2B56D;
-  --pr-accent-ink: #171A1D;
-  --pr-accent-soft: rgba(242, 181, 109, 0.14);
-  --pr-play: #3FB88B;
-  --pr-play-ink: #0C1F17;
-  --pr-rec: #E25B6A;
-  --pr-rec-ink: #FFFDF9;
-  --pr-rec-soft: rgba(226, 91, 106, 0.16);
+  /* 4px Spacing Rhythm (+ 2px optical adjustment) */
+  --pr-opt: 2px;
+  --pr-space-1: 4px;
+  --pr-space-2: 8px;
+  --pr-space-3: 12px;
+  --pr-space-4: 16px;
+  --pr-space-5: 20px;
+  --pr-space-6: 24px;
+  --pr-density: 1;
 
-  /* Geometry & Layout */
+  /* Control Heights & Corners (3–5px) */
+  --pr-ctl-sm: 26px;
+  --pr-ctl-md: 32px;
+  --pr-ctl-lg: 36px;
   --r-sm: 3px;
-  --r-md: 5px;
-  --r-lg: 6px;
+  --r-md: 4px;
+  --r-lg: 5px;
   --side: 308px;
   --dock-h: 248px;
   --browser-w: 184px;
+
+  /* Motion */
+  --pr-motion-fast: 110ms;
+  --pr-motion-base: 160ms;
+  --pr-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Ink & Copper Dark Palette (Ink-Blue Canvas + Warmer Elevated Graphite) */
+  --pr-bg: #151B21;
+  --pr-recessed: #10151A;
+  --pr-surface: #232B32;
+  --pr-elevated: #2B343D;
+  --pr-divider: #2E3740;
+  --pr-border: #4B5866;
+  --pr-border-subtle: #2E3740;
+  --pr-ink: #F2EFE9;
+  --pr-muted: #A9B5C0;
+
+  /* Semantic States — Dark Ink on Bright Fills */
+  --pr-accent: #E29547;
+  --pr-accent-ink: #14181C;
+  --pr-accent-text: #E8A661;
+  --pr-accent-soft: rgba(226, 149, 71, 0.14);
+  --pr-play: #44CA97;
+  --pr-play-ink: #0E1F18;
+  --pr-play-text: #56D6A6;
+  --pr-play-soft: rgba(68, 202, 151, 0.14);
+  --pr-rec: #EA6D7A;
+  --pr-rec-ink: #1E0D10;
+  --pr-rec-text: #F0808C;
+  --pr-rec-soft: rgba(234, 109, 122, 0.15);
+  --pr-focus: #67C3FF;
+  --pr-select-edge: #F2EFE9;
+
+  /* Instrument Track Identity Palette */
+  --pr-track-chords: #9E8CE8;
+  --pr-track-piano: #4CC6A8;
+  --pr-track-guitar: #D99B52;
+  --pr-track-bass: #5EA6E8;
+  --pr-track-drums: #E08A63;
+  --pr-track-vocal: #D97A9E;
+  --pr-track-synth: #63B8C7;
 
   /* Legacy Token Mapping (Single Source of Truth) */
   --bg: var(--pr-bg);
@@ -207,22 +248,32 @@
 /* ---------- Warm Paper Light Mode ---------- */
 :root[data-theme="light"],
 html[data-theme="light"] {
-  --pr-bg: #F4F1EA;
-  --pr-surface: #FCFBF8;
-  --pr-recessed: #EAE5DB;
-  --pr-elevated: #F1ECE3;
-  --pr-border: #CFC8BA;
-  --pr-border-subtle: #DED8CC;
-  --pr-ink: #1E2226;
-  --pr-muted: #525A62;
-  --pr-accent: #9E540B;
-  --pr-accent-ink: #FCFBF8;
-  --pr-accent-soft: rgba(158, 84, 11, 0.11);
-  --pr-play: #1E7E5B;
-  --pr-play-ink: #FCFBF8;
-  --pr-rec: #BD3144;
-  --pr-rec-ink: #FCFBF8;
-  --pr-rec-soft: rgba(189, 49, 68, 0.12);
+  --pr-bg: #F5F2EB;
+  --pr-recessed: #EAE5DA;
+  --pr-surface: #FCFBF7;
+  --pr-elevated: #F1EDE4;
+  --pr-divider: #D6CFC1;
+  --pr-border: #867F72;
+  --pr-border-subtle: #DCD5C7;
+  --pr-ink: #1B2229;
+  --pr-muted: #4C5763;
+
+  /* Dark Ink on Bright Copper / Mint / Coral Fills + AA Text Tokens */
+  --pr-accent: #E08E3A;
+  --pr-accent-ink: #17130E;
+  --pr-accent-text: #964B07;
+  --pr-accent-soft: rgba(224, 142, 58, 0.16);
+  --pr-play: #44CA97;
+  --pr-play-ink: #0D2018;
+  --pr-play-text: #136D4D;
+  --pr-play-soft: rgba(68, 202, 151, 0.16);
+  --pr-rec: #E56472;
+  --pr-rec-ink: #1F0C0F;
+  --pr-rec-text: #B52A3B;
+  --pr-rec-soft: rgba(229, 100, 114, 0.15);
+  --pr-focus: #0B6CB8;
+  --pr-select-edge: #1B2229;
+
   --bg: var(--pr-bg);
   --surface: var(--pr-surface);
   --panel: var(--pr-surface);
@@ -291,8 +342,8 @@ dialog,
 
 /* Crisp accessible focus ring */
 :focus-visible {
-  outline: 2px solid var(--pr-accent) !important;
-  outline-offset: 1px !important;
+  outline: 2px solid var(--pr-focus) !important;
+  outline-offset: 2px !important;
 }
 
 /* ---------- 4. Compact Single-Row Global Navigation (44px) ---------- */
@@ -416,10 +467,16 @@ header.top .theme-toggle-btn {
 }
 
 header.top .file-actions button[data-act="save"] {
+  background: var(--pr-elevated) !important;
+  color: var(--pr-ink) !important;
+  border-color: var(--pr-border) !important;
+  font-weight: 600 !important;
+}
+
+header.top .file-actions button[data-act="save"][data-dirty="true"] {
   background: var(--pr-accent) !important;
   color: var(--pr-accent-ink) !important;
   border-color: var(--pr-accent) !important;
-  font-weight: 600 !important;
 }
 
 header.top .file-actions button:hover,
@@ -520,23 +577,37 @@ section.transport .controls button {
 }
 
 section.transport #play {
+  background: var(--pr-elevated) !important;
+  color: var(--pr-ink) !important;
+  border-color: var(--pr-border) !important;
+  box-shadow: inset 3px 0 0 var(--pr-play) !important;
+}
+
+section.transport #play:hover {
+  border-color: var(--pr-play-text) !important;
+}
+
+section.transport #play.is-playing {
   background: var(--pr-play) !important;
   color: var(--pr-play-ink) !important;
   border-color: var(--pr-play) !important;
   box-shadow: none !important;
 }
 
-section.transport #play.is-playing {
-  background: var(--pr-accent) !important;
-  color: var(--pr-accent-ink) !important;
-  border-color: var(--pr-accent) !important;
-}
-
 section.transport [data-act="live-rig"],
 section.transport #record {
+  background: var(--pr-elevated) !important;
+  color: var(--pr-ink) !important;
+  border-color: var(--pr-border) !important;
+  box-shadow: inset 3px 0 0 var(--pr-rec) !important;
+}
+
+section.transport #record.is-recording,
+section.transport #record[aria-pressed="true"] {
+  background: var(--pr-rec) !important;
+  color: var(--pr-rec-ink) !important;
   border-color: var(--pr-rec) !important;
-  color: var(--pr-rec) !important;
-  background: var(--pr-rec-soft) !important;
+  box-shadow: none !important;
 }
 
 section.transport [data-act="loop"][aria-pressed="true"],
@@ -726,7 +797,7 @@ main#main {
 }
 
 .panel.arrangement {
-  padding: 8px 10px !important;
+  padding: 6px 9px !important;
 }
 
 .panel.arrangement .heading {
@@ -1120,6 +1191,8 @@ footer.bar {
     background: #ffffff !important;
     color: #111111 !important;
     font-family: var(--font-serif) !important;
+  }
+  body:not(:has(#book)) {
     font-size: 11.5pt !important;
     line-height: 1.55 !important;
   }
@@ -1128,6 +1201,8 @@ footer.bar {
   footer.bar,
   .guide-header,
   body > header,
+  .skip,
+  .notes-back-link,
   .print-btn,
   #theme-toggle,
   .filter-pills,
@@ -1142,6 +1217,39 @@ footer.bar {
     max-width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+  #book .sheet,
+  #book article,
+  #book section.page,
+  #book th,
+  #book td,
+  #book .journal,
+  .guide-hero,
+  .cheat-sheet,
+  .guide-card,
+  .chain-node {
+    background: #ffffff !important;
+    color: #111111 !important;
+    border-color: #cccccc !important;
+    box-shadow: none !important;
+  }
+  #book h1,
+  #book h2,
+  #book h3,
+  #book p,
+  #book small,
+  #book a,
+  #book .running,
+  #book .kicker,
+  #book .eyebrow {
+    color: #111111 !important;
+    border-color: #cccccc !important;
+  }
+  #book th {
+    background: #f3f3f3 !important;
+    font-weight: 700 !important;
   }
 }
 
@@ -1273,11 +1381,12 @@ footer.bar {
 .songbook-page textarea,
 .sb-editor textarea,
 textarea.sb-text,
+#sb-text,
 #journal-text {
   font-family: var(--font-serif) !important;
-  font-size: 17.5px !important;
-  line-height: 30px !important;
-  background-size: 100% 30px !important;
+  font-size: 17px !important;
+  line-height: 32px !important;
+  background-size: 100% 32px !important;
   color: var(--pr-ink) !important;
 }
 
@@ -1437,7 +1546,7 @@ main.lessons-view,
 
 .ear-btn--play,
 [data-act="ear-play"],
-[data-act="fe-replay"] {
+[data-act="fet-play-full"] {
   min-height: 48px !important;
   padding: 0 22px !important;
   font-size: 14px !important;
@@ -1481,7 +1590,8 @@ main.lessons-view,
 }
 
 details.pitch-coach,
-.pitch-coach {
+.pitch-coach,
+#pitch-coach {
   background: var(--pr-recessed) !important;
   border: 1px solid var(--pr-border) !important;
   border-radius: var(--r-md) !important;
@@ -1617,4 +1727,6515 @@ main#main.lessons > .columns {
 main#main.lessons > h1 {
   font-family: var(--font-serif) !important;
   letter-spacing: -0.015em !important;
+}
+
+/* ==========================================================================
+   UI Pass 01 — Ink & Copper Visual Hierarchy, Compact Chrome & Grayscale Selection
+   ========================================================================== */
+
+/* Compact single-row transport LCD (reclaims ~24px vertical space for music) */
+section.transport {
+  min-height: 44px !important;
+  padding: 4px 12px !important;
+  background: var(--pr-recessed) !important;
+  border-bottom: 1px solid var(--pr-divider) !important;
+}
+
+section.transport .lcd {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 3px 10px !important;
+  min-height: 36px !important;
+  height: auto !important;
+  background: var(--pr-bg) !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: var(--r-md) !important;
+}
+
+section.transport .lcd .lcd-pos,
+section.transport .lcd .lcd-time,
+section.transport .lcd label {
+  display: inline-flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  line-height: 1.05 !important;
+  gap: 1px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+section.transport .lcd b,
+section.transport .lcd #bpm,
+section.transport .lcd #meter {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.15 !important;
+  color: var(--pr-ink) !important;
+}
+
+section.transport .lcd #bpm,
+section.transport .lcd #meter {
+  height: 18px !important;
+  min-height: 18px !important;
+  padding: 0 2px !important;
+  border: 0 !important;
+  background: transparent !important;
+  text-align: center !important;
+}
+
+section.transport .lcd #elapsed {
+  color: var(--pr-accent-text) !important;
+}
+
+section.transport .lcd small {
+  font-size: 10px !important;
+  letter-spacing: 0.04em !important;
+  color: var(--pr-muted) !important;
+}
+
+section.transport .lcd .daw-tap-btn {
+  height: 24px !important;
+  padding: 0 7px !important;
+  font-size: 12px !important;
+  background: var(--pr-elevated) !important;
+  color: var(--pr-ink) !important;
+  border: 1px solid var(--pr-border) !important;
+}
+
+/* Calm inert utility buttons in header & arrangement so music leads */
+header.top {
+  min-height: 44px !important;
+  padding: 4px 12px !important;
+  border-bottom: 1px solid var(--pr-divider) !important;
+}
+
+header.top .file-actions button,
+header.top .file-actions .menu summary,
+header.top .theme-toggle-btn {
+  border-color: var(--pr-divider) !important;
+  background: transparent !important;
+}
+
+header.top .file-actions button:hover,
+header.top .file-actions .menu summary:hover,
+header.top .theme-toggle-btn:hover {
+  background: var(--pr-elevated) !important;
+  border-color: var(--pr-border) !important;
+}
+
+/* Tighter arrangement chrome so first musical clip starts higher above the fold */
+main#main {
+  padding: 6px 12px !important;
+}
+
+.panel.arrangement {
+  padding: 6px 8px !important;
+  border-color: var(--pr-divider) !important;
+}
+
+.panel.arrangement .heading {
+  margin-bottom: 4px !important;
+  padding-bottom: 4px !important;
+  border-bottom: 1px solid var(--pr-divider) !important;
+}
+
+.panel.arrangement .heading .actions button,
+.browser-toggle,
+.arrange-tools button {
+  background: transparent !important;
+  border-color: var(--pr-divider) !important;
+  color: var(--pr-ink) !important;
+  height: var(--pr-ctl-sm) !important;
+  font-size: 12.5px !important;
+}
+
+.panel.arrangement .heading .actions button:hover,
+.browser-toggle:hover,
+.arrange-tools button:hover {
+  background: var(--pr-elevated) !important;
+  border-color: var(--pr-border) !important;
+}
+
+.arrange-tools {
+  margin-bottom: 4px !important;
+  padding: 0 !important;
+}
+
+.section-strip,
+.sections-bar {
+  margin-bottom: 4px !important;
+  padding: 0 !important;
+}
+
+.minimap,
+.arr-minimap {
+  height: 16px !important;
+  margin-bottom: 4px !important;
+}
+
+/* Primary commit actions get the sole Amber Copper fill with dark ink */
+#apply-chords,
+[data-act="apply-chords"],
+.harmony-commit,
+button.primary:not(#play) {
+  background: var(--pr-accent) !important;
+  color: var(--pr-accent-ink) !important;
+  border: 1px solid var(--pr-accent) !important;
+  font-weight: 600 !important;
+}
+
+/* Grayscale-distinguishable selection (edge + left bar + shape, independent of hue) */
+.timeline .clip.selected,
+.timeline .clip[aria-selected="true"] {
+  outline: 2px solid var(--pr-select-edge) !important;
+  outline-offset: -2px !important;
+  box-shadow: inset 4px 0 0 var(--pr-select-edge) !important;
+}
+
+.timeline .lane.selected,
+.timeline .track-row.selected {
+  box-shadow: inset 3px 0 0 var(--pr-select-edge) !important;
+}
+
+header.top nav button.active,
+header.top nav button[aria-current="page"] {
+  border-color: var(--pr-border) !important;
+  border-bottom: 2px solid var(--pr-accent) !important;
+  font-weight: 600 !important;
+}
+
+/* Sky-blue focus ring everywhere (overrides any local stylesheet accent focus) */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--pr-focus) !important;
+  outline-offset: 2px !important;
+}
+
+/* 16-18px reading prose for lessons, guide, and notes */
+.lesson-detail p,
+.lesson-card-body p,
+.pl-lesson-prose p,
+#guide-main p,
+#guide-main li {
+  font-family: var(--font-serif) !important;
+  font-size: var(--pr-text-reading) !important;
+  line-height: 1.62 !important;
+}
+
+
+/* ==========================================================================
+   UI Pass 02 — Buttons, Icons, Control Variants, 9 States & Contextual Tooltips
+   ========================================================================== */
+
+:root {
+  --pr-ctl-sm: 26px;
+  --pr-ctl-md: 32px;
+  --pr-ctl-hit: 24px;
+  --pr-ctl-touch: 44px;
+  --pr-icon-sm: 16px;
+  --pr-icon-md: 18px;
+}
+
+/* Decorative icons never swallow delegated clicks or collapse inside flex buttons */
+.pr-icon,
+button > svg,
+summary > svg {
+  pointer-events: none !important;
+  flex-shrink: 0 !important;
+  vertical-align: middle;
+}
+
+/* Zero layout shift on hover or active press across all buttons */
+button,
+.menu summary,
+.ss-trigger-btn {
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease, box-shadow 110ms ease !important;
+}
+
+button:hover:not(:disabled):not([aria-busy="true"]),
+.menu summary:hover {
+  transform: none !important;
+}
+
+button:active:not(:disabled):not([aria-busy="true"]),
+.menu summary:active {
+  transform: none !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36) !important;
+}
+
+:root[data-theme="light"] button:active:not(:disabled):not([aria-busy="true"]),
+:root[data-theme="light"] .menu summary:active {
+  box-shadow: inset 0 1px 2px rgba(27, 34, 41, 0.22) !important;
+}
+
+/* Independent sky-blue keyboard focus ring everywhere (overrides daw/mixer/wave7/warm-studio) */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible,
+.roll button:focus-visible,
+.lq-option:focus-visible,
+.lq-btn:focus-visible,
+.mixer-btn:focus-visible,
+.mixer-fx-pill:focus-visible {
+  outline: 2px solid var(--pr-focus) !important;
+  outline-offset: 2px !important;
+}
+
+/* Unobstructed >= 24x24px pointer targets & 26-30px dense controls */
+.timeline .track-head .track-menu-btn,
+.pr-icon-btn {
+  min-width: var(--pr-ctl-sm) !important;
+  min-height: var(--pr-ctl-sm) !important;
+  width: var(--pr-ctl-sm) !important;
+  height: var(--pr-ctl-sm) !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: var(--r-md) !important;
+}
+
+.timeline .track-head button[data-act="mute"],
+.timeline .track-head button[data-act="solo"],
+.timeline .track-head button[data-act="arm"] {
+  min-width: var(--pr-ctl-sm) !important;
+  min-height: var(--pr-ctl-sm) !important;
+  padding: 0 5px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  border-radius: var(--r-sm) !important;
+}
+
+/* On/off toggles: second non-hue cue (2px bottom accent bar + bold text) */
+button[aria-pressed="true"]:not([role="tab"]):not([data-view]):not(.gtr-cell):not(.gtr-nut):not(.color-swatch) {
+  font-weight: 600 !important;
+  box-shadow: inset 0 -2px 0 var(--pr-accent) !important;
+}
+
+section.transport .controls button[data-act="loop"][aria-pressed="true"],
+section.transport .controls button[data-act="click"][aria-pressed="true"],
+.arrange-tools button[aria-pressed="true"]:not([data-act="lane-height"]) {
+  background: var(--pr-accent-soft) !important;
+  border-color: var(--pr-accent) !important;
+  color: var(--pr-ink) !important;
+  box-shadow: inset 0 -2px 0 var(--pr-accent) !important;
+}
+
+/* Mutually exclusive segmented choice (S/M/L lane height) */
+.arrange-tools .segmented {
+  display: inline-flex !important;
+  align-items: center !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: var(--r-md) !important;
+  overflow: hidden !important;
+  background: var(--pr-recessed) !important;
+}
+
+.arrange-tools .segmented button {
+  min-width: 26px !important;
+  min-height: 23px !important;
+  border: 0 !important;
+  border-right: 1px solid var(--pr-divider) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--pr-muted) !important;
+}
+
+.arrange-tools .segmented button:last-child {
+  border-right: 0 !important;
+}
+
+.arrange-tools .segmented button[aria-pressed="true"] {
+  background: var(--pr-elevated) !important;
+  color: var(--pr-ink) !important;
+  box-shadow: inset 0 -2px 0 var(--pr-select-edge) !important;
+}
+
+/* Track & Mixer Mute / Solo / Arm / Bypass semantic latched cues (no neon glow) */
+.timeline .track-head button[data-act="mute"][aria-pressed="true"],
+.mixer-btn.mixer-mute[aria-pressed="true"] {
+  background: var(--pr-rec-soft) !important;
+  border-color: var(--pr-rec) !important;
+  color: var(--pr-rec-text) !important;
+  box-shadow: inset 0 -2px 0 var(--pr-rec) !important;
+}
+
+.timeline .track-head button[data-act="solo"][aria-pressed="true"],
+.mixer-btn.mixer-solo[aria-pressed="true"] {
+  background: var(--pr-accent-soft) !important;
+  border-color: var(--pr-accent) !important;
+  color: var(--pr-accent-text) !important;
+  box-shadow: inset 0 -2px 0 var(--pr-accent) !important;
+}
+
+.timeline .track-head button[data-act="arm"][aria-pressed="true"],
+.mixer-btn.mixer-arm[aria-pressed="true"],
+#record.is-recording,
+#record[aria-pressed="true"] {
+  background: var(--pr-rec) !important;
+  border-color: var(--pr-rec) !important;
+  color: var(--pr-rec-ink) !important;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25) !important;
+  animation: none !important;
+}
+
+.mixer-byp-btn[aria-pressed="true"] {
+  background: var(--pr-rec-soft) !important;
+  border-color: var(--pr-rec) !important;
+  color: var(--pr-rec-text) !important;
+  box-shadow: inset 0 -2px 0 var(--pr-rec) !important;
+}
+
+.mixer-select-btn {
+  appearance: none;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: auto !important;
+  min-width: 0 !important;
+  min-height: 22px !important;
+  height: 22px !important;
+  margin: 2px auto 0 !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  padding: 0 8px !important;
+  border-radius: var(--r-sm) !important;
+  cursor: pointer;
+  color: var(--pr-muted) !important;
+  font-size: 11px !important;
+  line-height: 1 !important;
+}
+
+.mixer-select-btn:hover {
+  border-color: var(--pr-border) !important;
+  color: var(--pr-ink) !important;
+}
+
+.mixer-select-btn[aria-pressed="true"] {
+  border-color: var(--pr-accent) !important;
+  color: var(--pr-ink) !important;
+  box-shadow: inset 0 -2px 0 var(--pr-accent) !important;
+}
+
+/* Destructive operation quiet outline -> coral on hover */
+.pr-btn--danger,
+button.danger,
+[data-act="delete-track"],
+[data-act="delete-clip"] {
+  color: var(--pr-rec-text) !important;
+  border-color: var(--pr-border) !important;
+}
+
+.pr-btn--danger:hover:not(:disabled),
+button.danger:hover:not(:disabled),
+[data-act="delete-track"]:hover:not(:disabled) {
+  background: var(--pr-rec-soft) !important;
+  border-color: var(--pr-rec) !important;
+}
+
+/* Busy, Disabled & Error states */
+button[aria-busy="true"] {
+  cursor: progress !important;
+  opacity: 0.78 !important;
+  pointer-events: none !important;
+}
+
+button:disabled,
+button[aria-disabled="true"] {
+  opacity: 0.46 !important;
+  cursor: not-allowed !important;
+  border-color: var(--pr-divider) !important;
+  box-shadow: none !important;
+}
+
+button.is-error,
+[aria-invalid="true"] {
+  border-color: var(--pr-rec) !important;
+  box-shadow: inset 0 0 0 1px var(--pr-rec) !important;
+}
+
+/* Zero click/transition animations on real-time meters, playhead, or step timing */
+.input-meter-peak,
+.mixer-meter-peak,
+.mixer-meter-rms,
+.master-meter-fill,
+.playhead,
+#playhead-global,
+.seq-pad.is-playhead,
+.seq-step.is-current {
+  transition: none !important;
+  animation: none !important;
+}
+
+/* Touch hit targets (>= 44x44px) on coarse pointers without overlap */
+@media (pointer: coarse) {
+  section.transport .controls button,
+  section.transport .history button,
+  .timeline .track-head button,
+  .arrange-tools button {
+    min-height: var(--pr-ctl-touch) !important;
+    min-width: var(--pr-ctl-touch) !important;
+  }
+  .timeline .track-head {
+    gap: 4px !important;
+  }
+}
+
+/* Contextual Singleton Tooltip (Ink & Copper) */
+.pr-tooltip {
+  position: fixed;
+  z-index: 12000;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 5px 9px;
+  border-radius: var(--r-md);
+  background: var(--pr-elevated);
+  color: var(--pr-ink);
+  border: 1px solid var(--pr-border);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.pr-tooltip-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.pr-tooltip[hidden] {
+  display: none !important;
+}
+
+.pr-tooltip-kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: var(--r-sm);
+  background: var(--pr-recessed);
+  border: 1px solid var(--pr-border);
+  color: var(--pr-ink-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+:root[data-theme="light"] .pr-tooltip {
+  background: var(--pr-surface);
+  color: var(--pr-ink);
+  border-color: var(--pr-border);
+  box-shadow: 0 6px 18px rgba(27, 34, 41, 0.14);
+}
+
+
+/* ==========================================================================
+   POCKET REHEARSAL · UI PASS 03 — TRANSPORT, NAVIGATION & PANEL LAYOUT
+   Target: <= 96px global nav + transport at 1440x900; clean 1280x720;
+   compact 390x844 with zero duplicate nav; slim arrangement chrome;
+   grouped lower dock tabs; accessible dividers & save error visibility.
+   ========================================================================== */
+
+/* 1. Quiet brand & compact 42px global navigation band (desktop) */
+header.top {
+  min-height: 40px !important;
+  height: 42px !important;
+  padding: 0 12px !important;
+  gap: 8px !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  position: relative;
+  z-index: 30;
+}
+
+header.top .brand {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  margin: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+header.top .brand svg {
+  width: 18px !important;
+  height: 18px !important;
+  color: var(--pr-accent) !important;
+  opacity: 0.9;
+}
+
+header.top .brand .brand-name {
+  font-size: 12.5px !important;
+  font-weight: 550 !important;
+  letter-spacing: 0.01em !important;
+  color: var(--pr-text-2) !important;
+  white-space: nowrap !important;
+}
+
+.mobile-active-view {
+  display: none !important;
+}
+
+header.top nav#mobile-nav {
+  display: flex !important;
+  align-items: center !important;
+  gap: 2px !important;
+  margin: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+header.top nav#mobile-nav button,
+header.top nav#mobile-nav .nav-guide-link {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 8px !important;
+  font-size: 12.5px !important;
+  white-space: nowrap !important;
+}
+
+header.top .ss-trigger-btn {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 8px !important;
+  gap: 6px !important;
+  font-size: 12px !important;
+}
+
+header.top .file-actions {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  margin-left: auto !important;
+  flex-shrink: 0 !important;
+}
+
+header.top .file-actions > button,
+header.top .file-actions details.menu > summary {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+  white-space: nowrap !important;
+}
+
+/* 2. Disciplined 48px transport band (42px + 48px = 90px <= 96px at 1440x900) */
+section.transport {
+  min-height: 46px !important;
+  height: 48px !important;
+  padding: 0 12px !important;
+  gap: 8px !important;
+  display: flex !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  overflow: visible !important;
+}
+
+section.transport .project {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+  flex: 0 1 310px !important;
+}
+
+section.transport #project-name {
+  height: 30px !important;
+  min-width: 112px !important;
+  max-width: 176px !important;
+  flex: 1 1 156px !important;
+  padding: 0 8px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  text-overflow: ellipsis !important;
+  overflow: hidden !important;
+  white-space: nowrap !important;
+}
+
+section.transport #key-display {
+  min-width: 56px !important;
+  text-align: center !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-size: 11.5px !important;
+}
+
+section.transport #save-pill {
+  min-width: 64px !important;
+  text-align: center !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-size: 11px !important;
+  padding: 2px 7px !important;
+  border-radius: 999px !important;
+}
+
+section.transport #save-pill[data-state="error"] {
+  background: color-mix(in srgb, var(--pr-record) 18%, var(--pr-bg-2)) !important;
+  color: var(--pr-record) !important;
+  border: 1px solid color-mix(in srgb, var(--pr-record) 55%, transparent) !important;
+  font-weight: 650 !important;
+}
+
+/* Playback cluster: Stop, Play, Live Rig with unmistakable shapes & rhythm */
+section.transport .controls {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  flex-shrink: 0 !important;
+}
+
+section.transport .controls > button {
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 9px !important;
+  gap: 5px !important;
+  font-size: 12px !important;
+  white-space: nowrap !important;
+}
+
+/* Zero-jitter tabular LCD readout */
+section.transport .lcd {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  height: 36px !important;
+  padding: 2px 10px !important;
+  flex-shrink: 0 !important;
+}
+
+section.transport .lcd .lcd-pos b#position {
+  display: inline-block !important;
+  min-width: 8ch !important;
+  text-align: center !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+section.transport .lcd .lcd-time b#elapsed {
+  display: inline-block !important;
+  min-width: 7.2ch !important;
+  text-align: center !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+section.transport .lcd input#bpm {
+  width: 54px !important;
+  min-width: 54px !important;
+  text-align: right !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+section.transport .lcd select#meter {
+  min-width: 48px !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+section.transport .count {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-size: 12px !important;
+}
+
+section.transport .master-meter {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  flex-shrink: 0 !important;
+}
+
+section.transport .master-meter meter#master-meter {
+  width: 54px !important;
+  min-width: 54px !important;
+}
+
+section.transport .history {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  margin-left: auto !important;
+  flex-shrink: 0 !important;
+}
+
+section.transport .history > button {
+  height: 30px !important;
+  min-height: 25px !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+}
+
+.transport-more-btn {
+  display: none !important;
+}
+
+/* Laptop 1280x720 tightening: zero wrap, zero overflow, full playback + timing + arrangement */
+@media (max-width: 1360px) and (min-width: 721px) {
+  header.top .ss-trigger-label {
+    display: none !important;
+  }
+  section.transport {
+    gap: 6px !important;
+    padding: 0 10px !important;
+  }
+  section.transport .project {
+    flex: 0 1 250px !important;
+  }
+  section.transport #project-name {
+    max-width: 136px !important;
+    min-width: 96px !important;
+  }
+  section.transport .history .btn-label {
+    display: none !important;
+  }
+  section.transport .controls > button {
+    padding: 0 7px !important;
+  }
+  section.transport .lcd {
+    gap: 6px !important;
+    padding: 2px 8px !important;
+  }
+}
+
+/* 3. Slim Arrangement contextual chrome (fixing 4 CSS leaks from Pass 01/studio.css) */
+.panel.arrangement .heading {
+  margin: 0 0 4px !important;
+  padding: 0 0 4px !important;
+  min-height: 30px !important;
+  gap: 6px !important;
+  align-items: center !important;
+}
+
+.panel.arrangement .heading h1 {
+  font-size: 11px !important;
+  margin: 0 !important;
+}
+
+.panel.arrangement .heading .actions {
+  gap: 4px !important;
+}
+
+.panel.arrangement .heading .actions > button {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 8px !important;
+  font-size: 11.5px !important;
+}
+
+.arrangement .arrange-tools {
+  margin: 0 0 4px !important;
+  padding: 2px 0 !important;
+  gap: 5px !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: thin;
+}
+
+.arrangement .arrange-tools > button,
+.arrangement .arrange-tools select {
+  height: 26px !important;
+  min-height: 26px !important;
+  flex-shrink: 0 !important;
+}
+
+.arrangement .section-bar {
+  padding: 2px 0 4px !important;
+  min-height: 24px !important;
+  gap: 5px !important;
+}
+
+.arrangement .timeline-minimap-wrap {
+  height: 20px !important;
+  margin-bottom: 4px !important;
+}
+
+/* 4. Integral Lower Dock tab bar & visual grouping */
+.panel.dock .tabs {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 2px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: thin;
+  padding: 2px 6px 0 !important;
+  min-height: 32px !important;
+}
+
+.panel.dock .tabs button {
+  min-height: 0 !important;
+  height: 28px !important;
+  padding: 0 9px !important;
+  font-size: 12px !important;
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
+}
+
+.panel.dock .tabs button[aria-selected="true"] {
+  color: var(--pr-text-1) !important;
+  background: var(--pr-bg-2) !important;
+  border-color: var(--pr-border) !important;
+  border-bottom: 2px solid var(--pr-accent) !important;
+  font-weight: 600 !important;
+}
+
+.panel.dock .tabs .dock-tab-sep {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--pr-divider);
+  flex-shrink: 0;
+}
+
+.panel.dock .tabs .dock-collapse-btn {
+  margin-left: auto !important;
+  font-size: 11.5px !important;
+  color: var(--pr-text-2) !important;
+}
+
+/* 5. Real dividers: comfortable pointer & keyboard grab targets */
+#resizer {
+  width: 10px !important;
+  cursor: col-resize !important;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent !important;
+}
+
+#resizer::after {
+  content: "";
+  width: 2px;
+  height: 44px;
+  border-radius: 2px;
+  background: var(--pr-border);
+  transition: background-color 120ms ease, width 120ms ease;
+}
+
+#resizer:hover::after,
+#resizer:focus-visible::after {
+  width: 3px;
+  background: var(--pr-accent);
+}
+
+#dock-resizer {
+  height: 10px !important;
+  cursor: row-resize !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: transparent !important;
+}
+
+#dock-resizer::after {
+  width: 48px !important;
+  height: 3px !important;
+  border-radius: 2px !important;
+}
+
+#dock-resizer:hover::after,
+#dock-resizer:focus-visible::after {
+  background: var(--pr-accent) !important;
+}
+
+/* 6. Mobile <= 720px (390x844): compact 1-row nav + 1-row transport, zero duplicate nav */
+@media (max-width: 720px) {
+  header.top {
+    height: auto !important;
+    min-height: 44px !important;
+    padding: 5px 8px !important;
+    flex-wrap: wrap !important;
+    justify-content: space-between !important;
+    gap: 6px !important;
+  }
+
+  header.top .brand {
+    margin: 0 !important;
+    gap: 6px !important;
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  header.top .brand .brand-name {
+    display: none !important;
+  }
+
+  .mobile-active-view {
+    display: inline-flex !important;
+    align-items: center !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: var(--pr-text-1) !important;
+    padding: 2px 8px !important;
+    border-radius: 999px !important;
+    background: var(--pr-bg-2) !important;
+    border: 1px solid var(--pr-border) !important;
+    white-space: nowrap !important;
+  }
+
+  header.top .ss-trigger-btn {
+    width: 34px !important;
+    min-width: 34px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    order: 2 !important;
+  }
+
+  header.top .ss-trigger-label,
+  header.top .ss-kbd {
+    display: none !important;
+  }
+
+  header.top .file-actions {
+    margin: 0 !important;
+    gap: 5px !important;
+    order: 3 !important;
+    flex-wrap: wrap !important;
+  }
+  header.top:not(.mobile-nav-open) .file-actions {
+    width: auto !important;
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+  }
+  header.top.mobile-nav-open .file-actions {
+    width: 100% !important;
+    justify-content: flex-start !important;
+  }
+
+  header.top #mobile-menu-btn {
+    display: inline-flex !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 10px !important;
+    order: 10 !important;
+  }
+
+  header.top .file-actions > button[data-act="save"] {
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 10px !important;
+    order: 9 !important;
+  }
+
+  /* Progressive disclosure: hide nav & secondary header actions until Menu is opened */
+  header.top:not(.mobile-nav-open) nav#mobile-nav {
+    display: none !important;
+  }
+
+  header.top:not(.mobile-nav-open) #theme-toggle,
+  header.top:not(.mobile-nav-open) button[data-act="help"],
+  header.top:not(.mobile-nav-open) button[data-act="new"],
+  header.top:not(.mobile-nav-open) button[data-act="open"],
+  header.top:not(.mobile-nav-open) details.menu {
+    display: none !important;
+  }
+
+  header.top.mobile-nav-open nav#mobile-nav {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    width: 100% !important;
+    order: 20 !important;
+    gap: 4px !important;
+    padding: 6px 0 4px !important;
+    border-top: 1px solid var(--pr-divider) !important;
+  }
+
+  header.top.mobile-nav-open #theme-toggle,
+  header.top.mobile-nav-open button[data-act="help"],
+  header.top.mobile-nav-open button[data-act="new"],
+  header.top.mobile-nav-open button[data-act="open"],
+  header.top.mobile-nav-open details.menu {
+    display: inline-flex !important;
+    height: 34px !important;
+    min-height: 34px !important;
+  }
+
+  /* Compact single-row mobile transport: Stop + Play + Project Title + Save pill + More */
+  section.transport {
+    height: auto !important;
+    min-height: 44px !important;
+    padding: 5px 8px !important;
+    gap: 6px !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+  }
+
+  section.transport .controls {
+    order: 1 !important;
+    gap: 4px !important;
+  }
+
+  section.transport .controls > button {
+    height: 34px !important;
+    min-height: 34px !important;
+    min-width: 34px !important;
+    padding: 0 8px !important;
+  }
+
+  section.transport .controls .btn-label {
+    display: none !important;
+  }
+
+  section.transport .project {
+    order: 2 !important;
+    flex: 1 1 120px !important;
+    min-width: 0 !important;
+    gap: 4px !important;
+  }
+
+  section.transport #project-name {
+    min-width: 0 !important;
+    max-width: none !important;
+    flex: 1 1 80px !important;
+    height: 34px !important;
+    font-size: 13px !important;
+  }
+
+  section.transport #key-display {
+    display: none !important;
+  }
+
+  section.transport #save-pill {
+    min-width: 52px !important;
+    font-size: 10.5px !important;
+    padding: 2px 6px !important;
+  }
+
+  .transport-more-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    order: 3 !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 8px !important;
+    font-size: 11.5px !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* Secondary transport controls hidden until More is opened on phone */
+  section.transport:not(.mobile-transport-open) button[data-act="loop"],
+  section.transport:not(.mobile-transport-open) button[data-act="click"],
+  section.transport:not(.mobile-transport-open) .lcd,
+  section.transport:not(.mobile-transport-open) .count,
+  section.transport:not(.mobile-transport-open) .master-meter,
+  section.transport:not(.mobile-transport-open) .history {
+    display: none !important;
+  }
+
+  section.transport.mobile-transport-open .lcd {
+    order: 10 !important;
+    width: 100% !important;
+    justify-content: space-between !important;
+  }
+
+  section.transport.mobile-transport-open .count,
+  section.transport.mobile-transport-open .master-meter,
+  section.transport.mobile-transport-open .history {
+    order: 11 !important;
+  }
+
+  /* Keep Arrangement compact on phone so timeline is visible above the fold */
+  .panel.arrangement .heading {
+    flex-wrap: wrap !important;
+  }
+  .panel.arrangement .heading .actions {
+    overflow-x: auto !important;
+    flex-wrap: nowrap !important;
+    width: 100% !important;
+  }
+  .panel.arrangement .heading .actions > button {
+    flex-shrink: 0 !important;
+  }
+}
+
+/* ==========================================================================
+   Pass 04 — Arrangement, Clips, Track Headers & Vertical Space Budget
+   ========================================================================== */
+
+:root {
+  --ruler-h: 28px;
+}
+
+/* 1. Vertical Space Recovery (desktop <= 240px, phone <= 320px without shrinking type) */
+.workspace {
+  padding-top: 4px !important;
+  gap: 8px !important;
+}
+.panel.arrangement {
+  padding: 6px 10px 8px !important;
+}
+.panel.arrangement .heading {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  min-height: 30px !important;
+  margin-bottom: 4px !important;
+  padding-bottom: 4px !important;
+}
+.panel.arrangement .heading h1 {
+  font-size: 13.5px !important;
+  line-height: 1.2 !important;
+  margin: 0 !important;
+}
+.panel.arrangement .heading .actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex-wrap: nowrap !important;
+}
+.panel.arrangement .heading .actions > button {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+  white-space: nowrap !important;
+}
+.panel.arrangement .heading .add-track-chooser {
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+}
+
+.arrange-tools {
+  margin-block: 0 3px !important;
+  min-height: 28px !important;
+  gap: 5px !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none;
+}
+.arrange-tools::-webkit-scrollbar {
+  display: none;
+}
+.arrange-tools > button,
+.arrange-tools > label,
+.arrange-tools > .segmented {
+  flex-shrink: 0 !important;
+}
+.arrange-tools > button {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+}
+.arrange-tools select {
+  height: 26px !important;
+  padding: 0 6px !important;
+  font-size: 12px !important;
+}
+.arrange-tools .segmented button {
+  height: 24px !important;
+  min-height: 24px !important;
+  font-size: 11.5px !important;
+}
+
+/* Single-row section bar & slim minimap */
+.section-bar {
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none;
+  padding: 0 !important;
+  margin-bottom: 3px !important;
+  height: 22px !important;
+  gap: 5px !important;
+}
+.section-bar::-webkit-scrollbar {
+  display: none;
+}
+.section-chip {
+  flex-shrink: 0 !important;
+  height: 20px !important;
+  padding: 0 7px !important;
+  font-size: 11px !important;
+}
+.timeline-minimap-wrap {
+  height: 14px !important;
+  margin-bottom: 3px !important;
+  border-radius: 4px !important;
+}
+
+/* Expand timeline scroll height so 6 full lanes fit when dock is collapsed */
+.timeline-scroll {
+  max-height: min(64vh, 580px) !important;
+}
+.workspace:has(.panel.dock.is-collapsed) .timeline-scroll {
+  max-height: calc(100vh - 236px) !important;
+}
+
+/* 2. Unified Ruler & Ruler-Head Height (fixes 2px seam) + Hierarchy */
+.timeline .track-head.ruler-head,
+.timeline .ruler {
+  height: var(--ruler-h) !important;
+  min-height: var(--ruler-h) !important;
+}
+.ruler .bar-label {
+  top: 2px !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  color: var(--pr-ink) !important;
+}
+.ruler .bar-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--pr-border) 85%, transparent);
+  pointer-events: none;
+}
+.ruler .beat-tick {
+  height: 7px !important;
+  background: color-mix(in srgb, var(--pr-ink) 28%, transparent) !important;
+}
+.ruler .sub-tick {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 4px;
+  background: color-mix(in srgb, var(--pr-ink) 14%, transparent);
+  pointer-events: none;
+}
+.ruler .meter-badge {
+  top: 14px !important;
+  font-size: 9.5px !important;
+  line-height: 12px !important;
+}
+.ruler .tempo-badge {
+  top: 14px !important;
+  font-size: 9.5px !important;
+  line-height: 12px !important;
+}
+.ruler .section-flag {
+  top: 1px !important;
+  height: 14px !important;
+  line-height: 14px !important;
+  font-size: 9.5px !important;
+  padding: 0 5px !important;
+}
+.loop-band {
+  height: 12px !important;
+}
+
+/* Barlines vs beat grid contrast */
+.timeline .lane .barline {
+  background: color-mix(in srgb, var(--pr-ink) 16%, transparent) !important;
+}
+.playhead-global {
+  width: 2px !important;
+  pointer-events: none !important;
+}
+.playhead-global::before {
+  width: 10px !important;
+  height: 7px !important;
+  left: -4px !important;
+}
+
+/* 3. Repeatable Track Header Grid & Sticky Alignment across S / M / L */
+.timeline .track-head:not(.ruler-head) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  gap: 4px !important;
+  padding: 0 6px 0 8px !important;
+  border-left: 4px solid var(--track, var(--pr-accent)) !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+.timeline .track-head.selected:not(.ruler-head) {
+  background: color-mix(in srgb, var(--track, var(--pr-accent)) 14%, var(--pr-surface)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--track, var(--pr-accent)) 45%, transparent) !important;
+}
+.timeline .track-head [data-act="select-track"] {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  padding: 3px 2px !important;
+  margin: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  text-align: left !important;
+  overflow: hidden !important;
+}
+.timeline .track-head .track-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--track, var(--pr-accent)) 16%, transparent);
+  color: var(--track, var(--pr-accent));
+}
+.timeline .track-head .track-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+.timeline .track-head .track-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pr-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.timeline .track-head .track-source {
+  font-size: 10.5px;
+  color: var(--pr-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+}
+
+/* Size tracks to the real control hit areas, including the record arm. */
+.track-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.track-head-actions > button {
+  width: var(--pr-ctl-sm) !important;
+  min-width: var(--pr-ctl-sm) !important;
+  height: var(--pr-ctl-sm) !important;
+  min-height: var(--pr-ctl-sm) !important;
+  padding: 0 !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 4px !important;
+}
+.track-arm-spacer {
+  display: none;
+}
+.track-head-actions .track-arm-btn[aria-pressed="true"] {
+  background: #c83e3b !important;
+  border-color: #e05252 !important;
+  color: #fff !important;
+}
+
+/* Distinct Selected Track Lane vs Selected Clip */
+.timeline .lane {
+  box-sizing: border-box !important;
+}
+.timeline .lane.selected {
+  background-color: color-mix(in srgb, var(--track, var(--pr-accent)) 7%, transparent) !important;
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--track, var(--pr-accent)) 65%, transparent) !important;
+}
+.timeline .lane.drop-invalid {
+  background-color: rgba(224, 82, 82, 0.14) !important;
+  box-shadow: inset 0 0 0 1px rgba(224, 82, 82, 0.65) !important;
+}
+
+/* 4. Clips — Restrained Colored Title Strip + High-Contrast Integrated Body */
+.timeline .clip {
+  border-radius: 5px !important;
+  border: 1px solid color-mix(in srgb, var(--clip-color, #c97a3a) 55%, var(--pr-border)) !important;
+  border-top: 3px solid var(--clip-color, #c97a3a) !important;
+  background: color-mix(in srgb, var(--clip-color, #c97a3a) 16%, var(--pr-surface)) !important;
+  color: var(--pr-ink) !important;
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+[data-theme="light"] .timeline .clip {
+  background: color-mix(in srgb, var(--clip-color, #c97a3a) 13%, #ffffff) !important;
+}
+.timeline .clip .clip-head {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 4px !important;
+  padding: 1px 8px !important;
+  min-height: 15px !important;
+  background: color-mix(in srgb, var(--clip-color, #c97a3a) 22%, transparent) !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--clip-color, #c97a3a) 24%, transparent) !important;
+  pointer-events: none;
+  z-index: 2;
+}
+.timeline .clip .clip-title {
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  color: var(--pr-ink) !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.timeline .clip .clip-meta {
+  font-size: 9.5px !important;
+  color: var(--pr-muted) !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.timeline .clip.selected {
+  background: color-mix(in srgb, var(--clip-color, #c97a3a) 24%, var(--pr-surface)) !important;
+  border-color: var(--pr-ink) !important;
+  border-top-color: var(--clip-color, #c97a3a) !important;
+  outline: 2px solid var(--pr-ink) !important;
+  outline-offset: -1px !important;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--clip-color, #c97a3a) 35%, rgba(0, 0, 0, 0.4)) !important;
+}
+[data-theme="light"] .timeline .clip.selected {
+  background: color-mix(in srgb, var(--clip-color, #c97a3a) 20%, #ffffff) !important;
+  outline-color: #1c1917 !important;
+}
+.timeline .clip .clip-preview {
+  position: relative !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  pointer-events: none;
+}
+.timeline .clip .clip-preview i {
+  background: color-mix(in srgb, var(--clip-color, #c97a3a) 72%, var(--pr-ink)) !important;
+}
+.timeline .clip .clip-preview.chord-mini i {
+  background: color-mix(in srgb, var(--clip-color, #c97a3a) 18%, transparent) !important;
+  color: var(--pr-ink) !important;
+  font-weight: 600 !important;
+  font-size: 10.5px !important;
+  border-right: 1px solid color-mix(in srgb, var(--clip-color, #c97a3a) 35%, transparent);
+}
+
+/* Clip edge trim handles & narrow/tiny detail reduction */
+.timeline .clip .clip-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+  z-index: 4;
+  transition: background 0.1s ease;
+}
+.timeline .clip .clip-handle.left { left: 0; }
+.timeline .clip .clip-handle.right { right: 0; }
+.timeline .clip:hover .clip-handle,
+.timeline .clip:focus-visible .clip-handle,
+.timeline .clip.selected .clip-handle {
+  background: color-mix(in srgb, var(--clip-color, #c97a3a) 32%, transparent);
+}
+.timeline .clip .clip-handle:hover {
+  background: color-mix(in srgb, var(--pr-ink) 35%, var(--clip-color, #c97a3a));
+}
+.timeline .clip.clip--narrow .clip-meta {
+  display: none !important;
+}
+.timeline .clip.clip--narrow .clip-head {
+  padding: 1px 5px !important;
+}
+.timeline .clip.clip--tiny .clip-head {
+  display: none !important;
+}
+.timeline .clip.clip--tiny .clip-handle {
+  width: 4px !important;
+}
+
+/* 5. Grouped Context Menu (#context) & Keyboard Focus Alignment */
+#context {
+  min-width: 192px;
+  padding: 4px !important;
+  border-radius: 8px !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42) !important;
+}
+#context .context-group-label {
+  padding: 5px 8px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--pr-muted);
+  user-select: none;
+}
+#context .context-group-label:not(:first-child) {
+  margin-top: 4px;
+  border-top: 1px solid var(--pr-border-subtle);
+  padding-top: 6px;
+}
+#context button[role="menuitem"] {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+  text-align: left !important;
+  padding: 6px 8px !important;
+  border-radius: 5px !important;
+  font-size: 12px !important;
+}
+#context button[role="menuitem"]:focus-visible {
+  outline: 2px solid var(--pr-accent) !important;
+  outline-offset: -1px !important;
+  background: var(--pr-accent-soft) !important;
+}
+
+/* 6. Phone Viewport (<= 768px) — Keep firstClip.top <= 320px */
+@media (max-width: 768px) {
+  .panel.arrangement .heading {
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+  }
+  .panel.arrangement .heading .actions {
+    width: auto !important;
+    overflow-x: auto !important;
+    flex-wrap: nowrap !important;
+  }
+  .panel.arrangement .heading .actions > button {
+    padding: 0 8px !important;
+    font-size: 11.5px !important;
+  }
+}
+
+/* Pass 04 refinement: unified section-jump + minimap overview band & compact chrome */
+#main {
+  padding-top: 4px !important;
+}
+.panel.arrangement {
+  padding: 5px 10px 6px !important;
+}
+.panel.arrangement .heading {
+  min-height: 28px !important;
+  height: 30px !important;
+  padding: 0 0 3px !important;
+  margin-bottom: 3px !important;
+}
+.panel.arrangement .heading .actions > button {
+  height: 26px !important;
+  min-height: 26px !important;
+}
+.timeline-overview-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  height: 22px !important;
+  margin-bottom: 3px !important;
+}
+.timeline-overview-row .section-bar {
+  flex: 0 1 auto !important;
+  max-width: 62% !important;
+  margin-bottom: 0 !important;
+  height: 22px !important;
+}
+.timeline-overview-row .timeline-minimap-wrap {
+  flex: 1 1 160px !important;
+  min-width: 120px !important;
+  height: 18px !important;
+  margin-bottom: 0 !important;
+}
+@media (max-width: 768px) {
+  .timeline-overview-row {
+    height: auto !important;
+    flex-wrap: wrap !important;
+    gap: 3px !important;
+  }
+  .timeline-overview-row .section-bar {
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+  .timeline-overview-row .timeline-minimap-wrap {
+    flex: 1 1 100% !important;
+    height: 14px !important;
+  }
+}
+
+/* Pass 04 visual-inspection fixes: chord-mini vertical centering, SVG icon sizing, and 390px heading wrap */
+.timeline .clip .clip-preview.chord-mini {
+  position: relative !important;
+  flex: 1 1 auto !important;
+  height: auto !important;
+  min-height: 18px !important;
+  inset: auto !important;
+}
+.timeline .clip .clip-preview.chord-mini i {
+  position: absolute !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 6px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  line-height: 1 !important;
+  font-size: 11px !important;
+  font-style: normal !important;
+  font-weight: 600 !important;
+  overflow: hidden !important;
+  white-space: nowrap !important;
+  text-overflow: ellipsis !important;
+}
+.timeline .clip .clip-preview:not(.chord-mini) {
+  position: relative !important;
+  flex: 1 1 auto !important;
+  height: auto !important;
+  inset: auto !important;
+}
+.timeline .track-head .track-glyph svg {
+  width: 13px !important;
+  height: 13px !important;
+  flex-shrink: 0 !important;
+}
+.timeline .track-head .track-menu-btn svg {
+  width: 13px !important;
+  height: 13px !important;
+  flex-shrink: 0 !important;
+}
+
+@media (max-width: 768px) {
+  .panel.arrangement .heading {
+    height: auto !important;
+    min-height: 0 !important;
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+    padding-bottom: 4px !important;
+  }
+  .panel.arrangement .heading .heading-left {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+  .panel.arrangement .heading .actions {
+    width: 100% !important;
+    justify-content: flex-start !important;
+    overflow-x: auto !important;
+    flex-wrap: nowrap !important;
+  }
+  .timeline {
+    --track-head-w: 158px;
+  }
+  .timeline .track-head:not(.ruler-head) {
+    padding: 0 4px 0 6px !important;
+    gap: 3px !important;
+  }
+  .timeline .track-head .track-glyph {
+    width: 16px !important;
+    height: 16px !important;
+  }
+  .timeline .track-head .track-glyph svg {
+    width: 11px !important;
+    height: 11px !important;
+  }
+  .timeline .track-head .track-name {
+    font-size: 11px !important;
+  }
+  .timeline .track-head .track-source {
+    display: none !important;
+  }
+}
+
+/* Mobile polish: restore track-head SVGs & keep Audio Input inline with + Track and Import WAV */
+@media (max-width: 768px) {
+  .panel.arrangement .heading .daw-rig-launch {
+    margin-left: 0 !important;
+    flex: 0 0 auto !important;
+  }
+  .panel.arrangement .heading .actions > button {
+    flex: 0 0 auto !important;
+    width: auto !important;
+  }
+  .timeline .track-head svg {
+    display: block !important;
+  }
+}
+
+/* ==========================================================================
+   Pass 05 — Mixer Console, Meters, Master Isolation, Automation & FX Rack
+   ========================================================================== */
+
+/* Global screen-reader utility (fixes duplicate visible track names in mixer strips) */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/* One-step dock expand/normal button next to Collapse */
+.panel.dock .tabs .dock-size-btn {
+  margin-left: auto !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 8px !important;
+  font-size: 11px !important;
+  border-radius: 5px !important;
+  color: var(--pr-muted) !important;
+  flex-shrink: 0 !important;
+}
+.panel.dock .tabs .dock-size-btn[aria-pressed="true"] {
+  background: var(--pr-accent-soft) !important;
+  color: var(--pr-accent) !important;
+  border-color: var(--pr-accent) !important;
+}
+.panel.dock .tabs .dock-size-btn + .dock-collapse-btn {
+  margin-left: 4px !important;
+}
+
+/* 1. Mixer Toolbar & Signal-Flow Info Disclosure */
+.mixer-console-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mixer-console-bar {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  padding: 4px 8px !important;
+  min-height: 30px !important;
+  flex-wrap: wrap !important;
+}
+.mixer-signal-info {
+  position: relative;
+  font-size: 11.5px;
+}
+.mixer-signal-info > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--pr-border-subtle);
+  background: var(--pr-surface);
+  color: var(--pr-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.mixer-signal-info > summary::-webkit-details-marker {
+  display: none;
+}
+.mixer-signal-info > summary::before {
+  content: "ⓘ";
+  font-size: 11px;
+  color: var(--pr-accent);
+}
+.mixer-signal-info[open] > summary {
+  color: var(--pr-ink);
+  border-color: var(--pr-accent);
+}
+.mixer-signal-info .mixer-console-hint {
+  margin: 4px 0 0;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: var(--pr-surface);
+  border: 1px solid var(--pr-border-subtle);
+  font-size: 11px;
+  color: var(--pr-muted);
+}
+
+/* 2. Continuous Console Grid — Dedicated Non-Overlapping Master Column */
+.mixer-console {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  gap: 0 !important;
+  padding: 6px !important;
+  overflow: hidden !important;
+  background: var(--pr-recessed) !important;
+  border: 1px solid var(--pr-border-subtle) !important;
+  border-radius: 8px !important;
+}
+.mixer-strips {
+  display: flex !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  min-width: 0 !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  padding: 0 16px 4px 0 !important;
+}
+.mixer-channels,
+.mixer-returns {
+  display: flex !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  flex: 0 0 auto !important;
+}
+.mixer-divider {
+  flex: 0 0 2px !important;
+  align-self: stretch !important;
+  background: var(--pr-border) !important;
+  margin: 4px 8px !important;
+  border-radius: 1px;
+}
+.mixer-master-slot {
+  display: flex !important;
+  align-items: stretch !important;
+  padding-left: 8px !important;
+  margin-left: 4px !important;
+  border-left: 2px solid var(--pr-border) !important;
+  background: var(--pr-recessed) !important;
+  z-index: 2 !important;
+}
+
+/* 3. Continuous Console Strips — Uniform Pitch, Shared Horizontal Guides, Compact Height */
+.mixer-strip {
+  position: relative !important;
+  flex: 0 0 132px !important;
+  width: 132px !important;
+  min-width: 132px !important;
+  padding: 5px 6px 5px !important;
+  gap: 3px !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  border-right: 1px solid var(--pr-border-subtle) !important;
+  background: var(--pr-surface) !important;
+  box-shadow: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+.mixer-channels .mixer-strip:first-child {
+  border-radius: 6px 0 0 6px !important;
+}
+.mixer-strip.is-selected {
+  background: color-mix(in srgb, var(--strip-color, var(--pr-accent)) 10%, var(--pr-surface)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--strip-color, var(--pr-accent)) 45%, transparent) !important;
+}
+.mixer-console-shell.is-compact .mixer-strip:not(.mixer-master) {
+  flex: 0 0 106px !important;
+  width: 106px !important;
+  min-width: 106px !important;
+  padding: 5px 5px !important;
+  gap: 3px !important;
+}
+.mixer-console-shell.is-compact .mixer-fx-section,
+.mixer-console-shell.is-compact .mixer-route-row {
+  display: none !important;
+}
+.mixer-strip.mixer-master {
+  position: static !important;
+  right: auto !important;
+  flex: 0 0 134px !important;
+  width: 134px !important;
+  min-width: 134px !important;
+  margin: 0 !important;
+  border-right: 0 !important;
+  border-radius: 6px !important;
+  border: 1px solid color-mix(in srgb, var(--pr-accent) 40%, var(--pr-border)) !important;
+  background: color-mix(in srgb, var(--pr-accent) 6%, var(--pr-surface)) !important;
+  box-shadow: none !important;
+}
+.mixer-color-bar {
+  height: 3px !important;
+  border-radius: 2px !important;
+  margin-bottom: 1px !important;
+}
+
+/* Consistent row heights across channels, returns, and master */
+.mixer-strip-header,
+.mixer-master-header {
+  min-height: 34px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  gap: 1px !important;
+  padding-bottom: 3px !important;
+  border-bottom: 1px solid var(--pr-border-subtle) !important;
+}
+.mixer-track-name-input {
+  height: 20px !important;
+  padding: 0 4px !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+}
+.mixer-instrument-badge {
+  font-size: 10px !important;
+  padding: 1px 4px !important;
+  line-height: 1.2 !important;
+}
+.mixer-trim-row,
+.mixer-fx-section,
+.mixer-sends-section,
+.mixer-pan-section {
+  padding-bottom: 4px !important;
+  border-bottom: 1px solid var(--pr-border-subtle) !important;
+}
+.mixer-fx-top {
+  gap: 3px !important;
+}
+.mixer-fx-pill,
+.mixer-byp-btn {
+  min-height: 22px !important;
+  height: 22px !important;
+  font-size: 10px !important;
+  padding: 0 5px !important;
+}
+.mixer-fx-preset,
+.mixer-out-select {
+  height: 22px !important;
+  font-size: 10.5px !important;
+  padding: 0 4px !important;
+}
+.mixer-send-row {
+  display: grid !important;
+  grid-template-columns: 30px minmax(0, 1fr) 26px 32px !important;
+  align-items: center !important;
+  gap: 3px !important;
+}
+.mixer-send-lbl {
+  font-size: 9.5px !important;
+  font-weight: 600 !important;
+  color: var(--pr-muted) !important;
+}
+.mixer-send-out {
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  color: var(--pr-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mixer-pre-btn {
+  height: 18px !important;
+  min-height: 18px !important;
+  padding: 0 3px !important;
+  font-size: 9px !important;
+}
+
+/* Pan center detent mark */
+.mixer-pan-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.mixer-pan-center {
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--pr-ink) 35%, transparent);
+  border-radius: 1px;
+  pointer-events: none;
+}
+.mixer-pan-slider {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  margin: 0 !important;
+}
+
+/* 4. Fader Bank, Truthful dB Scale & Restrained Mint / Amber / Red Meters */
+.mixer-fader-bank {
+  min-height: 100px !important;
+  height: 102px !important;
+  align-items: stretch !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  margin-top: auto !important;
+}
+.mixer-master-meter-bank {
+  margin-top: auto !important;
+}
+.mixer-fader-wrap {
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+  height: 98px !important;
+  padding-left: 22px !important;
+}
+.mixer-fader-scale {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 20px;
+  pointer-events: none;
+}
+.mixer-scale-tick {
+  position: absolute;
+  right: 2px;
+  transform: translateY(-50%);
+  font-family: var(--font-mono, monospace);
+  font-size: 8.5px;
+  line-height: 1;
+  color: var(--pr-muted);
+  font-variant-numeric: tabular-nums;
+}
+.mixer-scale-tick.is-unity {
+  color: var(--pr-accent);
+  font-weight: 700;
+}
+.mixer-scale-tick.is-unity::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  width: 3px;
+  height: 1px;
+  background: var(--pr-accent);
+}
+.mixer-fader {
+  height: 98px !important;
+}
+.mixer-meter-bars {
+  height: 76px !important;
+}
+.mixer-meter-peak {
+  background: linear-gradient(to top, #2dd4a0 0%, #2dd4a0 68%, #e8a848 86%, #e05252 100%) !important;
+}
+.mixer-meter-rms {
+  background: linear-gradient(to top, rgba(45, 212, 160, 0.45) 0%, rgba(232, 168, 72, 0.5) 85%, rgba(224, 82, 82, 0.55) 100%) !important;
+}
+.mixer-meter-hold {
+  transition: none !important;
+  background: var(--pr-ink) !important;
+}
+.mixer-clip-led {
+  font-size: 8.5px !important;
+  height: 14px !important;
+  min-height: 14px !important;
+  padding: 0 3px !important;
+}
+.mixer-clip-led.is-clipped {
+  background: #c83e3b !important;
+  border-color: #ef4444 !important;
+  color: #fff !important;
+}
+.mixer-gain-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 4px !important;
+}
+.mixer-gain-readout {
+  font-family: var(--font-mono, monospace) !important;
+  font-size: 10.5px !important;
+  font-variant-numeric: tabular-nums !important;
+}
+.mixer-gain-num {
+  width: 48px !important;
+  height: 20px !important;
+  font-size: 10.5px !important;
+  padding: 0 3px !important;
+}
+.mixer-ms-row {
+  gap: 3px !important;
+}
+.mixer-ms-row .mixer-btn {
+  height: 22px !important;
+  min-height: 22px !important;
+  font-size: 10.5px !important;
+}
+
+/* Selected channel quick-controls disclosure below console */
+.mixer-selected-details {
+  margin-top: 6px;
+  border: 1px solid var(--pr-border-subtle);
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: var(--pr-surface);
+  font-size: 11.5px;
+}
+.mixer-selected-details > summary {
+  cursor: pointer;
+  color: var(--pr-muted);
+  font-weight: 600;
+  padding: 2px 0;
+}
+
+/* 5. Automation Panel CSS Fix (.auto-toolbar & .auto-canvas-wrap) */
+.auto-panel {
+  border: 1px solid var(--pr-border-subtle);
+  border-radius: 7px;
+  padding: 8px;
+  background: var(--pr-surface);
+}
+.auto-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+}
+.auto-toolbar select,
+.auto-toolbar input,
+.auto-toolbar button {
+  height: 24px;
+  min-height: 24px;
+  font-size: 11px;
+  padding: 0 6px;
+}
+.auto-canvas-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--pr-border-subtle);
+  border-radius: 6px;
+  background: var(--pr-recessed);
+}
+
+/* 6. FX Rack Signal-Path States & Reversible Advanced Disclosures */
+.pro-fx-rack {
+  padding: 10px !important;
+  gap: 8px !important;
+}
+.pro-fx-module.is-bypassed {
+  border-style: dashed !important;
+  opacity: 0.72;
+}
+.pro-fx-module.is-bypassed .pro-fx-led {
+  background: var(--pr-muted) !important;
+  box-shadow: none !important;
+}
+.pro-fx-module.is-flat {
+  border-color: var(--pr-border-subtle) !important;
+}
+.pro-fx-module.is-flat .pro-fx-led {
+  opacity: 0.3;
+  box-shadow: none !important;
+}
+.pro-fx-advanced {
+  margin-top: 4px;
+  border-top: 1px solid var(--pr-border-subtle);
+  padding-top: 4px;
+}
+.pro-fx-advanced > summary {
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pr-muted);
+  padding: 2px 0;
+  user-select: none;
+}
+.pro-fx-advanced[open] > summary {
+  color: var(--pr-ink);
+  margin-bottom: 4px;
+}
+
+/* 7. Deliberate Narrow Viewport (<= 520px / 390x844) Master Output Strip */
+@media (max-width: 520px) {
+  .mixer-console {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 6px !important;
+  }
+  .mixer-strips {
+    padding: 0 12px 6px 0 !important;
+  }
+  .mixer-master-slot {
+    padding: 6px 0 0 !important;
+    margin: 0 !important;
+    border-left: 0 !important;
+    border-top: 2px solid var(--pr-border) !important;
+  }
+  .mixer-strip.mixer-master {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 6px !important;
+    padding: 6px 8px !important;
+  }
+  .mixer-strip.mixer-master .mixer-color-bar {
+    width: 100% !important;
+    flex: 0 0 100% !important;
+  }
+  .mixer-strip.mixer-master .mixer-master-header {
+    min-height: 0 !important;
+    border-bottom: 0 !important;
+    padding-bottom: 0 !important;
+  }
+  .mixer-strip.mixer-master .mixer-fader-bank {
+    height: auto !important;
+    min-height: 0 !important;
+    flex: 1 1 100% !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  .mixer-strip.mixer-master .mixer-fader-wrap {
+    height: 28px !important;
+    flex: 1 1 auto !important;
+    padding-left: 0 !important;
+  }
+  .mixer-strip.mixer-master .mixer-fader-scale {
+    display: none !important;
+  }
+  .mixer-strip.mixer-master .mixer-fader {
+    writing-mode: horizontal-tb !important;
+    direction: ltr !important;
+    width: 100% !important;
+    height: 24px !important;
+  }
+  .mixer-strip.mixer-master .mixer-meter-bars {
+    height: 36px !important;
+  }
+}
+
+/* Pass 05 mobile transport fix: keep #record 1-tap reachable as compact icon button on 390px */
+@media (max-width: 640px) {
+  section.transport #record {
+    display: inline-flex !important;
+    width: 34px !important;
+    min-width: 34px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    font-size: 0 !important;
+    gap: 0 !important;
+    flex-shrink: 0 !important;
+  }
+  section.transport #record svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+}
+
+/* ==========================================================================
+   UI PASS 06 — PIANO ROLL, VELOCITY LANE, DRUM SEQUENCER & ARP
+   ========================================================================== */
+
+/* 1. Compact Editor Meta Strip — make the MIDI clip the star above the fold */
+.editor-compact-meta {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 4px 0 8px !important;
+  margin-bottom: 6px !important;
+  border-bottom: 1px solid var(--pr-border-subtle) !important;
+}
+.editor-meta-field {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 5px !important;
+  margin: 0 !important;
+  font-size: 11px !important;
+  color: var(--pr-muted) !important;
+}
+.editor-meta-field input,
+.editor-meta-field select {
+  height: 28px !important;
+  padding: 2px 7px !important;
+  font-size: 12px !important;
+  width: auto !important;
+  min-width: 110px !important;
+  max-width: 165px !important;
+}
+.editor-more-actions {
+  margin-left: auto;
+  position: relative;
+}
+.editor-more-actions > summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pr-muted);
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--pr-border-subtle);
+  background: var(--pr-surface);
+  user-select: none;
+}
+.editor-more-actions > summary::-webkit-details-marker { display: none; }
+.editor-more-actions[open] > summary {
+  color: var(--pr-ink);
+  border-color: var(--pr-accent);
+}
+.editor-more-body {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--pr-border);
+  background: var(--pr-recessed);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 2. Piano Roll — Shared Scrollport, Octave Anchors, Accidental Rows & Beat Contrast */
+.roll-wrap {
+  --roll-key-w: 84px;
+  position: relative !important;
+  overflow: auto !important;
+  max-height: 260px !important;
+  border: 1px solid var(--pr-border) !important;
+  border-radius: 8px !important;
+  background: var(--pr-recessed) !important;
+}
+.roll-sticky-ruler,
+.roll-body,
+.roll-vel-wrap {
+  min-width: calc(var(--roll-key-w) + 480px) !important;
+}
+.roll-corner,
+.roll-row > .pitch,
+.roll-vel-label {
+  flex: 0 0 var(--roll-key-w) !important;
+  width: var(--roll-key-w) !important;
+  min-width: var(--roll-key-w) !important;
+}
+.roll-body {
+  position: relative !important;
+}
+.roll-body-playhead-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--roll-key-w);
+  right: 0;
+  pointer-events: none;
+  z-index: 5;
+  overflow: hidden;
+}
+.roll-playhead {
+  position: absolute !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  width: 2px !important;
+  background: var(--pr-accent) !important;
+  pointer-events: none !important;
+  z-index: 6 !important;
+}
+.roll-sticky-ruler .roll-playhead::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 10px;
+  height: 7px;
+  background: var(--pr-accent);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.roll-row.is-c {
+  border-bottom: 1.5px solid color-mix(in srgb, var(--pr-ink) 26%, transparent) !important;
+}
+.roll-row > .pitch.is-c {
+  font-weight: 700 !important;
+  color: var(--pr-ink) !important;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--pr-ink) 26%, transparent) !important;
+}
+.roll-row.is-black-row .roll-cell {
+  background-image: linear-gradient(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.12));
+}
+[data-theme="light"] .roll-row.is-black-row .roll-cell {
+  background-image: linear-gradient(rgba(31, 36, 40, 0.045), rgba(31, 36, 40, 0.045));
+}
+.roll-cell {
+  border-left: 1px solid color-mix(in srgb, var(--pr-ink) 7%, transparent) !important;
+}
+.roll-cell.beat {
+  border-left: 1.5px solid color-mix(in srgb, var(--pr-ink) 24%, transparent) !important;
+}
+.roll-cell.chord-tone {
+  box-shadow: inset 0 0 0 999px color-mix(in srgb, #2dd4a0 11%, transparent) !important;
+}
+
+/* 3. Notes — Non-Color Selection Marker, Short-Note Handling, Tool Cursors & Drag HUD */
+.roll-wrap[data-tool="erase"] .roll-note { cursor: not-allowed !important; }
+.roll-wrap[data-tool="audition"] .roll-note { cursor: pointer !important; }
+.roll-wrap[data-tool="select"] .roll-note { cursor: move !important; }
+.roll-note.selected {
+  outline: 2px solid var(--pr-ink) !important;
+  outline-offset: -1px !important;
+  box-shadow: 0 0 0 1px var(--pr-accent) !important;
+}
+.roll-note.selected::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--pr-ink);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.roll-note.is-linked {
+  outline: 2px solid var(--pr-accent) !important;
+  filter: brightness(1.16);
+}
+.roll-note[data-short="1"] .roll-note-label,
+.roll-note[data-short="1"] .roll-note-handle {
+  display: none !important;
+}
+.roll-note.is-preview {
+  pointer-events: none !important;
+  border: 1.5px dashed var(--pr-accent) !important;
+  background: color-mix(in srgb, var(--pr-accent) 28%, transparent) !important;
+}
+.roll-drag-hud {
+  position: sticky;
+  left: calc(var(--roll-key-w) + 8px);
+  bottom: 8px;
+  display: inline-block;
+  margin: 4px 0 4px calc(var(--roll-key-w) + 8px);
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--pr-ink);
+  color: var(--pr-bg);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 12;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.roll-drag-hud[hidden] { display: none !important; }
+
+/* 4. Velocity Lane — Sticky Inside .roll-wrap, Shared Horizontal Scroll & Chord Fan-out */
+.roll-wrap .roll-vel-wrap {
+  position: sticky !important;
+  bottom: 0 !important;
+  z-index: 7 !important;
+  margin-top: 0 !important;
+  border: 0 !important;
+  border-top: 1px solid var(--pr-border) !important;
+  border-radius: 0 !important;
+  background: var(--pr-surface) !important;
+  display: flex !important;
+  align-items: stretch !important;
+}
+.roll-wrap .roll-vel-label {
+  position: sticky !important;
+  left: 0 !important;
+  z-index: 8 !important;
+  background: var(--pr-surface) !important;
+  border-right: 1px solid var(--pr-border-subtle) !important;
+}
+.roll-wrap .roll-vel-lane {
+  position: relative !important;
+  flex: 1 1 auto !important;
+  min-width: 480px !important;
+  height: 54px !important;
+}
+.vel-stem {
+  transition: none !important;
+  pointer-events: auto !important;
+  cursor: ns-resize !important;
+}
+.vel-stem[data-chord-count] {
+  border-left: 1px solid color-mix(in srgb, var(--pr-bg) 55%, transparent);
+}
+.vel-stem.is-linked,
+.vel-stem.selected {
+  background: var(--pr-accent) !important;
+  z-index: 4 !important;
+}
+.vel-stem.is-linked .vel-head,
+.vel-stem.selected .vel-head {
+  transform: translateX(-50%) scale(1.3);
+  background: var(--pr-ink) !important;
+  box-shadow: 0 0 0 2px var(--pr-accent);
+}
+
+/* 5. Drum Step Sequencer (Beats) — Sticky Voice Labels, Beat Grouping, Distinct States & Playhead */
+.seq-direct .seq-header {
+  padding: 6px 0 8px !important;
+  gap: 8px 12px !important;
+}
+.seq-direct .seq-subtitle {
+  font-size: 11.5px !important;
+  margin: 2px 0 0 !important;
+}
+.seq-subdiv-badge {
+  margin-left: auto;
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  color: var(--pr-muted);
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--pr-border-subtle);
+  background: var(--pr-recessed);
+  align-self: center;
+}
+.seq-direct .seq-grid {
+  overflow-x: auto !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  border: 1px solid var(--pr-border-subtle);
+  border-radius: 8px;
+  background: var(--pr-recessed);
+}
+.seq-direct .seq-ruler,
+.seq-direct .seq-lane {
+  display: grid !important;
+  grid-template-columns: 188px minmax(0, 1fr) !important;
+  align-items: stretch !important;
+  padding: 0 6px 0 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--pr-border-subtle) !important;
+  border-radius: 0 !important;
+}
+.seq-direct .seq-ruler-spacer,
+.seq-direct .seq-lane-head {
+  position: sticky !important;
+  left: 0 !important;
+  z-index: 3 !important;
+  width: 188px !important;
+  min-width: 188px !important;
+  background: var(--pr-surface) !important;
+  border-right: 1px solid var(--pr-border) !important;
+  padding: 4px 6px !important;
+}
+.seq-direct .seq-ruler-steps,
+.seq-direct .seq-pads {
+  display: grid !important;
+  grid-template-columns: repeat(var(--seq-steps, 16), minmax(28px, 1fr)) !important;
+  gap: 3px !important;
+  padding: 3px 6px !important;
+}
+/* Data-driven beat group dividers (works for 4/4, 3/4, 6/8, 7/8) */
+.seq-direct .seq-pads > .seq-pad:nth-child(4n + 1):not(:first-child) {
+  margin-left: 0 !important;
+}
+.seq-direct .seq-pads > .seq-pad[data-beat-start="true"]:not([data-step="0"]),
+.seq-direct .seq-ruler-steps > .seq-step-num[data-beat-start="true"]:not([data-step="0"]) {
+  margin-left: 5px !important;
+  position: relative;
+}
+.seq-direct .seq-pads > .seq-pad[data-beat-start="true"]:not([data-step="0"])::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 2px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--pr-border);
+  pointer-events: none;
+}
+
+/* Distinct Off / Ghost / Struck / Accented states independent of color alone */
+.seq-direct .seq-pad {
+  position: relative !important;
+  min-height: 30px !important;
+  border-radius: 5px !important;
+  border: 1px solid var(--pr-border-subtle) !important;
+  background: var(--pr-surface) !important;
+  overflow: hidden !important;
+  transition: none !important;
+}
+.seq-direct .seq-pad[data-step-state="off"] {
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--pr-ink) 12%, transparent) !important;
+}
+.seq-direct .seq-pad[data-step-state="ghost"] {
+  border-color: color-mix(in srgb, var(--lane-color, var(--pr-accent)) 55%, var(--pr-border)) !important;
+  background: color-mix(in srgb, var(--lane-color, var(--pr-accent)) 18%, var(--pr-surface)) !important;
+}
+.seq-direct .seq-pad[data-step-state="on"] {
+  border-color: color-mix(in srgb, var(--lane-color, var(--pr-accent)) 80%, var(--pr-border)) !important;
+  background: color-mix(in srgb, var(--lane-color, var(--pr-accent)) 32%, var(--pr-surface)) !important;
+}
+.seq-direct .seq-pad[data-step-state="accent"] {
+  border-color: var(--lane-color, var(--pr-accent)) !important;
+  background: color-mix(in srgb, var(--lane-color, var(--pr-accent)) 48%, var(--pr-surface)) !important;
+  box-shadow: inset 0 3px 0 var(--pr-ink) !important;
+}
+.seq-direct .seq-pad[data-step-state="accent"]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  background: var(--pr-ink);
+  transform: rotate(45deg);
+  pointer-events: none;
+  z-index: 2;
+}
+.seq-direct .seq-pad:focus-visible {
+  outline: 2px solid var(--pr-accent) !important;
+  outline-offset: 1px !important;
+  z-index: 4 !important;
+}
+
+/* Independent Playback Column Cue — never looks like an edited pad */
+.seq-direct .seq-step-num.is-playhead {
+  color: var(--pr-accent) !important;
+  font-weight: 800 !important;
+  box-shadow: inset 0 -2px 0 var(--pr-accent) !important;
+}
+.seq-direct .seq-pad.is-playhead {
+  box-shadow: inset 0 0 0 1.5px var(--pr-accent) !important;
+  outline: none !important;
+}
+.seq-direct .seq-pad[data-step-state="accent"].is-playhead {
+  box-shadow: inset 0 3px 0 var(--pr-ink), inset 0 0 0 1.5px var(--pr-accent) !important;
+}
+.seq-btn-preview {
+  border-color: var(--pr-accent) !important;
+  color: var(--pr-accent) !important;
+}
+
+/* 6. Arpeggiator — Visual Routing Strip & Preview vs Create/Replace Hierarchy */
+.arp-routing-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--pr-muted);
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--pr-border-subtle);
+  background: var(--pr-recessed);
+}
+.arp-routing-strip strong {
+  color: var(--pr-ink);
+}
+.arp-route-arrow {
+  color: var(--pr-accent);
+  font-weight: 700;
+}
+.arp-panel-footer {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+.arp-preview-btn {
+  border: 1px solid var(--pr-accent) !important;
+  color: var(--pr-accent) !important;
+  background: transparent !important;
+}
+.arp-footer-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--pr-border-subtle);
+}
+.arp-replace-btn {
+  border: 1px solid var(--pr-border) !important;
+  background: var(--pr-surface) !important;
+  color: var(--pr-ink) !important;
+}
+
+/* 7. Mobile (<= 700px / 390px) — Sticky Labels, Comfortable Pads, Zero Page Overflow */
+@media (max-width: 700px) {
+  .roll-wrap {
+    --roll-key-w: 64px;
+  }
+  .seq-direct .seq-ruler,
+  .seq-direct .seq-lane {
+    grid-template-columns: 116px minmax(0, 1fr) !important;
+  }
+  .seq-direct .seq-ruler-spacer,
+  .seq-direct .seq-lane-head {
+    width: 116px !important;
+    min-width: 116px !important;
+  }
+  .seq-direct .seq-lane-head {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    gap: 3px !important;
+    padding: 4px 6px !important;
+  }
+  .seq-direct .seq-lane-text small {
+    display: none !important;
+  }
+  .seq-direct .seq-lane-tools {
+    gap: 2px !important;
+  }
+  .seq-direct .seq-ruler-steps,
+  .seq-direct .seq-pads {
+    grid-template-columns: repeat(var(--seq-steps, 16), minmax(36px, 1fr)) !important;
+  }
+}
+
+/* Pass 06 Toolbar Density — Keep Piano Roll Above the Fold */
+.panel.dock section.panel > .heading {
+  margin-bottom: 4px !important;
+}
+.panel.dock .editor-compact-meta {
+  padding: 2px 0 6px !important;
+  margin-bottom: 4px !important;
+  gap: 6px !important;
+}
+.panel.dock .roll-context-bar {
+  padding: 2px 6px !important;
+  margin-bottom: 4px !important;
+  font-size: 11px !important;
+}
+.panel.dock .roll-controls-bar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 4px 8px !important;
+  padding: 4px 0 !important;
+  margin: 0 0 4px !important;
+}
+.panel.dock .roll-controls-bar label {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 4px !important;
+  margin: 0 !important;
+  font-size: 11px !important;
+  white-space: nowrap !important;
+}
+.panel.dock .roll-controls-bar select,
+.panel.dock .roll-controls-bar input[type="number"] {
+  height: 25px !important;
+  padding: 1px 5px !important;
+  font-size: 11px !important;
+  width: auto !important;
+}
+.panel.dock .roll-controls-bar input[type="range"] {
+  width: 68px !important;
+  margin: 0 !important;
+}
+.panel.dock .roll-controls-bar button {
+  height: 25px !important;
+  min-height: 25px !important;
+  padding: 0 7px !important;
+  font-size: 11px !important;
+}
+.panel.dock .daw-toolbar {
+  padding: 4px 8px !important;
+  margin: 0 0 6px !important;
+  gap: 6px !important;
+}
+.panel.dock .daw-toolbar button {
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 7px !important;
+  font-size: 11px !important;
+}
+
+/* Pass 06 Visual Polish — Light-theme .daw-toolbar & single-row .roll-num-inspector */
+.daw-toolbar {
+  background: var(--pr-surface-2) !important;
+  border: 1px solid var(--pr-border-subtle) !important;
+  color: var(--pr-text) !important;
+  padding: 4px 8px !important;
+  margin-bottom: 5px !important;
+  border-radius: 7px !important;
+}
+.daw-toolbar-label {
+  color: var(--pr-muted) !important;
+}
+.roll-num-inspector {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px 10px !important;
+  padding: 4px 8px !important;
+  margin-bottom: 5px !important;
+  background: var(--pr-surface-2) !important;
+  border: 1px solid var(--pr-border-subtle) !important;
+  border-radius: 7px !important;
+}
+.roll-num-inspector label {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 4px !important;
+  margin: 0 !important;
+  font-size: 11px !important;
+  color: var(--pr-muted) !important;
+}
+.roll-num-inspector input[type="number"] {
+  width: 56px !important;
+  min-height: 24px !important;
+  padding: 2px 5px !important;
+  font-size: 11.5px !important;
+}
+
+/* ==========================================================================
+   Pass 07: Guitar, Harmony & Picking Workbench
+   ========================================================================== */
+
+/* Persistent Top Voicing Summary Bar (always visible above fretboard) */
+.gtr-summary-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 5px 9px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: var(--pr-surface-2);
+  border: 1px solid var(--pr-border-subtle);
+}
+.gtr-summary-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.gtr-slot-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--pr-accent-soft);
+  color: var(--pr-accent);
+  border: 1px solid color-mix(in srgb, var(--pr-accent) 42%, transparent);
+  white-space: nowrap;
+}
+.gtr-voicing-meta,
+.gtr-summary-bar .gtr-capo-badge {
+  display: inline-flex !important;
+  align-items: center;
+  margin: 0 !important;
+  padding: 2px 8px !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  border-radius: 6px !important;
+  background: var(--pr-recessed) !important;
+  color: var(--pr-text) !important;
+  border: 1px solid var(--pr-border-subtle) !important;
+}
+.gtr-summary-bar .gtr-capo-badge {
+  border-color: color-mix(in srgb, var(--pr-accent) 55%, var(--pr-border)) !important;
+  color: var(--pr-accent) !important;
+}
+.gtr-bass-pill {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--pr-surface);
+  color: var(--pr-muted);
+  border: 1px solid var(--pr-border-subtle);
+}
+.gtr-bass-pill.is-slash {
+  color: var(--pr-mint, #38c99a);
+  border-color: color-mix(in srgb, var(--pr-mint, #38c99a) 45%, transparent);
+}
+.gtr-bass-pill.is-silent {
+  color: var(--pr-amber, #e0a340);
+  border-color: color-mix(in srgb, var(--pr-amber, #e0a340) 45%, transparent);
+}
+.gtr-summary-bar .gtr-recog {
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  background: transparent !important;
+  border: 0 !important;
+}
+.gtr-summary-bar .gtr-recog-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pr-muted);
+}
+.gtr-summary-bar .gtr-chip {
+  min-height: 24px !important;
+  padding: 2px 9px !important;
+  font-size: 12px !important;
+  font-weight: 650 !important;
+  border-radius: 999px !important;
+}
+.gtr-summary-bar .gtr-chip[aria-pressed="true"] {
+  background: var(--pr-accent) !important;
+  color: var(--pr-accent-ink, #141210) !important;
+  border-color: transparent !important;
+  box-shadow: 0 0 0 1px var(--pr-accent);
+}
+.gtr-summary-bar .gtr-root-pick {
+  margin-left: auto;
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 4px !important;
+  font-size: 11px !important;
+  color: var(--pr-muted);
+}
+.gtr-summary-bar .gtr-root-pick select {
+  min-height: 24px !important;
+  padding: 1px 6px !important;
+  font-size: 11px !important;
+}
+
+/* Mobile Voicing / Picking Segmented Switch (hidden on desktop) */
+.gtr-mobile-switch {
+  display: none;
+  margin-left: auto;
+  border-radius: 7px;
+  padding: 2px;
+  background: var(--pr-recessed);
+  border: 1px solid var(--pr-border-subtle);
+  gap: 2px;
+}
+.gtr-mobile-switch button {
+  min-height: 24px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--pr-muted);
+}
+.gtr-mobile-switch button[aria-pressed="true"] {
+  background: var(--pr-accent);
+  color: var(--pr-accent-ink, #141210);
+}
+
+/* Desktop Two-Column Workbench (Fretboard left, Picking right) */
+.gtr-workbench {
+  display: grid !important;
+  grid-template-columns: minmax(280px, 1fr) minmax(300px, 1.15fr) !important;
+  gap: 10px !important;
+  align-items: start !important;
+}
+.gtr-top,
+.gtr-picking {
+  min-width: 0;
+  padding: 8px 10px !important;
+  border-radius: 8px;
+  background: var(--pr-surface);
+  border: 1px solid var(--pr-border-subtle);
+}
+
+/* Compact Fretboard Controls & Split Window Bar */
+.gtr-controls {
+  display: grid !important;
+  grid-template-columns: 1.25fr 0.72fr 0.95fr !important;
+  gap: 6px !important;
+  margin-bottom: 6px !important;
+}
+.gtr-controls label {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 4px !important;
+  font-size: 10.5px !important;
+  color: var(--pr-muted) !important;
+  margin: 0 !important;
+}
+.gtr-controls select {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+.gtr-controls select {
+  min-height: 28px !important;
+  padding: 2px 6px !important;
+  font-size: 12px !important;
+}
+.gtr-window-bar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 5px !important;
+  margin-bottom: 6px !important;
+}
+.gtr-win-group,
+.gtr-board-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.gtr-win-group {
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: var(--pr-recessed);
+  border: 1px solid var(--pr-border-subtle);
+}
+.gtr-window-bar button {
+  min-height: 24px !important;
+  padding: 2px 7px !important;
+  font-size: 11px !important;
+}
+.gtr-win-label {
+  font-size: 11px !important;
+  font-variant-numeric: tabular-nums;
+  padding: 0 3px;
+}
+
+/* Crisp Fretboard Geometry */
+.gtr-board {
+  padding: 5px 6px !important;
+  border-radius: 8px !important;
+  background: var(--pr-recessed) !important;
+  border: 1px solid var(--pr-border-subtle) !important;
+}
+.gtr-strings-row {
+  font-size: 10.5px !important;
+  font-weight: 650;
+  color: var(--pr-muted);
+  padding-bottom: 2px;
+}
+.gtr-nut-row.is-nut {
+  border-bottom: 3px solid var(--pr-text) !important;
+}
+.gtr-nut-btn {
+  min-height: 26px !important;
+  font-weight: 700 !important;
+}
+.gtr-nut-btn.open {
+  border-color: var(--pr-accent) !important;
+  color: var(--pr-accent) !important;
+}
+.gtr-nut-btn.is-bass,
+.gtr-cell.is-bass::after {
+  box-shadow: 0 0 0 2px var(--pr-mint, #38c99a) !important;
+}
+.gtr-cell {
+  min-height: 30px !important;
+}
+.gtr-cell:focus-visible,
+.gtr-nut-btn:focus-visible {
+  outline: 2px solid var(--pr-accent) !important;
+  outline-offset: -2px !important;
+  z-index: 2;
+}
+.gtr-notes-row {
+  padding-top: 3px;
+  font-size: 10.5px !important;
+  font-variant-numeric: tabular-nums;
+}
+.gtr-notes-row span.is-bass {
+  color: var(--pr-mint, #38c99a);
+  font-weight: 700;
+}
+
+/* Compact Picking Area & Beat-Grouped Matrix */
+.gtr-picking-head {
+  display: grid;
+  grid-template-columns: 1.1fr 1.1fr 0.65fr;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.gtr-picking-head label {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  font-size: 10.5px !important;
+  color: var(--pr-muted) !important;
+  margin: 0 !important;
+}
+.gtr-picking-head select {
+  min-height: 28px !important;
+  padding: 2px 6px !important;
+  font-size: 12px !important;
+}
+.gtr-quick-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 7px;
+}
+.gtr-qp-btn {
+  min-height: 24px !important;
+  padding: 2px 8px !important;
+  font-size: 11px !important;
+  font-weight: 600;
+  border-radius: 999px !important;
+  background: var(--pr-recessed);
+  border: 1px solid var(--pr-border-subtle);
+  color: var(--pr-muted);
+}
+.gtr-qp-btn.on,
+.gtr-qp-btn[aria-pressed="true"] {
+  background: var(--pr-accent-soft) !important;
+  color: var(--pr-accent) !important;
+  border-color: color-mix(in srgb, var(--pr-accent) 50%, transparent) !important;
+}
+.gtr-mx-group-tag {
+  font-size: 10px;
+  color: var(--pr-muted);
+  font-weight: 500;
+}
+.gtr-mx-table th[data-beat-start="1"],
+.gtr-mx-table td[data-beat-start="1"] {
+  border-left: 2px solid color-mix(in srgb, var(--pr-accent) 45%, var(--pr-border)) !important;
+  padding-left: 4px !important;
+}
+.gtr-mx-cell.is-pinch {
+  box-shadow: inset 0 0 0 1.5px var(--pr-mint, #38c99a) !important;
+  font-weight: 800 !important;
+}
+.gtr-mx-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--pr-muted);
+  margin-top: 4px;
+}
+.gtr-mx-legend b {
+  color: var(--pr-text);
+  font-weight: 700;
+}
+
+/* Clear Action Group Separation */
+.gtr-picking .gtr-actions {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+  margin-top: 8px !important;
+}
+.gtr-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: var(--pr-recessed);
+  border: 1px solid var(--pr-border-subtle);
+}
+.gtr-action-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pr-muted);
+  min-width: 62px;
+}
+.gtr-action-group button {
+  min-height: 27px !important;
+  padding: 3px 9px !important;
+  font-size: 11.5px !important;
+}
+
+/* Harmony Chord Slot Pills & Selected Outline */
+.panel.harmony .sequence {
+  gap: 6px !important;
+}
+.panel.harmony .sequence button[data-act="pick-chord"] {
+  display: inline-flex !important;
+  align-items: baseline !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  padding: 7px 10px !important;
+  border-radius: 7px !important;
+  border: 1.5px solid var(--pr-border-subtle) !important;
+  background: var(--pr-surface-2) !important;
+  color: var(--pr-text) !important;
+  font-size: 13px !important;
+  line-height: 1.2 !important;
+  max-width: 100%;
+}
+.panel.harmony .sequence button[data-act="pick-chord"][aria-pressed="true"] {
+  border-color: var(--pr-accent) !important;
+  outline: 2px solid var(--pr-accent) !important;
+  outline-offset: 1px !important;
+  background: var(--pr-accent-soft) !important;
+  color: var(--pr-text) !important;
+  font-weight: 700 !important;
+}
+.chord-pill-sym {
+  font-weight: 650;
+  word-break: break-word;
+}
+.chord-pill-bass {
+  color: var(--pr-mint, #38c99a);
+  font-weight: 700;
+}
+.chord-pill-beats {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--pr-recessed);
+  color: var(--pr-muted);
+  border: 1px solid var(--pr-border-subtle);
+  flex-shrink: 0;
+}
+.harmony-slot-bar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 5px !important;
+}
+.harmony-slot-bar button {
+  min-height: 28px !important;
+  padding: 3px 8px !important;
+  font-size: 11.5px !important;
+}
+.harmony-slot-name {
+  font-weight: 700;
+  color: var(--pr-accent);
+}
+
+/* Narrow / Mobile 390px Stacking + Sticky Summary + Voicing/Picking Switch */
+@media (max-width: 760px) {
+  .gtr-summary-bar {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+  }
+  .gtr-mobile-switch {
+    display: inline-flex;
+  }
+  .gtr-workbench {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .gtr-workbench.is-mob-voicing .gtr-picking {
+    display: none !important;
+  }
+  .gtr-workbench.is-mob-picking .gtr-top {
+    display: none !important;
+  }
+  .gtr-picking-head {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .gtr-controls {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.7fr) minmax(0, 0.95fr) !important;
+  }
+  .gtr-controls label {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 2px !important;
+  }
+  .gtr-library,
+  .gtr-library * {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+.brand-home-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  min-height: 0;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.brand-home-btn:hover {
+  opacity: 0.9;
+}
+
+/* ==========================================================================
+   PASS 08 — Live Rig, Takes & Recording Clarity
+   ========================================================================== */
+
+/* 1. Red-outlined entry for setup vs solid crimson when genuinely recording */
+section.transport #record,
+section.transport [data-act="live-rig"] {
+  border: 1.5px solid color-mix(in srgb, var(--rec-crimson, #e04858) 72%, transparent);
+  background: color-mix(in srgb, var(--rec-crimson, #e04858) 10%, var(--surface-2, #222631));
+  color: var(--ink, #f1f2fa);
+}
+section.transport #record:hover,
+section.transport [data-act="live-rig"]:hover {
+  border-color: var(--rec-crimson, #ff5c6c);
+  background: color-mix(in srgb, var(--rec-crimson, #e04858) 18%, var(--surface-2, #222631));
+}
+section.transport #record.is-recording,
+section.transport #record[aria-pressed="true"] {
+  border-color: #ff98a4;
+  background: linear-gradient(180deg, #e5394c 0%, #b91c2e 100%);
+  color: #fff6f7;
+  box-shadow: 0 0 0 2px rgba(229, 57, 76, 0.28);
+}
+
+/* 2. Live Rig Dialog: pinned header + scrollable body + ALWAYS-VISIBLE sticky Stop/Record footer */
+dialog#record-dialog.live-rig-dialog {
+  width: min(940px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: min(90dvh, 820px);
+  padding: 0;
+  border: 1px solid var(--border-strong, #434a5d);
+  border-radius: 16px;
+  background: transparent;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+}
+dialog#record-dialog.live-rig-dialog::backdrop {
+  background: rgba(8, 10, 14, 0.68);
+  backdrop-filter: blur(4px);
+}
+dialog#record-dialog.live-rig-dialog[data-rig-state="recording"] {
+  border-color: #ff5c6c;
+  box-shadow: 0 0 0 2px rgba(255, 92, 108, 0.34), 0 24px 64px rgba(0, 0, 0, 0.56);
+}
+dialog#record-dialog.live-rig-dialog[data-rig-state="countin"] {
+  border-color: #f59e0b;
+}
+
+dialog#record-dialog .live-rig {
+  display: flex;
+  flex-direction: column;
+  max-height: min(90dvh, 820px);
+  gap: 10px;
+  padding: 14px 16px 12px;
+  border: 0;
+  border-radius: 16px;
+  overflow: hidden;
+}
+dialog#record-dialog .live-rig-header {
+  flex: none;
+}
+dialog#record-dialog .live-rig-title h2 {
+  margin: 0;
+  font-size: 1.02rem;
+}
+dialog#record-dialog .live-rig-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+dialog#record-dialog .live-rig-grid {
+  gap: 12px;
+  align-items: start;
+}
+dialog#record-dialog .tuner-card {
+  gap: 8px;
+  padding: 12px;
+}
+dialog#record-dialog .rig-controls {
+  gap: 9px;
+}
+
+/* Sticky Take Bar — Stop / Record / Cancel never scroll off-screen */
+dialog#record-dialog .rig-take-bar {
+  flex: none;
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  margin: 0 -16px -12px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--border-subtle, #343948);
+  background: color-mix(in srgb, var(--surface-1, #191c24) 96%, transparent);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+dialog#record-dialog .rig-take-bar .rig-btn-stop {
+  margin-left: auto;
+}
+
+/* 3. Distinct Recording State Pill (Text + Shape + Color) */
+.rig-status-pill {
+  font-variant-numeric: tabular-nums;
+}
+.rig-status-pill::before {
+  transition: transform 140ms ease, background-color 140ms ease, border-radius 140ms ease;
+}
+.rig-status-pill.is-awaiting {
+  border-color: rgba(148, 163, 184, 0.55);
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--ink, #e5e7eb);
+}
+.rig-status-pill.is-awaiting::before {
+  background: transparent;
+  border: 2px solid currentColor;
+  width: 8px;
+  height: 8px;
+}
+.rig-status-pill.is-countin {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+}
+.rig-status-pill.is-countin::before {
+  background: #f59e0b;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.28);
+}
+.rig-status-pill.is-recording {
+  border-color: #ff6b7a;
+  background: #9f1229;
+  color: #fff5f6;
+  font-weight: 700;
+}
+.rig-status-pill.is-recording::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: #fff5f6;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.65);
+}
+.rig-status-pill.is-saving {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+  color: #e0f2fe;
+}
+.rig-status-pill.is-saving::before {
+  background: #38bdf8;
+  border-radius: 2px;
+}
+.rig-status-pill.is-error {
+  border-color: #f87171;
+  background: rgba(185, 28, 28, 0.26);
+  color: #fecaca;
+}
+.rig-status-pill.is-error::before {
+  background: #f87171;
+  transform: rotate(45deg);
+  border-radius: 1px;
+}
+
+/* 4. Compact Signal Path Strip */
+.rig-signal-path {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, #313645);
+  background: var(--surface-inset, rgba(12, 14, 20, 0.55));
+  font-size: 0.77rem;
+}
+.rig-path-node {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2, #252a36);
+  border: 1px solid var(--border-subtle, #383e4f);
+  color: var(--ink, #eef0f7);
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rig-path-node.is-dest {
+  border-color: color-mix(in srgb, var(--accent, #e07b42) 55%, transparent);
+  background: color-mix(in srgb, var(--accent, #e07b42) 16%, var(--surface-2, #252a36));
+}
+.rig-path-node.is-warn {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+}
+.rig-path-arrow {
+  color: var(--muted, #9aa0b4);
+  font-weight: 700;
+}
+
+/* 5. Musician-friendly Error / Denied / Missing-Input Callout */
+.rig-error-callout {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  border-left: 4px solid #ef4444;
+  background: rgba(127, 29, 29, 0.28);
+  color: #fee2e2;
+}
+.rig-error-callout[hidden] {
+  display: none;
+}
+.rig-error-copy {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.rig-error-copy strong {
+  display: block;
+  font-size: 0.86rem;
+  color: #ffffff;
+}
+.rig-error-copy p {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #fecaca;
+}
+.rig-error-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rig-error-actions .rig-mini-btn {
+  min-height: 36px;
+  padding: 5px 12px;
+  font-size: 0.79rem;
+  font-weight: 650;
+}
+
+/* 6. Takes & Comping: Shared Aligned Time Axis & Distinct States */
+.take-time-ruler {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.take-ruler-label {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted, #9aa0b4);
+}
+.take-ruler-track {
+  position: relative;
+  height: 18px;
+  border-bottom: 1px solid var(--border-subtle, #343948);
+}
+.take-ruler-mark {
+  position: absolute;
+  bottom: 2px;
+  transform: translateX(-50%);
+  font: 600 0.68rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted, #9aa0b4);
+  white-space: nowrap;
+}
+.take-ruler-mark.is-start {
+  transform: none;
+}
+.take-ruler-mark.is-end {
+  transform: translateX(-100%);
+}
+
+.take-comp-panel .comp-lane-bar-wrap,
+.take-comp-panel .take-lane-timeline-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.take-comp-panel .comp-lane-label {
+  width: 76px;
+  flex: none;
+  font-size: 0.72rem;
+  font-weight: 680;
+  color: var(--muted, #9aa0b4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.take-comp-panel .take-lane-timeline {
+  height: 30px;
+  border-radius: 8px;
+}
+.take-comp-panel .take-lane-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 6px;
+}
+.take-wave-empty {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.82);
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.comp-seam-marker {
+  position: absolute;
+  left: -1px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--daw-amber, #fbbf24);
+  box-shadow: 0 0 4px rgba(251, 191, 36, 0.75);
+}
+
+/* Distinct take statuses (In comp / Selected / Audible / Muted) */
+.take-lane-statuses {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.take-status--selected {
+  background: var(--daw-violet-bg, #312a46);
+  border: 1px solid var(--daw-violet-border, #7d6bb8);
+  color: var(--daw-violet-ink, #ece4ff);
+}
+.take-lane.is-selected:not(.is-active) {
+  border-color: var(--daw-violet-border, #7d6bb8);
+  box-shadow: 0 0 0 1px rgba(192, 169, 255, 0.24);
+}
+
+/* Separate destructive actions from audition & choice */
+.take-lane-danger-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding-left: 10px;
+  border-left: 1px solid var(--border-subtle, #343948);
+}
+.take-btn--discard {
+  background: rgba(120, 53, 15, 0.22);
+  border-color: rgba(217, 119, 6, 0.45);
+  color: #fde68a;
+}
+.take-btn--discard:hover:not(:disabled) {
+  background: rgba(146, 64, 14, 0.42);
+  border-color: #f59e0b;
+}
+
+.take-comp-panel .take-mini-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+}
+
+/* Warm Light Theme parity for Pass 08 Live Rig & Takes */
+html[data-theme="light"] dialog#record-dialog .live-rig {
+  background: linear-gradient(180deg, #faf7f2 0%, #f1ece3 100%);
+  color: #1f1b18;
+}
+html[data-theme="light"] dialog#record-dialog .rig-take-bar {
+  background: rgba(248, 244, 238, 0.96);
+  border-top-color: #d6cdc0;
+}
+html[data-theme="light"] .rig-signal-path {
+  background: #ede7dc;
+  border-color: #d4cab9;
+}
+html[data-theme="light"] .rig-path-node {
+  background: #ffffff;
+  border-color: #cfc5b4;
+  color: #241f1b;
+}
+html[data-theme="light"] .rig-path-node.is-warn {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #78350f;
+}
+html[data-theme="light"] .rig-status-pill.is-countin {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #78350f;
+}
+html[data-theme="light"] .rig-status-pill.is-saving {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0c4a6e;
+}
+html[data-theme="light"] .rig-status-pill.is-error {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+html[data-theme="light"] .rig-error-callout {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  border-left-color: #dc2626;
+  color: #7f1d1d;
+}
+html[data-theme="light"] .rig-error-copy strong {
+  color: #7f1d1d;
+}
+html[data-theme="light"] .rig-error-copy p {
+  color: #991b1b;
+}
+html[data-theme="light"] .take-btn--discard {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #78350f;
+}
+html[data-theme="light"] .take-btn--remove {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+html[data-theme="light"] .take-status--selected {
+  background: #ede9fe;
+  border-color: #7c3aed;
+  color: #4c1d95;
+}
+html[data-theme="light"] .take-wave-empty {
+  color: #1f1b18;
+}
+
+/* Mobile 390x844 touch targets & zero horizontal overflow */
+@media (max-width: 700px) {
+  dialog#record-dialog.live-rig-dialog {
+    width: calc(100vw - 12px);
+    max-width: calc(100vw - 12px);
+    max-height: 94dvh;
+  }
+  dialog#record-dialog .live-rig {
+    max-height: 94dvh;
+    padding: 12px 12px 10px;
+  }
+  dialog#record-dialog .rig-take-bar {
+    margin: 0 -12px -10px;
+    padding: 8px 12px 10px;
+  }
+  .take-comp-panel .take-mini-btn {
+    min-height: 42px;
+    min-width: 42px;
+  }
+  .take-time-ruler,
+  .take-comp-panel .comp-lane-bar-wrap,
+  .take-comp-panel .take-lane-timeline-row {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .take-comp-panel .comp-lane-label {
+    width: 56px;
+  }
+  .take-lane-danger-group {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+    width: 100%;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-subtle, #343948);
+  }
+}
+@media (max-width: 480px) {
+  .take-lane-danger-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-column: 1 / -1;
+  }
+}
+
+/* Pass 08 Visual Polish (from real screenshot inspection) */
+html[data-theme="light"] dialog#record-dialog .rig-btn-stop {
+  background: linear-gradient(180deg, #f3ede4 0%, #e6dfd3 100%);
+  border-color: #c2b8a8;
+  color: #1f1b18;
+}
+html[data-theme="light"] dialog#record-dialog .rig-btn-retake {
+  background: linear-gradient(180deg, #fef3c7 0%, #fde68a 100%);
+  border-color: #d97706;
+  color: #78350f;
+}
+html[data-theme="light"] .take-lane.is-active {
+  background: linear-gradient(180deg, #ecfdf5 0%, #dcfce7 100%);
+  border-color: #16a34a;
+  border-left-color: #15803d;
+  color: #14532d;
+  box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.22);
+}
+html[data-theme="light"] .take-lane.is-active .take-lane-label {
+  color: #14532d;
+}
+html[data-theme="light"] .take-lane.is-active .take-lane-range,
+html[data-theme="light"] .take-lane.is-active .take-lane-axis-label,
+html[data-theme="light"] .take-lane.is-active .take-range label {
+  color: #166534;
+}
+html[data-theme="light"] .take-lane.is-active .take-number {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #15803d;
+}
+html[data-theme="light"] .take-status--active {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #166534;
+}
+html[data-theme="light"] .take-status--ready {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #075985;
+}
+html[data-theme="light"] .take-status--muted {
+  background: #ece6dc;
+  border-color: #c8bfb0;
+  color: #57534e;
+}
+
+@media (max-width: 700px) {
+  .take-ruler-mark:nth-child(2),
+  .take-ruler-mark:nth-child(4) {
+    display: none;
+  }
+  .take-time-ruler,
+  .take-comp-panel .comp-lane-bar-wrap,
+  .take-comp-panel .take-lane-timeline-row {
+    grid-template-columns: 68px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .take-comp-panel .comp-lane-label {
+    width: 68px;
+    font-size: 0.67rem;
+  }
+}
+@media (max-width: 560px) {
+  dialog#record-dialog .rig-take-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  dialog#record-dialog .rig-take-bar button {
+    width: 100%;
+    min-height: 42px;
+    margin-left: 0;
+    padding: 6px 10px;
+    font-size: 0.82rem;
+  }
+}
+
+/* ==========================================================================
+   Pass 09: Sound Browser & Smart Search (Master-Detail, Target Clarity, Theme Parity)
+   ========================================================================== */
+
+/* --- Smart Search Modal --- */
+#smart-search-modal.ss-backdrop {
+  padding: 28px 18px 20px;
+  align-items: flex-start;
+}
+
+#smart-search-modal .ss-dialog {
+  width: min(1060px, 100%);
+  max-height: min(86dvh, 760px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--surface, #16181d);
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.14));
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+#smart-search-modal .ss-header {
+  flex: 0 0 auto;
+  padding: 12px 16px 10px;
+  gap: 9px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: var(--surface-2, #1c1f26);
+}
+
+#smart-search-modal .ss-search-row {
+  gap: 8px;
+}
+
+#smart-search-modal .ss-input {
+  font-size: 0.98rem;
+  min-height: 36px;
+}
+
+#smart-search-modal .ss-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#smart-search-modal .ss-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+#smart-search-modal .ss-filter-pill {
+  padding: 4px 9px;
+  font-size: 0.76rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+#smart-search-modal .ss-target-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.77rem;
+  color: var(--ink, #f3f4f6);
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#smart-search-modal .ss-target-track strong {
+  color: var(--ink, #ffffff);
+  font-weight: 700;
+}
+
+#smart-search-modal .ss-target-kind {
+  font-size: 0.69rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink-muted, #cbd5e1);
+}
+
+#smart-search-modal .ss-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  overflow: hidden;
+}
+
+#smart-search-modal .ss-prompts {
+  flex: 0 0 auto;
+  margin: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+
+#smart-search-modal .ss-section-label {
+  font-size: 0.72rem;
+  margin-bottom: 6px;
+}
+
+#smart-search-modal .ss-prompt-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#smart-search-modal .ss-prompt-chip {
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+#smart-search-modal .ss-low-conf {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 7px 11px;
+  font-size: 0.79rem;
+  border-radius: 8px;
+}
+
+#smart-search-modal .ss-split {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.95fr);
+  gap: 14px;
+}
+
+#smart-search-modal .ss-list-pane {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 4px;
+}
+
+#smart-search-modal .ss-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.09));
+  border-radius: 10px;
+  background: var(--surface-2, #1c1f26);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+#smart-search-modal .ss-row:hover {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+#smart-search-modal .ss-row.is-selected {
+  border-color: var(--accent, #f59e0b);
+  background: rgba(245, 158, 11, 0.1);
+  box-shadow: inset 3px 0 0 var(--accent, #f59e0b);
+}
+
+#smart-search-modal .ss-row-select {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  padding: 9px 10px 9px 12px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 9px 0 0 9px;
+}
+
+#smart-search-modal .ss-row-select:focus-visible,
+#smart-search-modal .ss-row-action:focus-visible,
+#smart-search-modal .ss-disclosure-summary:focus-visible {
+  outline: 2px solid var(--accent, #f59e0b);
+  outline-offset: 2px;
+}
+
+#smart-search-modal .ss-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+#smart-search-modal .ss-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.87rem;
+  font-weight: 650;
+  color: var(--ink, #f8fafc);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#smart-search-modal .ss-row-cue {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-size: 0.76rem;
+  color: var(--ink-muted, #9ca3af);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#smart-search-modal .ss-kind-pill {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+#smart-search-modal .ss-kind-pill--recipe {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+}
+
+#smart-search-modal .ss-kind-pill--ai {
+  background: rgba(168, 85, 247, 0.18);
+  border-color: rgba(168, 85, 247, 0.4);
+  color: #d8b4fe;
+}
+
+#smart-search-modal .ss-kind-pill--instrument {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: rgba(56, 189, 248, 0.34);
+  color: #7dd3fc;
+}
+
+#smart-search-modal .ss-kind-pill--lesson {
+  background: rgba(52, 211, 153, 0.15);
+  border-color: rgba(52, 211, 153, 0.34);
+  color: #6ee7b7;
+}
+
+#smart-search-modal .ss-kind-pill--session {
+  background: rgba(251, 146, 60, 0.15);
+  border-color: rgba(251, 146, 60, 0.34);
+  color: #fdba74;
+}
+
+#smart-search-modal .ss-kind-pill--guide {
+  background: rgba(148, 163, 184, 0.16);
+  border-color: rgba(148, 163, 184, 0.34);
+  color: #cbd5e1;
+}
+
+#smart-search-modal .ss-row-action {
+  margin-right: 8px;
+  padding: 5px 10px;
+  min-height: 32px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.16));
+  background: var(--surface, #14171c);
+  color: var(--ink, #f1f5f9);
+}
+
+#smart-search-modal .ss-row-audition:hover,
+#smart-search-modal .ss-row-open:hover {
+  border-color: var(--accent, #f59e0b);
+  color: var(--accent, #fbbf24);
+}
+
+/* Detail pane */
+#smart-search-modal .ss-detail-pane {
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  border-radius: 12px;
+  background: var(--surface-2, #1c1f26);
+  padding: 15px 16px;
+}
+
+#smart-search-modal .ss-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#smart-search-modal .ss-detail-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#smart-search-modal .ss-detail-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+#smart-search-modal .ss-detail-title {
+  margin: 0;
+  font-size: 1.08rem;
+  line-height: 1.3;
+  font-weight: 700;
+  color: var(--ink, #f8fafc);
+}
+
+#smart-search-modal .ss-detail-artist {
+  color: var(--ink-muted, #9ca3af);
+  font-weight: 500;
+}
+
+/* Structured Instrument -> Amp -> Effects diagram */
+#smart-search-modal .ss-chain-diagram {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface, #13161b);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+
+#smart-search-modal .ss-stage {
+  flex: 1 1 92px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+#smart-search-modal .ss-stage--inst {
+  border-color: rgba(56, 189, 248, 0.32);
+}
+
+#smart-search-modal .ss-stage--amp {
+  border-color: rgba(245, 158, 11, 0.34);
+}
+
+#smart-search-modal .ss-stage--fx {
+  border-color: rgba(168, 85, 247, 0.32);
+}
+
+#smart-search-modal .ss-stage.is-bypass {
+  border-style: dashed;
+  border-color: rgba(148, 163, 184, 0.25);
+  opacity: 0.85;
+}
+
+#smart-search-modal .ss-stage-kicker {
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted, #94a3b8);
+}
+
+#smart-search-modal .ss-stage-value {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink, #f8fafc);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  line-height: 1.3;
+}
+
+#smart-search-modal .ss-fx-tag {
+  font-size: 0.72rem;
+  font-weight: 550;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(168, 85, 247, 0.14);
+  border: 1px solid rgba(168, 85, 247, 0.28);
+  color: #e9d5ff;
+}
+
+#smart-search-modal .ss-stage-arrow {
+  align-self: center;
+  color: var(--ink-muted, #94a3b8);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+#smart-search-modal .ss-consequence-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 0.79rem;
+  line-height: 1.42;
+  color: var(--ink-muted, #cbd5e1);
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 3px solid var(--accent, #f59e0b);
+}
+
+#smart-search-modal .ss-consequence-note.is-warn {
+  border-left-color: #f97316;
+  background: rgba(249, 115, 22, 0.1);
+}
+
+#smart-search-modal .ss-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#smart-search-modal .ss-detail-actions .ss-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.81rem;
+  font-weight: 650;
+  border-radius: 8px;
+}
+
+#smart-search-modal .ss-btn--disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: transparent;
+  border: 1px dashed var(--border-strong, rgba(255, 255, 255, 0.22));
+  color: var(--ink-muted, #94a3b8);
+}
+
+#smart-search-modal .ss-detail-note,
+#smart-search-modal .ss-detail-tip,
+#smart-search-modal .ss-detail-caveat {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.48;
+  color: var(--ink-muted, #cbd5e1);
+}
+
+#smart-search-modal .ss-detail-caveat {
+  font-style: italic;
+  font-size: 0.76rem;
+}
+
+#smart-search-modal .ss-disclosure {
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  border-radius: 9px;
+  background: var(--surface, #13161b);
+  padding: 8px 11px;
+}
+
+#smart-search-modal .ss-disclosure-summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--ink, #e2e8f0);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#smart-search-modal .ss-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+
+#smart-search-modal .ss-disclosure-summary::after {
+  content: "▸";
+  font-size: 0.8rem;
+  color: var(--ink-muted, #94a3b8);
+  transition: transform 140ms ease;
+}
+
+#smart-search-modal .ss-disclosure[open] .ss-disclosure-summary::after {
+  transform: rotate(90deg);
+}
+
+#smart-search-modal .ss-disclosure-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+#smart-search-modal .ss-footer {
+  flex: 0 0 auto;
+  padding: 8px 16px;
+}
+
+/* Smart Search Warm Light Theme */
+html[data-theme="light"] #smart-search-modal .ss-dialog {
+  background: #faf7f2;
+  border-color: #d6cec2;
+  color: #1c1917;
+  box-shadow: 0 22px 54px rgba(28, 25, 23, 0.22);
+}
+
+html[data-theme="light"] #smart-search-modal .ss-header,
+html[data-theme="light"] #smart-search-modal .ss-footer {
+  background: #f3ede4;
+  border-color: #ddd4c7;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-target-track {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #78350f;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-target-track strong {
+  color: #451a03;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-target-kind {
+  background: #fde68a;
+  color: #78350f;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-row,
+html[data-theme="light"] #smart-search-modal .ss-detail-pane {
+  background: #ffffff;
+  border-color: #ded6ca;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-row.is-selected {
+  background: #fffbeb;
+  border-color: #d97706;
+  box-shadow: inset 3px 0 0 #d97706;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-row-title,
+html[data-theme="light"] #smart-search-modal .ss-detail-title,
+html[data-theme="light"] #smart-search-modal .ss-stage-value,
+html[data-theme="light"] #smart-search-modal .ss-disclosure-summary {
+  color: #1c1917;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-row-cue,
+html[data-theme="light"] #smart-search-modal .ss-detail-artist,
+html[data-theme="light"] #smart-search-modal .ss-detail-note,
+html[data-theme="light"] #smart-search-modal .ss-detail-tip,
+html[data-theme="light"] #smart-search-modal .ss-stage-kicker,
+html[data-theme="light"] #smart-search-modal .ss-consequence-note {
+  color: #57534e;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-row-action {
+  background: #f5efe6;
+  border-color: #cdc3b4;
+  color: #1c1917;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-row-action:hover {
+  border-color: #b45309;
+  color: #92400e;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-chain-diagram,
+html[data-theme="light"] #smart-search-modal .ss-disclosure {
+  background: #f7f3ec;
+  border-color: #dfd6c8;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-stage {
+  background: #ffffff;
+  border-color: #dfd6c8;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-fx-tag {
+  background: #f3e8ff;
+  border-color: #d8b4fe;
+  color: #6b21a8;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-kind-pill--recipe {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-kind-pill--ai {
+  background: #f3e8ff;
+  border-color: #a855f7;
+  color: #6b21a8;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-kind-pill--instrument {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #075985;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-kind-pill--lesson {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #166534;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-kind-pill--session {
+  background: #ffedd5;
+  border-color: #ea580c;
+  color: #9a3412;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-kind-pill--guide {
+  background: #e7e5e4;
+  border-color: #a8a29e;
+  color: #44403c;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-consequence-note {
+  background: #f7f3ec;
+  border-left-color: #b45309;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-consequence-note.is-warn {
+  background: #fff7ed;
+  border-left-color: #ea580c;
+  color: #7c2d12;
+}
+
+html[data-theme="light"] #smart-search-modal .ss-btn--disabled {
+  border-color: #c7bdb0;
+  color: #78716c;
+}
+
+/* --- Sound Browser --- */
+.sound-browser .sb-header {
+  padding: 8px 12px;
+  gap: 6px;
+}
+
+.sound-browser .sb-pills {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
+}
+
+.sound-browser .sb-pills .sb-pill {
+  flex-shrink: 0;
+}
+
+.sound-browser .sb-header-top {
+  gap: 8px;
+}
+
+.sound-browser .sb-track-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.77rem;
+  color: var(--ink, #f3f4f6);
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  white-space: nowrap;
+}
+
+.sound-browser .sb-track-kind {
+  font-size: 0.68rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink-muted, #cbd5e1);
+}
+
+.sound-browser .sb-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sound-browser .sb-search-input {
+  padding-right: 30px;
+}
+
+.sound-browser .sb-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink-muted, #cbd5e1);
+  font-size: 0.72rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sound-browser .sb-search-clear:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: var(--ink, #ffffff);
+}
+
+.sound-browser .sb-style-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.sound-browser .sb-style-label {
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--ink-muted, #94a3b8);
+  margin-right: 2px;
+}
+
+.sound-browser .sb-style-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: var(--ink-muted, #cbd5e1);
+  font-size: 0.73rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.sound-browser .sb-style-pill.is-active {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+  font-weight: 650;
+}
+
+.sound-browser .sb-phrase-select:focus-visible,
+.sound-browser .sb-style-pill:focus-visible,
+.sound-browser .sb-search-clear:focus-visible {
+  outline: 2px solid var(--accent, #f59e0b);
+  outline-offset: 2px;
+}
+
+/* Fix title alignment bug: title sits beside favorite star, not shoved right */
+.sound-browser .sb-card-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sound-browser .sb-card-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sound-browser .sb-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sound-browser .sb-btn-use {
+  background: var(--accent, #f59e0b);
+  border-color: var(--accent, #f59e0b);
+  color: #111317;
+  font-weight: 700;
+}
+
+.sound-browser .sb-btn-use.is-current {
+  background: rgba(34, 197, 94, 0.18);
+  border-color: rgba(34, 197, 94, 0.55);
+  color: #86efac;
+}
+
+.sound-browser .sb-btn-use.is-incompatible {
+  background: transparent;
+  border: 1px dashed var(--border-strong, rgba(255, 255, 255, 0.22));
+  color: var(--ink-muted, #94a3b8);
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.sound-browser .sb-btn-add--primary {
+  background: var(--accent, #f59e0b);
+  border-color: var(--accent, #f59e0b);
+  color: #111317;
+  font-weight: 700;
+}
+
+/* Sound Browser Warm Light Theme Parity */
+html[data-theme="light"] .sound-browser .sb-track-chip {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #78350f;
+}
+
+html[data-theme="light"] .sound-browser .sb-track-kind {
+  background: #fde68a;
+  color: #78350f;
+}
+
+html[data-theme="light"] .sound-browser .sb-btn {
+  background: #f5efe6;
+  border-color: #cfc5b6;
+  color: #1c1917;
+}
+
+html[data-theme="light"] .sound-browser .sb-btn:hover:not(:disabled) {
+  background: #ece4d8;
+  border-color: #b45309;
+}
+
+html[data-theme="light"] .sound-browser .sb-btn-use {
+  background: #b45309;
+  border-color: #b45309;
+  color: #ffffff;
+}
+
+html[data-theme="light"] .sound-browser .sb-btn-use:hover:not(:disabled) {
+  background: #92400e;
+  border-color: #92400e;
+  color: #ffffff;
+}
+
+html[data-theme="light"] .sound-browser .sb-btn-use.is-current {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #166534;
+}
+
+html[data-theme="light"] .sound-browser .sb-btn-use.is-incompatible {
+  background: transparent;
+  border-color: #c7bdb0;
+  color: #78716c;
+}
+
+html[data-theme="light"] .sound-browser .sb-btn-add--primary {
+  background: #b45309;
+  border-color: #b45309;
+  color: #ffffff;
+}
+
+html[data-theme="light"] .sound-browser .sb-phrase-select {
+  background: #ffffff;
+  border: 1px solid #cfc5b6;
+  color: #1c1917;
+}
+
+html[data-theme="light"] .sound-browser .sb-style-label {
+  color: #57534e;
+}
+
+html[data-theme="light"] .sound-browser .sb-style-pill {
+  background: #ffffff;
+  border-color: #d6cec2;
+  color: #44403c;
+}
+
+html[data-theme="light"] .sound-browser .sb-style-pill.is-active {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #78350f;
+}
+
+html[data-theme="light"] .sound-browser .sb-cat-badge,
+html[data-theme="light"] .sound-browser .sb-tag {
+  background: #f3ede4;
+  border-color: #d6cec2;
+  color: #44403c;
+}
+
+html[data-theme="light"] .sound-browser .sb-search-clear {
+  background: #e7dfd3;
+  color: #44403c;
+}
+
+html[data-theme="light"] .sound-browser .sb-ab-bar {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #78350f;
+}
+
+/* --- Mobile Responsive Layouts --- */
+@media (max-width: 860px) {
+  #smart-search-modal.ss-backdrop {
+    padding: 8px;
+  }
+
+  #smart-search-modal .ss-dialog {
+    max-height: calc(100dvh - 16px);
+  }
+
+  #smart-search-modal .ss-body {
+    overflow-y: auto;
+    padding: 10px 12px;
+  }
+
+  #smart-search-modal .ss-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  #smart-search-modal .ss-list-pane {
+    max-height: 280px;
+    padding-right: 0;
+  }
+
+  #smart-search-modal .ss-row-action,
+  #smart-search-modal .ss-detail-actions .ss-btn {
+    min-height: 42px;
+  }
+
+  #smart-search-modal .ss-chain-diagram {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  #smart-search-modal .ss-stage-arrow {
+    display: none;
+  }
+
+  #smart-search-modal .ss-detail-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .sound-browser .sb-header {
+    padding: 8px 10px;
+  }
+
+  .sound-browser .sb-header-controls {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .sound-browser .sb-search-wrap {
+    flex: 1 1 100%;
+  }
+
+  .sound-browser .sb-card-actions {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px;
+  }
+
+  .sound-browser .sb-card-actions .sb-btn {
+    width: 100%;
+    min-height: 42px;
+    padding: 6px 8px;
+    font-size: 0.78rem;
+  }
+}
+
+/* ==========================================================================
+   Pocket Rehearsal · UI Pass 10 — Melody Builder & Key Changes
+   Focused musical editor: compact context row, primary pitch grid + chord lane,
+   sticky two-question contextual inspector, grouped key changes, deferred stats.
+   ========================================================================== */
+
+main.melody {
+  overflow-x: hidden;
+}
+
+.mel-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  padding-bottom: 24px;
+}
+
+/* Compact 2-row studio toolbar */
+.mel-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.mel-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mel-toolbar-primary {
+  justify-content: space-between;
+}
+
+.mel-toolbar-secondary {
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.mel-context-group,
+.mel-view-controls,
+.mel-studio-actions,
+.mel-compare-strip,
+.mel-edit-actions,
+.mel-starters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mel-toolbar-primary {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mel-toolbar-primary .mel-pill-field {
+  padding: 3px 7px;
+  gap: 5px;
+}
+
+.mel-toolbar-primary .mel-select {
+  font-size: 0.78rem;
+}
+
+.mel-section-field {
+  max-width: 205px;
+}
+
+.mel-section-field .mel-select {
+  max-width: 142px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mel-select-mode {
+  max-width: 122px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mel-instrument-field .mel-select {
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mel-grid-scroll {
+  max-height: 515px;
+}
+
+.mel-source-empty-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px dashed var(--line);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.mel-source-empty-pill strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.mel-send-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.mel-send-dest {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.22);
+  color: inherit;
+  letter-spacing: 0.01em;
+}
+
+/* Primary 2-column musical editor: Pitch Grid + Synchronized Chord Lane (left) & Sticky Inspector (right) */
+.mel-editor-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 348px;
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.mel-editor-main {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mel-editor-inspector {
+  min-width: 0;
+  position: sticky;
+  top: 12px;
+}
+
+/* Pitch Grid & Synchronized Chord Lane */
+.mel-grid-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: 520px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  -webkit-overflow-scrolling: touch;
+}
+
+.mel-grid-scroll .mel-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+
+.mel-grid-scroll .mel-ruler {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.mel-grid-scroll .mel-ruler-gutter {
+  z-index: 6;
+}
+
+.mel-grid-scroll .mel-chord-strip {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: var(--panel);
+  border-top: 2px solid var(--line);
+}
+
+.mel-grid-scroll .mel-chord-gutter {
+  z-index: 6;
+  overflow: hidden;
+}
+
+.mel-chord-source {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.mel-chord-block {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mel-chord-symbol {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mel-cell.is-inspected-cell {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  z-index: 2;
+}
+
+.mel-cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  z-index: 3;
+}
+
+/* Contextual Two-Question Inspector */
+.mel-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.mel-inspector--empty {
+  padding: 16px 14px;
+}
+
+.mel-inspector__hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.mel-inspector__hint-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mel-inspector__hint-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.mel-inspector__hint-text {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.mel-inspector__bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mel-inspector__head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mel-inspector__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mel-inspector__note-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mel-inspector__note-title {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.mel-inspector__meta {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.mel-insp-dismiss {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.85rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mel-inspector__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.mel-inspector__preview-hint {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.mel-inspector__grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mel-inspector__block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--deg-color, var(--accent));
+}
+
+.mel-inspector__block--chord {
+  border-left-color: var(--accent);
+}
+
+.mel-inspector__question {
+  font-size: 0.69rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.mel-inspector__block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mel-inspector__block-title {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.mel-inspector__key-pill,
+.mel-inspector__outside-pill,
+.mel-inspector__bass-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.mel-inspector__outside-pill {
+  border-color: color-mix(in srgb, var(--warn, #e09f3e) 55%, var(--line));
+  color: var(--warn, #e09f3e);
+}
+
+.mel-inspector__feel-short {
+  font-size: 0.84rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.mel-inspector__detail {
+  margin: 0;
+  font-size: 0.79rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.mel-inspector__fallback-note {
+  margin: 2px 0 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.mel-inspector__chord-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.mel-inspector__resolution {
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Compact Discoverable Scale-Degree Feel Strip */
+.mel-feel-strip {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.mel-feel-strip__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.mel-feel-strip__title {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.mel-feel-strip__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+}
+
+.mel-feel-card {
+  width: 100%;
+  padding: 7px 8px;
+  gap: 4px;
+}
+
+.mel-feel-card__inkey {
+  font-size: 0.72rem;
+  line-height: 1.25;
+}
+
+/* Secondary Stack: Grouped Key Changes, Visualizer, Deferred Stats & Study Examples */
+.mel-secondary-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  width: 100%;
+}
+
+.mel-secondary-stack > * {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.mel-keychanges {
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.mel-keychanges__summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.mel-keychanges__current {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.mel-keychanges__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 14px 14px;
+}
+
+.mel-keychanges__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mel-mod-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(210px, 1fr));
+  gap: 8px;
+  flex: 1 1 420px;
+}
+
+.mel-mod-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.mel-mod-mode-btn.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+
+.mel-mod-mode-btn--transpose.is-active {
+  border-color: var(--warn, #e09f3e);
+  background: color-mix(in srgb, var(--warn, #e09f3e) 14%, var(--surface));
+}
+
+.mel-mod-mode-btn__title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.mel-mod-mode-btn__desc {
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.mel-keychanges__groups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mel-keychanges__group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.mel-keychanges__group-title {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.mel-keychanges__chips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mel-mod-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.mel-mod-option.is-pending .mel-mod-chip {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+
+.mel-mod-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.mel-mod-chip__label {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mel-mod-chip__target {
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.mel-mod-preview-btn {
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mel-mod-preview-btn:hover,
+.mel-mod-preview-btn:focus-visible {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
+.mel-mod-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+}
+
+.mel-mod-preview--transpose {
+  border-color: var(--warn, #e09f3e);
+}
+
+.mel-mod-preview__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mel-mod-preview__route {
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.mel-mod-preview__label {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.mel-mod-preview__impact {
+  margin: 0;
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.mel-mod-preview__summary {
+  margin: 0;
+  font-size: 0.77rem;
+  color: var(--muted);
+}
+
+/* Deferred Disclosures Row (Song Stats & Study Examples) */
+.mel-disclosures-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.mel-disclosure {
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.mel-disclosure__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+  list-style: none;
+}
+
+.mel-disclosure__meta {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.mel-disclosure__body,
+.mel-examples-disclosure .mel-examples-chips {
+  padding: 0 12px 12px;
+}
+
+.mel-examples-disclosure .mel-examples-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.mel-stats-disclosure .mel-stats-card {
+  border: none;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+}
+
+/* Warm Light Theme Parity for Melody Builder */
+html[data-theme="light"] .mel-toolbar,
+html[data-theme="light"] .mel-inspector,
+html[data-theme="light"] .mel-feel-strip,
+html[data-theme="light"] .mel-keychanges,
+html[data-theme="light"] .mel-disclosure,
+html[data-theme="light"] .mel-vis-card {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+html[data-theme="light"] .mel-grid-scroll,
+html[data-theme="light"] .mel-inspector__block,
+html[data-theme="light"] .mel-keychanges__group,
+html[data-theme="light"] .mel-mod-mode-btn,
+html[data-theme="light"] .mel-mod-preview,
+html[data-theme="light"] .mel-pill-field,
+html[data-theme="light"] .mel-bpm-pill,
+html[data-theme="light"] .mel-octave-stepper,
+html[data-theme="light"] .mel-feel-card,
+html[data-theme="light"] .mel-example-chip {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+html[data-theme="light"] .mel-grid-scroll .mel-gutter,
+html[data-theme="light"] .mel-grid-scroll .mel-ruler,
+html[data-theme="light"] .mel-grid-scroll .mel-chord-strip,
+html[data-theme="light"] .mel-mod-chip,
+html[data-theme="light"] .mel-mod-preview-btn,
+html[data-theme="light"] .mel-btn,
+html[data-theme="light"] .mel-insp-btn,
+html[data-theme="light"] .mel-icon-btn {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+html[data-theme="light"] .mel-btn-primary,
+html[data-theme="light"] .mel-play-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+html[data-theme="light"] .mel-select,
+html[data-theme="light"] .mel-gutter-note,
+html[data-theme="light"] .mel-chord-symbol,
+html[data-theme="light"] .mel-ruler-bar-num,
+html[data-theme="light"] .mel-feel-card__note,
+html[data-theme="light"] .mel-feel-card__inkey,
+html[data-theme="light"] .mel-vis-title,
+html[data-theme="light"] .mel-stats-title {
+  color: var(--ink);
+}
+
+html[data-theme="light"] .mel-pill-kicker,
+html[data-theme="light"] .mel-group-label,
+html[data-theme="light"] .mel-chord-source,
+html[data-theme="light"] .mel-feel-strip__count,
+html[data-theme="light"] .mel-feel-card__role,
+html[data-theme="light"] .mel-inspector__meta,
+html[data-theme="light"] .mel-inspector__detail {
+  color: var(--muted);
+}
+
+html[data-theme="light"] .mel-cell {
+  border-color: rgba(30, 38, 46, 0.1);
+}
+
+html[data-theme="light"] .mel-cell.is-bar-start {
+  border-left-color: rgba(30, 38, 46, 0.28);
+}
+
+html[data-theme="light"] .mel-cell.is-beat-start {
+  border-left-color: rgba(30, 38, 46, 0.16);
+}
+
+html[data-theme="light"] .mel-row.is-chromatic .mel-lane {
+  background: rgba(30, 38, 46, 0.045);
+}
+
+html[data-theme="light"] .mel-send-dest {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+html[data-theme="light"] .mel-chord-block {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+html[data-theme="light"] .mel-chord-block.is-selected {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  border-color: var(--accent);
+}
+
+/* Responsive tablet & mobile (<= 1080px / <= 960px) */
+@media (max-width: 1080px) {
+  .mel-editor-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mel-editor-inspector {
+    position: static;
+  }
+
+  .mel-keychanges__groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mel-disclosures-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
+  .mel-insp-dismiss {
+    display: inline-flex;
+  }
+
+  .mel-inspector.is-mobile-dismissed {
+    display: none;
+  }
+
+  .mel-mod-modes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mel-toolbar-primary,
+  .mel-toolbar-secondary {
+    gap: 6px;
+  }
+
+  .mel-section-field {
+    max-width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .mel-section-field .mel-select {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .mel-studio-actions {
+    width: 100%;
+  }
+
+  .mel-send-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .mel-feel-strip__cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mel-starters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .mel-starters .mel-btn {
+    flex-shrink: 0;
+  }
+
+  .mel-toolbar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .mel-grid-scroll {
+    max-height: 440px;
+  }
+}
+
+
+/* ==========================================================================
+   UI Pass 11 — Lessons, Quiz, Ear Lab, Songbook & Standalone Notes/Guide
+   ========================================================================== */
+
+/* --- 11.1 Open Lesson: Common Grid, Comfortable Reading Measure & Quiet Side Rail --- */
+main#main.lessons > .heading,
+main#main.lessons > h1,
+main#main.lessons > p,
+main#main.lessons > .lesson-bar,
+main#main.lessons > .lesson-top,
+main#main.lessons > .columns,
+main#main.lessons > .pl-jump-banner,
+main#main.lessons > .pl-lesson-meta,
+main#main.lessons > .pl-state-row,
+main#main.lessons > .lesson-quote,
+main#main.lessons > .lesson-craft,
+main#main.lessons > .pl-exercise-card,
+main#main.lessons > .lesson-layout,
+main#main.lessons > .lesson-quiz-wrap,
+main#main.lessons > .lesson-videos {
+  width: 100%;
+  max-width: 1060px !important;
+  margin-inline: auto !important;
+}
+
+/* Align Prerequisite & Next step cleanly inside the common lesson grid */
+main#main.lessons > .pl-lesson-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px 18px;
+  padding: 10px 14px;
+  margin-top: 10px;
+  margin-bottom: 10px;
+  background: var(--pr-surface);
+  border: 1px solid var(--pr-border);
+  border-radius: var(--r-md);
+  font-size: 13px;
+  color: var(--pr-muted);
+}
+
+main#main.lessons > .pl-lesson-meta .pl-next-step {
+  margin-left: auto;
+  color: var(--pr-ink);
+  font-weight: 500;
+}
+
+main#main.lessons > .pl-state-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  margin-bottom: 16px;
+}
+
+main#main.lessons .pl-state-pill {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--pr-recessed);
+  border: 1px solid var(--pr-border);
+  color: var(--pr-muted);
+}
+
+main#main.lessons .pl-state-pill.is-done {
+  background: rgba(63, 184, 139, 0.14);
+  border-color: var(--pr-play);
+  color: var(--pr-ink);
+}
+
+/* Comfortable 65ch-72ch reading measure & quiet side rail */
+main#main.lessons .lesson-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 68ch) minmax(240px, 1fr);
+  gap: 24px 28px;
+  align-items: start;
+  margin-top: 18px;
+}
+
+main#main.lessons .lesson-reading,
+main#main.lessons .lesson-main {
+  max-width: 72ch;
+  font-size: 16px;
+  line-height: 1.68;
+}
+
+main#main.lessons .lesson-reading p,
+main#main.lessons .lesson-main p,
+main#main.lessons .lesson-craft__body,
+main#main.lessons .lesson-notes p {
+  max-width: 68ch;
+  line-height: 1.68;
+}
+
+main#main.lessons .lesson-reading h2,
+main#main.lessons .lesson-reading h3,
+main#main.lessons .lesson-main h2,
+main#main.lessons .lesson-main h3 {
+  font-family: var(--font-serif);
+  letter-spacing: -0.015em;
+  margin-top: 1.5em;
+  margin-bottom: 0.45em;
+  line-height: 1.25;
+}
+
+main#main.lessons .lesson-side {
+  background: var(--pr-recessed);
+  border: 1px solid var(--pr-divider);
+  border-radius: var(--r-md);
+  padding: 16px;
+}
+
+main#main.lessons .lesson-side > * + * {
+  margin-top: 14px;
+}
+
+/* Calmer craft cards without loud border stacks */
+.lesson-craft {
+  border: 1px solid var(--pr-divider) !important;
+  padding: 16px 18px !important;
+}
+
+.lesson-craft__kicker {
+  font-size: 11.5px !important;
+  letter-spacing: 0.04em !important;
+}
+
+@media (max-width: 900px) {
+  main#main.lessons .lesson-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  main#main.lessons > .pl-lesson-meta .pl-next-step {
+    margin-left: 0;
+  }
+}
+
+/* --- 11.2 Lesson Quiz: Coherent Answer Rows, State Clarity & Zero Pre-Submit Hints --- */
+.lesson-quiz-wrap {
+  margin-top: 24px;
+  background: var(--pr-surface);
+  border: 1px solid var(--pr-border);
+  border-radius: var(--r-lg);
+  padding: 20px 22px;
+}
+
+.lq-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.lq-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--pr-border);
+  background: var(--pr-recessed);
+  color: var(--pr-muted);
+}
+
+.lq-state-pill.is-correct {
+  border-color: var(--pr-play);
+  background: rgba(63, 184, 139, 0.16);
+  color: var(--pr-ink);
+}
+
+.lq-state-pill.is-wrong {
+  border-color: var(--pr-rec);
+  background: var(--pr-rec-soft);
+  color: var(--pr-ink);
+}
+
+.lq-question {
+  font-family: var(--font-serif);
+  font-size: clamp(18px, 2vw, 21px);
+  line-height: 1.4;
+  max-width: 68ch;
+  margin: 0 0 16px;
+}
+
+.lq-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lq-option {
+  display: grid !important;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 13px 15px !important;
+  line-height: 1.5 !important;
+  border-radius: var(--r-md) !important;
+  border: 1px solid var(--pr-border) !important;
+  background: var(--pr-recessed) !important;
+  color: var(--pr-ink) !important;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.lq-option:hover:not(:disabled) {
+  border-color: var(--pr-accent) !important;
+  background: var(--pr-elevated) !important;
+}
+
+.lq-option:focus-visible {
+  outline: 2px solid var(--pr-accent) !important;
+  outline-offset: 2px;
+}
+
+.lq-option__letter {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1.5px solid var(--pr-border);
+  background: var(--pr-surface);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--pr-ink);
+  flex-shrink: 0;
+}
+
+.lq-option.is-correct {
+  border-color: var(--pr-play) !important;
+  background: rgba(63, 184, 139, 0.14) !important;
+}
+
+.lq-option.is-correct .lq-option__letter {
+  border-color: var(--pr-play);
+  background: var(--pr-play);
+  color: var(--pr-play-ink);
+}
+
+.lq-option.is-wrong {
+  border-color: var(--pr-rec) !important;
+  background: var(--pr-rec-soft) !important;
+}
+
+.lq-option.is-wrong .lq-option__letter {
+  border-color: var(--pr-rec);
+  background: var(--pr-rec);
+  color: #ffffff;
+}
+
+.lq-option.is-dim {
+  opacity: 0.65;
+}
+
+.lq-option__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lq-option__tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pr-muted);
+}
+
+.lq-option.is-correct .lq-option__tag {
+  color: var(--pr-play);
+}
+
+.lq-option.is-wrong .lq-option__tag {
+  color: var(--pr-rec);
+}
+
+.lq-explanation {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border-left: 3px solid var(--pr-accent);
+  background: var(--pr-recessed);
+}
+
+.lq-explanation.is-correct {
+  border-left-color: var(--pr-play);
+}
+
+.lq-explanation.is-wrong {
+  border-left-color: var(--pr-rec);
+}
+
+.lq-explanation__body {
+  max-width: 68ch;
+  line-height: 1.62;
+}
+
+.lq-btn--ghost {
+  background: transparent;
+  color: var(--pr-muted);
+  border: 1px solid var(--pr-border);
+}
+
+.lq-btn--ghost:hover {
+  color: var(--pr-ink);
+  border-color: var(--pr-accent);
+}
+
+/* --- 11.3 Ear Lab: Unambiguous Play/Replay, Active Playback & Phase Distinction --- */
+[data-theme="light"] .ear-lab,
+[data-theme="light"] .fet-panel {
+  --ear-focus: #b4690e;
+}
+
+.ear-prompt-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.ear-prompt-row .ear-prompt {
+  margin: 0;
+}
+
+.fet-phase-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--pr-border);
+  background: var(--pr-recessed);
+  color: var(--pr-muted);
+  white-space: nowrap;
+}
+
+.fet-phase-pill.is-awaiting {
+  border-color: var(--pr-accent);
+  background: var(--pr-accent-soft);
+  color: var(--pr-ink);
+}
+
+.fet-phase-pill.is-correct {
+  border-color: var(--pr-play);
+  background: rgba(63, 184, 139, 0.16);
+  color: var(--pr-ink);
+}
+
+.fet-phase-pill.is-wrong {
+  border-color: var(--pr-rec);
+  background: var(--pr-rec-soft);
+  color: var(--pr-ink);
+}
+
+/* Live playback visual indicator on Play / Replay / Resolution triggers */
+[data-act="ear-play"].is-playing,
+[data-act="fet-play-full"].is-playing,
+[data-act="fet-play-context"].is-playing,
+[data-act="fet-play-note"].is-playing,
+[data-act="fet-play-resolution"].is-playing,
+[data-act="fet-play-mistake"].is-playing,
+[data-act="fet-play-correct"].is-playing {
+  box-shadow: 0 0 0 2px var(--pr-bg), 0 0 0 4px var(--pr-play) !important;
+  filter: brightness(1.08);
+}
+
+.fet-deg-btn.is-dim {
+  opacity: 0.58 !important;
+}
+
+.fet-resolution-badge {
+  white-space: normal;
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .fet-segmented {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .fet-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .fet-controls .fet-btn--primary {
+    width: 100%;
+  }
+}
+
+/* --- 11.4 Songbook: Writing Surface Hero, 32px Ruled Lines & Warm Light Parity --- */
+#songbook {
+  max-width: 1120px;
+  margin-inline: auto;
+}
+
+#songbook .sb-editor {
+  background: var(--pr-surface);
+  border: 1px solid var(--pr-border);
+  border-radius: var(--r-lg);
+}
+
+#songbook #sb-text {
+  background-image: linear-gradient(
+    to bottom,
+    transparent 31px,
+    rgba(255, 255, 255, 0.08) 31px,
+    rgba(255, 255, 255, 0.08) 32px
+  ) !important;
+  background-size: 100% 32px !important;
+  line-height: 32px !important;
+  padding-top: 6px !important;
+}
+
+[data-theme="light"] #songbook #sb-text {
+  background-image: linear-gradient(
+    to bottom,
+    transparent 31px,
+    rgba(28, 25, 23, 0.11) 31px,
+    rgba(28, 25, 23, 0.11) 32px
+  ) !important;
+}
+
+[data-theme="light"] #songbook .sb-versions {
+  border-color: var(--pr-border);
+  background: var(--pr-recessed);
+}
+
+#songbook :focus-visible {
+  outline: 2px solid var(--pr-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  #songbook .sb-tools {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+
+/* --- 11.5 Standalone notes.html & guide.html Shared Navigation & Skip Link --- */
+body > .skip {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 200;
+  background: var(--pr-accent);
+  color: var(--pr-accent-ink);
+  padding: 8px 14px;
+  border-radius: var(--r-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+body > .skip:focus {
+  left: 12px;
+}
+
+body > header:not(.top):not(.guide-header) .notes-back-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--pr-border);
+  background: var(--pr-recessed);
+  color: var(--pr-ink) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+body > header:not(.top):not(.guide-header) .notes-back-link:hover,
+body > header:not(.top):not(.guide-header) .notes-back-link:focus-visible {
+  border-color: var(--pr-accent);
+  background: var(--pr-accent-soft);
+}
+
+
+/* ==========================================================================
+   UI Pass 12 — Final Responsive, Safe-Area, Dialog, Focus & Zoom Polish
+   ========================================================================== */
+
+/* --- 12.1 Sticky-Chrome Focus Clearance (never hide focused control behind transport) --- */
+:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  scroll-margin-top: 76px;
+  scroll-margin-bottom: 28px;
+}
+
+dialog#record-dialog .live-rig-body :is(a, button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin-bottom: 72px;
+}
+
+/* --- 12.2 Generic Dialog Viewport Height Cap & Sticky Action Bar --- */
+dialog:not(.live-rig-dialog):not(.rehearsal) {
+  max-height: min(88dvh, 720px);
+  overflow-y: auto;
+}
+
+#diagnostics-dialog .diag-actions,
+#midi-import-dialog .rq-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--pr-surface);
+  padding-top: 8px;
+}
+
+/* --- 12.3 Safe-Area Insets for Notched Phones & Landscape Cutouts --- */
+@supports (padding: env(safe-area-inset-top)) {
+  header.top {
+    padding-top: max(5px, env(safe-area-inset-top)) !important;
+    padding-left: max(8px, env(safe-area-inset-left)) !important;
+    padding-right: max(8px, env(safe-area-inset-right)) !important;
+  }
+  section.transport {
+    padding-left: max(8px, env(safe-area-inset-left)) !important;
+    padding-right: max(8px, env(safe-area-inset-right)) !important;
+  }
+  footer.bar {
+    padding-left: max(8px, env(safe-area-inset-left)) !important;
+    padding-right: max(8px, env(safe-area-inset-right)) !important;
+    padding-bottom: max(3px, env(safe-area-inset-bottom)) !important;
+  }
+}
+
+/* --- 12.4 Tablet & Narrow-Desktop Zero-Overflow (721px–1024px) --- */
+@media (max-width: 1024px) and (min-width: 721px) {
+  header.top {
+    gap: 6px !important;
+    padding-inline: 10px !important;
+  }
+  header.top nav {
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+  header.top nav button,
+  header.top nav a {
+    flex: 0 0 auto !important;
+    padding-inline: 8px !important;
+    font-size: 12px !important;
+  }
+  header.top .brand-name {
+    display: none !important;
+  }
+  header.top .ss-trigger-btn .ss-kbd {
+    display: none !important;
+  }
+  section.transport {
+    gap: 6px !important;
+    padding-inline: 10px !important;
+  }
+  section.transport .master-meter,
+  section.transport .count span {
+    display: none !important;
+  }
+  section.transport .project #project-name {
+    max-width: 120px !important;
+  }
+}
+
+@media (max-width: 860px) and (min-width: 721px) {
+  header.top .file-actions button[data-act="new"],
+  header.top .file-actions button[data-act="open"],
+  header.top .file-actions button[data-act="help"] {
+    display: none !important;
+  }
+  section.transport .controls .btn-label,
+  section.transport .lcd .lcd-time,
+  section.transport .count {
+    display: none !important;
+  }
+}
+
+/* --- 12.5 Mobile (<=720px) & 200% Zoom (<=500px height): Zero Sticky Crush & 320px Single Row --- */
+@media (max-width: 720px), (max-height: 500px) {
+  section.transport {
+    position: static !important;
+  }
+}
+
+@media (max-width: 720px) {
+  section.transport .project {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+  }
+  section.transport #project-name {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    width: auto !important;
+  }
+}
+
+/* On phones the title gets its own row so arm, solo and mute never cover it. */
+@media (max-width: 768px), (pointer: coarse) {
+  .timeline { --track-head-w: 132px; }
+  .timeline .track-head:not(.ruler-head) {
+    grid-template-columns: minmax(0,1fr) !important;
+    grid-template-rows: minmax(0,1fr) 26px;
+    gap: 0 !important;
+    padding: 0 4px !important;
+  }
+  .timeline .track-head [data-act="select-track"] {
+    justify-content: flex-start !important;
+    height: 100% !important;
+    padding: 0 2px !important;
+    gap: 4px !important;
+  }
+  .timeline .track-head .track-source, .timeline .track-arm-spacer { display: none; }
+  .timeline .track-head .track-head-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 2px !important;
+  }
+  .timeline .track-head .track-head-actions > button {
+    flex: 1;
+    min-width: 26px !important;
+    width: auto !important;
+    height: 24px !important;
+    min-height: 24px !important;
+  }
+}
+
+@media (max-width: 360px) {
+  section.transport #save-pill {
+    display: none !important;
+  }
+  section.transport .controls {
+    gap: 3px !important;
+  }
+  section.transport .controls button,
+  section.transport #record {
+    width: 32px !important;
+    min-width: 32px !important;
+    height: 32px !important;
+    min-height: 32px !important;
+  }
+  section.transport .transport-more-btn {
+    padding: 0 7px !important;
+    font-size: 11.5px !important;
+  }
+}
+
+/* --- 12.6 Deliberate Scroll Containers: Melody Grid & Mixer Focus Clearance --- */
+.mel-grid-scroll {
+  scroll-padding-bottom: 44px;
+  max-height: min(520px, 60vh);
+}
+
+.mixer-strips {
+  padding-top: 4px !important;
+  padding-bottom: 6px !important;
+}
+
+/* --- 12.7 Coarse Pointer Tap-Target Parity Without Grid Collision --- */
+@media (pointer: coarse) {
+  header.top .ss-trigger-btn,
+  header.top #mobile-menu-btn,
+  header.top .file-actions > button[data-act="save"],
+  .transport-more-btn {
+    min-height: 38px !important;
+  }
+  header.top:not(.mobile-nav-open) nav#mobile-nav button {
+    min-height: 36px !important;
+    height: 36px !important;
+  }
 }

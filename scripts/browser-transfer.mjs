@@ -1,3 +1,4 @@
+import { headerAction } from "./header-actions.mjs";
 // Local integration checks. Requires Chrome and playwright-core. Never opens a physical microphone.
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
@@ -44,7 +45,7 @@ try {
           el.getBoundingClientRect().left >= 0 &&
           el.getBoundingClientRect().right <= innerWidth + 1,
       );
-  await click("[data-view=ear]");
+  await headerAction(page, "[data-view=ear]");
   await click("#pitch-coach > summary");
   await click("#pitch-hear");
   await page.waitForSelector("#pitch-listen:enabled");
@@ -64,17 +65,17 @@ try {
   );
   await page.setViewportSize({ width: 320, height: 780 });
   assert.ok(await fits("#pitch-coach"));
-  await click("[data-view=studio]");
+  await headerAction(page, "[data-view=studio]");
   assert.equal(
     await page.evaluate(() => window.sources[1].readyState),
     "ended",
   );
-  await click("[data-view=ear]");
+  await headerAction(page, "[data-view=ear]");
   await click("#pitch-listen");
   await page.waitForFunction(() => window.sources.length === 3);
-  await click("[data-view=studio]");
+  await headerAction(page, "[data-view=studio]");
   await page.waitForFunction(() => window.sources[2].readyState === "ended");
-  await click(".menu summary");
+  await headerAction(page, ".menu summary");
   assert.ok(await fits(".transfer-menu"));
   await click("[data-act=stems]");
   assert.ok(await fits(".stem-dialog"));

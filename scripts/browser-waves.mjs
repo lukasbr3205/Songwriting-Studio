@@ -1,3 +1,4 @@
+import { headerAction } from "./header-actions.mjs";
 // Run with Chrome against npm run preview. Uses a new, disposable profile.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -19,7 +20,7 @@ try {
   p.on("pageerror", (e) => errors.push(e.message));
   const click = (s) => p.locator(s).first().click();
   const act = (a) => click("[data-act=" + a + "]");
-  const view = (v) => click("[data-view=" + v + "]");
+  const view = (v) => headerAction(p, "[data-view=" + v + "]");
   const signal = () =>
     p.waitForFunction(
       () => document.querySelector("#master-meter").value > 0.001,
@@ -32,7 +33,7 @@ try {
   const theme = async (t) => {
     assert.equal(await p.getAttribute("html", "data-theme"), t);
     const palette = await p.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
-    assert.equal(palette.toUpperCase(), t === "light" ? "#F4F1EA" : "#171A1D");
+    assert.equal(palette.toUpperCase(), t === "light" ? "#F5F2EB" : "#151B21");
   };
   const fits = async () =>
     assert.ok(
@@ -43,7 +44,7 @@ try {
     );
   await p.goto(base.href);
   await theme("dark");
-  await click("#theme-toggle");
+  await headerAction(p, "#theme-toggle");
   await theme("light");
   await p.keyboard.press("Control+k");
   await p.fill("#smart-search-input", "John Mayer Gravity");
@@ -157,10 +158,11 @@ try {
     if (name === "melody") assert.ok(await p.locator("main").evaluate(el => el.scrollWidth <= el.clientWidth));
     await fits();
     await theme("light");
-    await click("#theme-toggle");
+    await headerAction(p, "#theme-toggle");
     await theme("dark");
     await fits();
-    await click("#theme-toggle");
+    await headerAction(p, "#theme-toggle");
+    if (await p.locator("#mobile-menu-btn").getAttribute("aria-expanded") === "true") await p.keyboard.press("Escape");
   }
   await click(".ss-trigger-btn");
   await fits();
@@ -169,10 +171,10 @@ try {
     await p.goto(new URL(file, base).href);
     await theme("light");
     await fits();
-    await click("#theme-toggle");
+    await headerAction(p, "#theme-toggle");
     await theme("dark");
     await fits();
-    await click("#theme-toggle");
+    await headerAction(p, "#theme-toggle");
   }
   assert.deepEqual(errors, []);
   console.log(

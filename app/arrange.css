@@ -441,10 +441,12 @@
   align-items: center;
   gap: 5px;
 }
-.color-swatch {
-  width: 18px;
-  height: 18px;
-  min-width: 18px !important;
+.color-swatches .color-swatch {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px !important;
+  min-height: 24px !important;
+  min-width: 24px !important;
   padding: 0 !important;
   border-radius: 50% !important;
   border: 2px solid transparent !important;

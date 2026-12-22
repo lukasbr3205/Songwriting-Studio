@@ -373,6 +373,16 @@ function renderActiveSession(
     : "";
 
   const accuracyText = stats.answered > 0 ? `${stats.accuracy}%` : "—";
+  const phaseClass = !state.answered
+    ? "is-awaiting"
+    : state.lastCorrect
+      ? "is-correct"
+      : "is-wrong";
+  const phaseLabel = !state.answered
+    ? "Awaiting response"
+    : state.lastCorrect
+      ? "✓ Correct"
+      : "✕ Review & Resolve";
 
   return `<section class="fet-progress" aria-label="Session progress">
   <div class="fet-progress__top">
@@ -382,6 +392,7 @@ function renderActiveSession(
       )}</span>
       <span class="fet-key-badge">${escapeHtml(keyBadgeText)}</span>
       <span class="fet-cadence-pill">${escapeHtml(q.cadenceLabel)}</span>
+      <span class="fet-phase-pill ${phaseClass}">${phaseLabel}</span>
     </div>
     <div class="fet-progress__stats">
       <div class="fet-stat-pill">

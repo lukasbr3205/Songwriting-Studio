@@ -2,8 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#171A1D" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#151B21" />
     <title>Pocket Rehearsal | Songwriting Studio</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./studio.css" />
@@ -45,28 +45,30 @@
           stroke-linecap="round"
         >
           <path d="M4 13v6m6-11v16m6-20v24m6-18v12m6-9v6" /></svg
-        >Pocket Rehearsal
+        ><span class="brand-name">Pocket Rehearsal</span><span id="mobile-active-view" class="mobile-active-view" aria-hidden="true">Studio</span>
       </div>
       <nav id="mobile-nav" aria-label="Workspace">
-        <button data-view="studio" data-icon="studio">Studio</button
-        ><button data-view="melody" data-icon="piano">Melody</button
-        ><button data-view="lessons" data-icon="learn">Lessons</button
-        ><button data-view="journal" data-icon="book">Songbook</button><button data-view="ear" data-icon="audio">Ear Lab</button><a class="nav-guide-link" href="./guide.html" target="_blank" rel="noopener">Studio Guide ↗</a>
+        <button type="button" data-view="studio" data-icon="studio">Studio</button
+        ><button type="button" data-view="melody" data-icon="piano">Melody</button
+        ><button type="button" data-view="lessons" data-icon="learn">Lessons</button
+        ><button type="button" data-view="journal" data-icon="book">Songbook</button><button type="button" data-view="ear" data-icon="audio">Ear Lab</button><a class="nav-guide-link" href="./guide.html" target="_blank" rel="noopener">Studio Guide ↗</a>
       </nav>
-      <button type="button" class="ss-trigger-btn" aria-label="Smart Search sounds and lessons" data-act="ss-open" aria-haspopup="dialog" aria-controls="smart-search-modal" title="Smart Search tones, sounds, lessons (⌘K / Ctrl+K)">
-        <svg class="ss-trigger-icon" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+      <button type="button" class="ss-trigger-btn" aria-label="Smart Search sounds and lessons" data-act="ss-open" aria-haspopup="dialog" aria-controls="smart-search-modal" data-tooltip="Smart Search sounds &amp; lessons" data-shortcut="⌘/Ctrl+K">
+        <svg class="ss-trigger-icon pr-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><circle cx="9.2" cy="9.2" r="5.4"/><path d="m16.5 16.5-3.4-3.4"/></svg>
         <span class="ss-trigger-label">Search sounds &amp; lessons</span>
         <kbd class="ss-kbd">⌘K</kbd>
       </button>
       <div class="file-actions">
         <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" data-act="mobile-drawer" aria-expanded="false" aria-controls="mobile-nav">Menu</button>
         <button type="button" id="theme-toggle" class="theme-toggle-btn">Light</button>
-        <button title="Quick start and shortcuts" data-act="help">?</button
-        ><button data-act="new">New</button
-        ><button data-act="open" data-icon="folder">Open</button
+        <button type="button" aria-label="Quick start and shortcuts" data-tooltip="Quick start and shortcuts" data-act="help">?</button
+        ><button type="button" data-act="new">New</button
+        ><button type="button" data-act="open" data-icon="folder">Open</button
         ><button
+          type="button"
           data-act="save"
-          title="Save locally (⌘/Ctrl+S)"
+          data-tooltip="Save project locally"
+          data-shortcut="⌘/Ctrl+S"
           data-icon="save"
         >
           Save
@@ -75,21 +77,21 @@
           <summary>File</summary>
           <div class="transfer-menu">
             <small>Project &amp; recordings</small>
-            <button data-act="backup" data-icon="save" aria-describedby="backup-privacy">Back up song <span>.pocket</span></button>
+            <button type="button" data-act="backup" data-icon="save" aria-describedby="backup-privacy">Back up song <span>.pocket</span></button>
             <p id="backup-privacy">Includes full takes, even trimmed or muted audio, and songbook history. Keep this unencrypted file private.</p>
-            <button data-act="restore" data-icon="folder">Restore a copy</button>
+            <button type="button" data-act="restore" data-icon="folder">Restore a copy</button>
             <small>Audio &amp; instruments</small>
-            <button id="audio-import">Add audio</button>
-            <button id="wav-export">Export WAV mix</button>
-            <button data-act="stems">Separate WAV tracks <span>.zip</span></button>
-            <button data-act="midi">Export MIDI</button>
-            <button data-act="midi-import">Import MIDI (.mid)</button>
+            <button type="button" id="audio-import">Add audio</button>
+            <button type="button" id="wav-export">Export WAV mix</button>
+            <button type="button" data-act="stems">Separate WAV tracks <span>.zip</span></button>
+            <button type="button" data-act="midi">Export MIDI</button>
+            <button type="button" data-act="midi-import">Import MIDI (.mid)</button>
             <small>Project data only</small>
-            <button data-act="import">Import project JSON</button>
-            <button data-act="export">Export project JSON</button>
+            <button type="button" data-act="import">Import project JSON</button>
+            <button type="button" data-act="export">Export project JSON</button>
             <small>Troubleshooting</small>
-            <button data-act="reset-layout">Reset layout</button>
-            <button data-act="diagnostics">Local diagnostics</button>
+            <button type="button" data-act="reset-layout" class="pr-btn--danger">Reset layout</button>
+            <button type="button" data-act="diagnostics">Local diagnostics</button>
           </div>
         </details>
         <input hidden id="restore-file" type="file" accept=".pocket" />
@@ -112,37 +114,45 @@
       </div>
       <div class="controls">
         <button
+          type="button"
           data-act="stop"
           aria-label="Stop"
           data-icon="stop"
-          title="Stop and rewind"
+          data-tooltip="Stop and rewind"
         ><span class="btn-label">Stop</span></button
         ><button
+          type="button"
           data-act="play"
           id="play"
           class="primary"
-          title="Play or pause (Space)"
+          data-tooltip="Play or pause"
+          data-shortcut="Space"
         >
           <span class="btn-label">Play</span></button
         ><button
+          type="button"
           id="record"
-          aria-label="Live Rig / Rec — Guitar and microphone"
-          title="Plug in Guitar / Mic &amp; Record (R)"
+          aria-label="Live Rig — Guitar and microphone recording setup"
+          data-tooltip="Open Live Rig setup"
+          data-shortcut="R"
           data-icon="record"
-        ><span class="btn-label">Live Rig / Rec</span></button
+        ><span class="btn-label">Live Rig</span></button
         ><button
+          type="button"
           data-act="loop"
           aria-pressed="false"
-          title="Loop selection or range (L)"
+          data-tooltip="Loop selection or range"
+          data-shortcut="L"
           data-icon="loop"
           aria-label="Loop"
         ><span class="btn-label">Loop</span></button
         ><button
+          type="button"
           data-act="click"
           data-icon="click"
           aria-label="Click metronome"
           aria-pressed="false"
-          title="Metronome"
+          data-tooltip="Metronome click"
         ><span class="btn-label">Click</span></button>
       </div>
       <div class="lcd">
@@ -161,7 +171,8 @@
           class="daw-tap-btn"
           id="tap-tempo"
           data-act="tap-tempo"
-          title="Tap Tempo (T)"
+          data-tooltip="Tap tempo"
+          data-shortcut="T"
         >Tap</button
         ><label
           ><select aria-label="Time signature" id="meter"></select
@@ -177,18 +188,23 @@
       </div>
       <div class="history">
         <button
+          type="button"
           data-act="undo"
           data-icon="undo"
           aria-label="Undo"
-          title="Undo (⌘/Ctrl+Z)"
+          data-tooltip="Undo last edit"
+          data-shortcut="⌘/Ctrl+Z"
         ><span class="btn-label">Undo</span></button
         ><button
+          type="button"
           data-act="redo"
           data-icon="redo"
           aria-label="Redo"
-          title="Redo (⌘/Ctrl+Shift+Z)"
+          data-tooltip="Redo edit"
+          data-shortcut="⌘/Ctrl+Shift+Z"
         ><span class="btn-label">Redo</span></button>
       </div>
+      <button type="button" id="transport-more-btn" class="transport-more-btn" data-act="mobile-transport" aria-expanded="false" aria-label="More transport controls">More</button>
     </section>
     <section id="app-notice" class="app-notice" hidden role="alert" aria-live="assertive"></section>
     <section id="recovery-banner" class="recovery-banner" hidden role="region" aria-label="Local recovery"></section>
@@ -230,7 +246,7 @@
       <h3>Shortcuts</h3>
       <p>
         Space · Play or pause &nbsp; R · Live Guitar/Mic Rig &nbsp; T · Tap Tempo<br />L · Loop &nbsp; S · Split &nbsp; Delete ·
-        Remove clip &nbsp; ←/→ · Nudge playhead<br />Ctrl or ⌘ with D · Duplicate, S · Save, Z · Undo, Shift
+        Remove clip &nbsp; ←/→ · Nudge selected clip<br />Ctrl or ⌘ with D · Duplicate, S · Save, Z · Undo, Shift
         Z · Redo
       </p>
     </dialog>
@@ -246,6 +262,12 @@
         <button type="button" data-act="diag-copy" class="primary">Copy sanitized JSON</button>
       </div>
     </dialog>
+    <div id="pr-disabled-reasons" class="sr-only" aria-hidden="true">
+      <span id="reason-undo-empty">Nothing to undo yet. Make an edit first.</span>
+      <span id="reason-redo-empty">Nothing to redo yet. Undo an edit first.</span>
+      <span id="reason-add-clip-audio">Select a chord, instrument, or drum track to add a clip.</span>
+      <span id="reason-fit-sel-empty">Select at least one clip to zoom to selection.</span>
+    </div>
     <div id="context" hidden></div>
     <script type="module" src="./assets/studio/main.js"></script>
     <div id="smart-search-host"></div>

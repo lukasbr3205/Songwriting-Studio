@@ -12,6 +12,7 @@ import {
 } from "../storage/project.ts";
 
 import { TempoMap, MeterMap } from "../audio/tempo.ts";
+import { resolveMixAudibility } from "../audio/mixGraph.ts";
 import { samples } from "../audio/webAudioSink.ts";
 import { makeId } from "./editing.ts";
 
@@ -744,13 +745,14 @@ export async function takeAction(button: HTMLElement, host: TakeHost) {
         if (c && c.kind === "audio") c.hidden = !c.hidden;
       }, clip.hidden ? "Unhid take" : "Hid take");
     } else if (action === "take-discard") {
+      const takeLabel = clip.name || track.name;
       host.change((p) => {
         const t = p.tracks.find((x) => x.id === track.id);
         const c = t?.clips.find((x) => x.id === clip.id);
         if (c && c.kind === "audio") c.discarded = true;
       }, "Discarded take (recoverable)");
       st.draft = st.draft.filter((r) => r.sourceClipId !== clip.id);
-      host.status("Take moved to Discarded (expand Discarded to restore).");
+      host.status(`Moved "${takeLabel}" to Discarded (expand Discarded to restore).`);
     } else if (action === "take-restore") {
       host.change((p) => {
         const t = p.tracks.find((x) => x.id === track.id);
@@ -759,9 +761,10 @@ export async function takeAction(button: HTMLElement, host: TakeHost) {
       }, "Restored take");
       host.status("Take restored.");
     } else if (action === "take-remove") {
+      const takeLabel = clip.name || track.name;
       if (
         !confirm(
-          "Remove this clip from the arrangement and comp draft? The original recording stays local.",
+          `Remove "${takeLabel}" from the arrangement and comp draft? The original recording stays local.`,
         )
       )
         return;
@@ -803,7 +806,9 @@ function position(meter: MeterMap, tick: number) {
 /** Builds a lightweight synchronized peak-envelope SVG path for a take lane waveform. */
 function renderMiniPeakSvg(clip: AudioClip, tempo: TempoMap): string {
   const buf = samples.get(clip.audioId);
-  if (!buf || !buf.length) return "";
+  if (!buf || !buf.length) {
+    return '<span class="take-wave-empty" aria-label="Audio peaks loading or unavailable">Peaks unavailable</span>';
+  }
   const ch = buf.getChannelData(0);
   const durSec = tempo.secondsBetween(clip.startTick, clip.startTick + clip.lengthTicks);
   const startSample = Math.max(0, Math.floor(clip.offsetSeconds * buf.sampleRate));
@@ -919,16 +924,34 @@ export function renderTakeCompPanel(
   const end = activeSources.reduce((n, { clip: c }) => Math.max(n, c.startTick + c.lengthTicks), 0);
   const totalSpan = Math.max(1, end - start);
   const numbers = new Map(activeSources.map(({ clip }, i) => [clip.id, i + 1]));
+  const mix = project ? resolveMixAudibility(project) : undefined;
+
+  // Shared time-axis ruler ticks aligned with Composite + Take rows
+  const rulerTicks: string[] = [];
+  if (Number.isFinite(start) && end > start) {
+    const stops = [0, 0.25, 0.5, 0.75, 1];
+    for (const frac of stops) {
+      const tick = Math.round(start + frac * totalSpan);
+      const pct = (frac * 100).toFixed(2);
+      const alignClass = frac === 0 ? " is-start" : frac === 1 ? " is-end" : "";
+      rulerTicks.push(`<span class="take-ruler-mark${alignClass}" style="left:${pct}%">Bar ${position(meter, tick)}</span>`);
+    }
+  }
+  const rulerHtml = rulerTicks.length
+    ? `<div class="take-time-ruler" aria-hidden="true"><span class="comp-lane-label take-ruler-label">Time axis</span><div class="take-ruler-track">${rulerTicks.join("")}</div></div>`
+    : "";
 
   // Composite lane preview bar
   const compLaneSegments = st.draft.map((r, i) => {
     const left = (100 * (r.startTick - start)) / totalSpan;
     const width = (100 * (r.endTick - r.startTick)) / totalSpan;
     const takeNum = numbers.get(r.sourceClipId) ?? "?";
-    return `<span class="comp-lane-seg" style="left:${left.toFixed(3)}%;width:${width.toFixed(3)}%" title="Take ${takeNum}: Bar ${span(r.startTick, r.endTick)}">T${takeNum}</span>`;
+    const seamMarker = i > 0 ? `<span class="comp-seam-marker" aria-hidden="true" title="Crossfade ${st.crossfadeMs} ms"></span>` : "";
+    return `<span class="comp-lane-seg" style="left:${left.toFixed(3)}%;width:${width.toFixed(3)}%" title="Take ${takeNum}: Bar ${span(r.startTick, r.endTick)} · ${st.crossfadeMs}ms fade">${seamMarker}T${takeNum}</span>`;
   }).join("");
 
   const compRegionChips = st.draft.map((r, i) => {
+    const takeNum = numbers.get(r.sourceClipId) ?? "?";
     const covering = activeSources.filter(
       ({ clip }) => clip.startTick <= r.startTick && clip.startTick + clip.lengthTicks >= r.endTick,
     );
@@ -939,12 +962,12 @@ export function renderTakeCompPanel(
         ).join("") + `</select>`
       : "";
     const seamControls = i < st.draft.length - 1
-      ? `<button type="button" class="take-mini-btn" data-act="take-nudge-seam" data-region="${i}" data-delta="-120" title="Move seam earlier by 1/4 beat">◀</button>` +
-        `<button type="button" class="take-mini-btn" data-act="take-nudge-seam" data-region="${i}" data-delta="120" title="Move seam later by 1/4 beat">▶</button>` +
-        `<button type="button" class="take-mini-btn" data-act="take-audition-seam" data-tick="${r.endTick}" title="Audition seam with pre/post-roll">Seam ▶</button>`
+      ? `<button type="button" class="take-mini-btn" data-act="take-nudge-seam" data-region="${i}" data-delta="-120" title="Move seam earlier by 1/4 beat" aria-label="Move seam ${i + 1} earlier by 1/4 beat">◀</button>` +
+        `<button type="button" class="take-mini-btn" data-act="take-nudge-seam" data-region="${i}" data-delta="120" title="Move seam later by 1/4 beat" aria-label="Move seam ${i + 1} later by 1/4 beat">▶</button>` +
+        `<button type="button" class="take-mini-btn" data-act="take-audition-seam" data-tick="${r.endTick}" title="Audition seam with pre/post-roll" aria-label="Audition seam ${i + 1}">Seam ▶</button>`
       : "";
     return `<span class="comp-region-chip">
-      <button type="button" data-act="take-drop" data-region="${i}" title="Remove phrase">T${numbers.get(r.sourceClipId) ?? "?"} · ${span(r.startTick, r.endTick)} ×</button>
+      <button type="button" data-act="take-drop" data-region="${i}" title="Remove phrase from comp draft" aria-label="Remove phrase ${i + 1} (Take ${takeNum}) from comp draft">T${takeNum} · ${span(r.startTick, r.endTick)} ×</button>
       ${swapSelect}${seamControls}
     </span>`;
   }).join("");
@@ -968,13 +991,19 @@ export function renderTakeCompPanel(
       const length = Number((c.lengthTicks / PPQ).toFixed(5));
       const [from, to] = st.fields.get(c.id) ?? ["0", String(length)];
       const used = st.draft.some((r) => r.sourceClipId === c.id);
+      const isSelected = activeTakeId === c.id;
+      const isAudible = mix?.trackAudible.get(t.id) ?? (t.solo || !t.mute);
       const left = (100 * (c.startTick - start)) / totalSpan;
       const width = (100 * c.lengthTicks) / totalSpan;
       const passBadge = c.passNumber ? ` · Pass ${c.passNumber}` : "";
       const offsetBadge = c.offsetCompensationMs ? ` · ${c.offsetCompensationMs > 0 ? "+" : ""}${c.offsetCompensationMs}ms` : "";
       const abTag = st.abIds[0] === c.id ? "A" : st.abIds[1] === c.id ? "B" : "";
       const waveSvg = renderMiniPeakSvg(c, tempo);
-      return `<li class="take-lane${used ? " is-active" : ""}${starred ? " is-starred" : ""}${c.hidden ? " is-hidden-take" : ""}" data-clip-id="${id}">
+      const audibleLabel = !isAudible
+        ? t.mute ? "Track muted" : t.outputBus === "group" && project?.mixer?.group?.mute ? "Group muted" : "Not soloed"
+        : mix?.returnSoloOnly ? "Returns only" : t.solo ? "Solo audible" : "Audible";
+      const audibleClass = isAudible ? "take-status--ready" : "take-status--muted";
+      return `<li class="take-lane${used ? " is-active" : ""}${isSelected ? " is-selected" : ""}${!isAudible ? " is-muted" : ""}${starred ? " is-starred" : ""}${c.hidden ? " is-hidden-take" : ""}" data-clip-id="${id}">
       <div class="take-lane-top">
         <div class="take-lane-identity">
           <span class="take-number">T${number}</span>
@@ -983,17 +1012,24 @@ export function renderTakeCompPanel(
             <span class="take-lane-range">Bar ${span(c.startTick, c.startTick + c.lengthTicks)} · ${length} quarter notes</span>
           </div>
         </div>
-        <span class="take-status">${used ? "In draft" : activeTakeId === c.id ? "Selected" : t.mute ? "Track muted" : "Ready"}</span>
+        <div class="take-lane-statuses">
+          ${used ? '<span class="take-status take-status--active">In comp</span>' : ""}
+          ${isSelected ? '<span class="take-status take-status--selected">Selected</span>' : ""}
+          <span class="take-status ${audibleClass}">${audibleLabel}</span>
+        </div>
       </div>
-      <div class="take-lane-timeline" data-clip-len="${length}" data-bar-left="${left.toFixed(3)}" data-bar-width="${width.toFixed(3)}" title="Drag across waveform to select phrase In/Out">
-        <span class="take-lane-bar" style="left:${left.toFixed(3)}%;width:${width.toFixed(3)}%">${waveSvg}</span>
-        <span class="take-swipe-sel" hidden></span>
+      <div class="take-lane-timeline-row">
+        <span class="comp-lane-label take-lane-axis-label">Take ${number}</span>
+        <div class="take-lane-timeline" data-clip-len="${length}" data-bar-left="${left.toFixed(3)}" data-bar-width="${width.toFixed(3)}" title="Drag across waveform to select phrase In/Out">
+          <span class="take-lane-bar" style="left:${left.toFixed(3)}%;width:${width.toFixed(3)}%">${waveSvg}</span>
+          <span class="take-swipe-sel" hidden></span>
+        </div>
       </div>
       <div class="take-range">
         <label>In<input data-in type="number" min="0" max="${length}" step="any" value="${escapeHtml(from)}" aria-label="In for take ${number}"></label>
         <label>Out<input data-out type="number" min="0" max="${length}" step="any" value="${escapeHtml(to)}" aria-label="Out for take ${number}"></label>
-        <button type="button" class="take-btn take-btn--select" data-act="take-select" ${attrs}>Audition</button>
-        <button type="button" class="take-btn take-btn--promote" data-act="take-add" ${attrs}>Use range</button>
+        <button type="button" class="take-btn take-btn--select" data-act="take-select" ${attrs} aria-label="Audition Take ${number} (${label})">Audition</button>
+        <button type="button" class="take-btn take-btn--promote" data-act="take-add" ${attrs} aria-label="Use selected range from Take ${number}">Use range</button>
       </div>
       <div class="take-lane-actions" role="group" aria-label="Take ${number} actions">
         <button type="button" class="take-btn take-btn--star" data-act="take-star" ${attrs} aria-pressed="${starred}">${starred ? "★ Starred" : "☆ Star"}</button>
@@ -1001,8 +1037,10 @@ export function renderTakeCompPanel(
         <button type="button" class="take-btn" data-act="take-ab" ${attrs} aria-pressed="${Boolean(abTag)}">${abTag ? `A/B: ${abTag}` : "A/B"}</button>
         <button type="button" class="take-btn" data-act="take-rename" ${attrs}>Rename</button>
         <button type="button" class="take-btn" data-act="take-hide" ${attrs}>${c.hidden ? "Unhide" : "Hide"}</button>
-        <button type="button" class="take-btn" data-act="take-discard" ${attrs}>Discard</button>
-        <button type="button" class="take-btn take-btn--remove" data-act="take-remove" ${attrs}>Remove</button>
+        <span class="take-lane-danger-group">
+          <button type="button" class="take-btn take-btn--discard" data-act="take-discard" ${attrs} aria-label="Discard Take ${number} (${label}) — recoverable">Discard T${number}</button>
+          <button type="button" class="take-btn take-btn--remove" data-act="take-remove" ${attrs} aria-label="Remove Take ${number} (${label})">Remove T${number}</button>
+        </span>
       </div>
     </li>`;
     })
@@ -1029,6 +1067,7 @@ export function renderTakeCompPanel(
       ${abBar}
     </div>
     <div class="take-draft">
+      ${rulerHtml}
       <div class="comp-lane-bar-wrap" aria-label="Composite lane preview">
         <span class="comp-lane-label">Composite</span>
         <div class="comp-lane-track">${compLaneSegments || '<span class="comp-lane-empty">Select a take or drag a phrase below</span>'}</div>

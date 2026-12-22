@@ -252,3 +252,25 @@ test("Wave 9: Smart Search UI and Sound Browser escape HTML safely and filter ac
   assert.ok(!sbHtml.includes("<svg onload=alert(1)>"));
   assert.ok(!sbHtml.includes("<b>Track</b>"));
 });
+
+test("Smart Search opens the chosen library item from both the result row and detail pane", () => {
+  for (const kind of ["lesson", "session"] as const) {
+    const response = runSmartSearch("", kind);
+    const selected = response.results[1];
+    const id = selected[kind]?.id;
+    assert.ok(id && selected.id !== id);
+    const modal = renderSmartSearchModal(response, true, "Keys", kind + ":" + selected.id);
+    const destinations = Array.from(modal.matchAll(new RegExp('data-' + kind + '="([^"]+)"', 'g')), m => m[1]);
+    assert.deepEqual(destinations, [...response.results.map(item => item[kind]?.id), id]);
+    assert.equal(modal.split('id="ss-selection-title"').length - 1, 1);
+    const rows = modal.split('class="ss-list-pane"')[1].split('<aside')[0];
+    assert.equal(rows.match(/tabindex="0"/g)?.length, 2, "Only current selection and its action are tab stops");
+    assert.match(rows, /tabindex="0" class="ss-row-select"[^>]*aria-current="true"/);
+    assert.match(rows, new RegExp('tabindex="0" class="ss-row-action[^>]*data-' + kind + '="' + id + '"'));
+  }
+});
+
+test("Smart Search shows the starting tempo change before loading a progression", () => {
+  const modal = renderSmartSearchModal(runSmartSearch("John Mayer Gravity"), true, "Keys");
+  assert.match(modal, /data-act="ss-load-chords"[^>]*>Load chords and set starting tempo to 62 BPM</);
+});

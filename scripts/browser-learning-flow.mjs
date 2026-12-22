@@ -1,3 +1,4 @@
+import { headerAction } from "./header-actions.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright-core");
@@ -231,7 +232,7 @@ try {
   const mobile = await mobileCtx.newPage();
   mobile.on("pageerror", (e) => errors.push("mobile: " + e.message));
   await mobile.goto(base.href);
-  await mobile.locator("[data-view=lessons]").click();
+  await headerAction(mobile, "[data-view=lessons]");
   await mobile.locator(".pl-path-card").first().waitFor();
   const mobileLessonsOk = await mobile.evaluate(
     () => document.documentElement.scrollWidth <= window.innerWidth + 2,
@@ -247,7 +248,7 @@ try {
   assert.ok(mobileExOk, "No horizontal overflow on 390px exercise view");
   await mobile.screenshot({ path: `${screenshotDir}/step09-mobile-exercise.png`, fullPage: false });
 
-  await mobile.locator("[data-view=ear]").click();
+  await headerAction(mobile, "[data-view=ear]");
   await mobile.locator("[data-act=ear-mode][data-mode=functional]").click();
   await mobile.locator(".fet-panel").waitFor();
   const mobileEarOk = await mobile.evaluate(

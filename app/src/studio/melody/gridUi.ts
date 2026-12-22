@@ -51,7 +51,10 @@ export interface MelodyGridRenderInput {
   readonly stepsPerBar?: number;
   readonly selectedNoteId: string | null;
   readonly selectedStep: number;
+  readonly inspectedPitch?: number | null;
   readonly chordSourceLabel: string;
+  readonly isFallbackProgression?: boolean;
+  readonly nextStudioTrackName?: string;
   readonly rows: readonly GridPitchRow[]; // ordered high pitch -> low pitch
   readonly notes: readonly GridNoteItem[];
   readonly chords: readonly GridChordBlock[];
@@ -66,7 +69,6 @@ export interface MelodyGridRenderInput {
   readonly activeHarmonySlot?: "A" | "B";
   readonly draftLocked?: boolean;
 }
-
 
 const ESC_MAP: Readonly<Record<string, string>> = {
   "&": "&amp;",
@@ -161,6 +163,7 @@ export function renderMelodyToolbar(input: MelodyGridRenderInput): string {
   const loopPressed = input.loop ? "true" : "false";
   const chromaticPressed = input.showChromatic ? "true" : "false";
   const hasNotes = input.notes.length > 0;
+  const nextTrackName = input.nextStudioTrackName?.trim() || "Melody 1";
 
   const keyOptionsHtml = input.allKeys
     .map((k) => {
@@ -176,6 +179,39 @@ export function renderMelodyToolbar(input: MelodyGridRenderInput): string {
     })
     .join("");
 
+  const hasSections = Boolean(input.sections && input.sections.length > 0);
+  const sectionFieldHtml = hasSections
+    ? `<label class="mel-pill-field mel-section-field" for="mel-section"><span class="mel-pill-kicker">SOURCE</span>` +
+      `<select id="mel-section" class="mel-select" aria-label="Studio chord section">` +
+      input.sections!
+        .map(
+          (sec) =>
+            `<option value="${esc(sec.clipId)}"${sec.clipId === input.activeSectionClipId ? " selected" : ""}>${esc(sec.label)}</option>`,
+        )
+        .join("") +
+      `</select></label>`
+    : `<span class="mel-source-empty-pill" title="Add chords in Studio to sync this grid with your song"><span class="mel-pill-kicker">SOURCE</span><strong>Default progression</strong></span>`;
+
+  const compareHtml =
+    input.sections && input.sections.length > 1
+      ? `<div class="mel-compare-strip" role="group" aria-label="Compare harmonizations A and B">` +
+        `<label class="mel-pill-field mel-section-field" for="mel-compare-section"><span class="mel-pill-kicker">HARMONY B</span>` +
+        `<select id="mel-compare-section" class="mel-select" aria-label="Compare harmonization section B">` +
+        `<option value="">None</option>` +
+        input.sections
+          .map(
+            (sec) =>
+              `<option value="${esc(sec.clipId)}"${sec.clipId === input.compareSectionClipId ? " selected" : ""}>${esc(sec.label)}</option>`,
+          )
+          .join("") +
+        `</select></label>` +
+        `<div class="mel-ab-group" role="group" aria-label="Active harmony slot">` +
+        `<button type="button" class="mel-btn${(input.activeHarmonySlot ?? "A") === "A" ? " is-active" : ""}" data-act="mel-harmony-slot" data-slot="A" aria-pressed="${(input.activeHarmonySlot ?? "A") === "A" ? "true" : "false"}">A</button>` +
+        `<button type="button" class="mel-btn${input.activeHarmonySlot === "B" ? " is-active" : ""}" data-act="mel-harmony-slot" data-slot="B" aria-pressed="${input.activeHarmonySlot === "B" ? "true" : "false"}"${input.compareSectionClipId ? "" : " disabled"}>B</button>` +
+        `</div>` +
+        `</div>`
+      : "";
+
   const starterButtonsHtml =
     input.starterPresets.length > 0
       ? `<div class="mel-starters" role="group" aria-label="Quick melody starters">` +
@@ -189,6 +225,8 @@ export function renderMelodyToolbar(input: MelodyGridRenderInput): string {
         `</div>`
       : "";
 
+  const sendTitle = `Appends a new MIDI track named "${nextTrackName}" at the active section start. Never replaces existing recorded takes.`;
+
   return (
     `<header class="mel-toolbar" role="toolbar" aria-label="Melody builder controls">` +
     `<div class="mel-toolbar-row mel-toolbar-primary">` +
@@ -197,17 +235,18 @@ export function renderMelodyToolbar(input: MelodyGridRenderInput): string {
     `<button type="button" class="mel-icon-btn" data-act="mel-stop" aria-label="Rewind to bar 1" title="Rewind to bar 1">${ICON_REWIND}</button>` +
     `<button type="button" class="mel-icon-btn mel-loop-btn${input.loop ? " is-active" : ""}" data-act="mel-loop" aria-pressed="${loopPressed}" aria-label="Toggle loop" title="Toggle loop">${ICON_LOOP}</button>` +
     `</div>` +
-    `<div class="mel-theory-pills" role="group" aria-label="Key, mode, and tempo">` +
+    `<div class="mel-context-group" role="group" aria-label="Studio source, key, mode, and chromatic rows">` +
+    sectionFieldHtml +
     `<label class="mel-pill-field" for="mel-key"><span class="mel-pill-kicker">KEY</span>` +
     `<select id="mel-key" class="mel-select mel-select-key" aria-label="Key">${keyOptionsHtml}</select>` +
     `</label>` +
     `<label class="mel-pill-field" for="mel-mode"><span class="mel-pill-kicker">MODE</span>` +
     `<select id="mel-mode" class="mel-select mel-select-mode" aria-label="Scale mode">${modeOptionsHtml}</select>` +
     `</label>` +
+    `<button type="button" class="mel-btn mel-toggle-btn${input.showChromatic ? " is-active" : ""}" data-act="mel-chromatic" aria-pressed="${chromaticPressed}" title="Show or hide non-diatonic chromatic rows">Chromatic</button>` +
     `<span class="mel-bpm-pill" aria-label="Tempo ${bpm} BPM"><span class="mel-pill-kicker">BPM</span><strong class="mel-bpm-val">${bpm}</strong></span>` +
     `</div>` +
-    `<div class="mel-view-controls" role="group" aria-label="Pitch view and instrument">` +
-    `<button type="button" class="mel-btn mel-toggle-btn${input.showChromatic ? " is-active" : ""}" data-act="mel-chromatic" aria-pressed="${chromaticPressed}" title="Show or hide non-diatonic chromatic rows">Chromatic</button>` +
+    `<div class="mel-view-controls" role="group" aria-label="Octave and instrument">` +
     `<div class="mel-octave-stepper" role="group" aria-label="Octave range">` +
     `<button type="button" class="mel-btn mel-btn-oct" data-act="mel-oct-down" aria-label="Shift octave down" title="Octave down">&minus;</button>` +
     `<span class="mel-oct-badge" aria-label="Base octave ${octaveBase}">Oct ${octaveBase}</span>` +
@@ -219,43 +258,18 @@ export function renderMelodyToolbar(input: MelodyGridRenderInput): string {
     `</label>` +
     `</div>` +
     `<div class="mel-studio-actions" role="group" aria-label="Studio sync">` +
-    `<button type="button" class="mel-btn mel-btn-secondary" data-act="mel-pull-studio" title="Copy the selected MIDI clip or latest matching take into this draft">Pull from Studio</button>` +
-    `<button type="button" class="mel-btn mel-btn-primary" data-act="mel-commit-studio" title="Create a new MIDI take at this section in Studio">Send to Studio Track</button>` +
+    `<button type="button" class="mel-btn mel-btn-secondary" data-act="mel-pull-studio" title="Copy the selected MIDI clip or latest matching take into this draft">Pull</button>` +
+    `<button type="button" class="mel-btn mel-btn-primary mel-send-btn" data-act="mel-commit-studio" title="${esc(sendTitle)}">` +
+    `<span>Send to Studio Track</span>` +
+    `<span class="mel-send-dest" aria-label="Creates new track ${esc(nextTrackName)} without replacing takes">New "${esc(nextTrackName)}"</span>` +
+    `</button>` +
     `</div>` +
     `</div>` +
-    (input.sections && input.sections.length > 0
-      ? `<div class="mel-toolbar-row mel-harmony-bar" role="group" aria-label="Studio chord section and A/B harmonization">` +
-        `<label class="mel-pill-field mel-section-field" for="mel-section"><span class="mel-pill-kicker">SECTION A</span>` +
-        `<select id="mel-section" class="mel-select" aria-label="Studio chord section">` +
-        input.sections
-          .map(
-            (sec) =>
-              `<option value="${esc(sec.clipId)}"${sec.clipId === input.activeSectionClipId ? " selected" : ""}>${esc(sec.label)}</option>`,
-          )
-          .join("") +
-        `</select></label>` +
-        (input.sections.length > 1
-          ? `<label class="mel-pill-field mel-section-field" for="mel-compare-section"><span class="mel-pill-kicker">HARMONY B</span>` +
-            `<select id="mel-compare-section" class="mel-select" aria-label="Compare harmonization section B">` +
-            `<option value="">None</option>` +
-            input.sections
-              .map(
-                (sec) =>
-                  `<option value="${esc(sec.clipId)}"${sec.clipId === input.compareSectionClipId ? " selected" : ""}>${esc(sec.label)}</option>`,
-              )
-              .join("") +
-            `</select></label>` +
-            `<div class="mel-ab-group" role="group" aria-label="Compare harmonizations A and B">` +
-            `<button type="button" class="mel-btn${(input.activeHarmonySlot ?? "A") === "A" ? " is-active" : ""}" data-act="mel-harmony-slot" data-slot="A" aria-pressed="${(input.activeHarmonySlot ?? "A") === "A" ? "true" : "false"}">Harmony A</button>` +
-            `<button type="button" class="mel-btn${input.activeHarmonySlot === "B" ? " is-active" : ""}" data-act="mel-harmony-slot" data-slot="B" aria-pressed="${input.activeHarmonySlot === "B" ? "true" : "false"}"${input.compareSectionClipId ? "" : " disabled"}>Harmony B</button>` +
-            `</div>`
-          : "") +
-        `<button type="button" class="mel-btn mel-toggle-btn${input.draftLocked ? " is-active" : ""}" data-act="mel-lock-draft" aria-pressed="${input.draftLocked ? "true" : "false"}" title="Lock melody notes while auditioning different chord harmonizations">${input.draftLocked ? "🔒 Draft locked" : "🔓 Lock draft"}</button>` +
-        `</div>`
-      : "") +
     `<div class="mel-toolbar-row mel-toolbar-secondary">` +
     starterButtonsHtml +
-    `<div class="mel-edit-actions" role="group" aria-label="Edit history">` +
+    compareHtml +
+    `<div class="mel-edit-actions" role="group" aria-label="Draft lock and edit history">` +
+    `<button type="button" class="mel-btn mel-toggle-btn${input.draftLocked ? " is-active" : ""}" data-act="mel-lock-draft" aria-pressed="${input.draftLocked ? "true" : "false"}" title="Lock melody notes while auditioning different chord harmonizations">${input.draftLocked ? "🔒 Draft locked" : "🔓 Lock draft"}</button>` +
     `<button type="button" class="mel-btn mel-btn-ghost" data-act="mel-undo"${input.canUndo ? "" : " disabled"} aria-label="Undo" title="Undo">${ICON_UNDO}<span>Undo</span></button>` +
     `<button type="button" class="mel-btn mel-btn-ghost" data-act="mel-redo"${input.canRedo ? "" : " disabled"} aria-label="Redo" title="Redo">${ICON_REDO}<span>Redo</span></button>` +
     `<button type="button" class="mel-btn mel-btn-danger-ghost" data-act="mel-clear"${hasNotes ? "" : " disabled"} title="Clear all melody notes">Clear</button>` +
@@ -353,6 +367,7 @@ function renderPitchRow(
   totalSteps: number,
   selectedNoteId: string | null,
   selectedStep: number,
+  inspectedPitch: number | null,
   stepsPerBeat: number,
   stepsPerBar: number,
   offset: number,
@@ -369,6 +384,7 @@ function renderPitchRow(
     const isBarEnd = (s + 1) % stepsPerBar === 0;
     const isBeatStart = s % stepsPerBeat === 0;
     const isSelectedStep = s === selectedStep;
+    const isInspectedCell = isSelectedStep && inspectedPitch === midi;
 
     const cellClasses = [
       "mel-cell",
@@ -376,6 +392,7 @@ function renderPitchRow(
       isBarEnd ? "is-bar-end" : "",
       isBeatStart ? "is-beat-start" : "",
       isSelectedStep ? "is-selected-step" : "",
+      isInspectedCell ? "is-inspected-cell" : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -445,7 +462,7 @@ function renderChordStrip(
             const safeRoman = esc(chord.roman);
             const safeSymbol = esc(chord.symbol);
             const borrowedTag = chord.isBorrowed
-              ? `<span class="mel-chord-borrowed-tag" title="Outside the current key">outside key</span>`
+              ? `<span class="mel-chord-borrowed-tag" title="Outside the current key">outside</span>`
               : "";
 
             return (
@@ -454,7 +471,7 @@ function renderChordStrip(
               `<span class="mel-chord-roman">${safeRoman}</span>` +
               borrowedTag +
               `</span>` +
-              `<span class="mel-chord-symbol">${safeSymbol}</span>` +
+              `<span class="mel-chord-symbol" title="${safeSymbol}">${safeSymbol}</span>` +
               `</button>`
             );
           })
@@ -510,6 +527,7 @@ export function renderMelodyGridAndChords(input: MelodyGridRenderInput): string 
         totalSteps,
         input.selectedNoteId,
         selectedStep,
+        input.inspectedPitch ?? null,
         stepsPerBeat,
         stepsPerBar,
         offset,
@@ -525,7 +543,7 @@ export function renderMelodyGridAndChords(input: MelodyGridRenderInput): string 
 
   return (
     pagination +
-    `<section class="mel-grid-scroll" style="--mel-steps:${totalSteps};--mel-rows:${input.rows.length}" aria-label="Hooktheory-style melody grid and chord progression">` +
+    `<section class="mel-grid-scroll" style="--mel-steps:${totalSteps};--mel-rows:${input.rows.length}" aria-label="Melody grid and chord progression">` +
     `<div class="mel-grid-canvas" role="group" aria-label="Melody piano roll">` +
     renderBarRuler(totalSteps, selectedStep, stepsPerBar, offset) +
     `<div class="mel-rows">${rowsHtml}</div>` +

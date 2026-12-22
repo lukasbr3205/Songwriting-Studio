@@ -774,6 +774,8 @@ export interface MeterAwareSeqRenderOptions {
   activeBar: number;
   swing: number;
   mutedPitches: ReadonlySet<number>;
+  focusLane?: string;
+  focusStep?: number;
 }
 
 export function renderMeterAwareSequencer(opts: MeterAwareSeqRenderOptions): string {
@@ -802,12 +804,24 @@ export function renderMeterAwareSequencer(opts: MeterAwareSeqRenderOptions): str
     )
     .join("");
 
+  const subLabel = (beatGroup: number, beatSub: number, groupSize: number): string => {
+    if (beatSub === 0) return String(beatGroup + 1);
+    if (groupSize === 4) return beatSub === 1 ? "e" : beatSub === 2 ? "&" : "a";
+    if (groupSize === 6) return beatSub === 3 ? "&" : "·";
+    if (groupSize === 2) return "&";
+    return "·";
+  };
   const stepHeaders = Array.from({ length: spec.stepsPerBar }, (_, step) => {
     const beatGroup = Math.floor(step / spec.beatGroupSize);
     const beatSub = step % spec.beatGroupSize;
-    const label = beatSub === 0 ? String(beatGroup + 1) : beatSub === 2 ? "&" : "·";
-    return `<span class="seq-step-num${beatSub === 0 ? " is-beat" : ""}" data-beat="${beatGroup % 4}">${label}</span>`;
+    const label = subLabel(beatGroup, beatSub, spec.beatGroupSize);
+    return `<span class="seq-step-num${beatSub === 0 ? " is-beat" : ""}" data-step="${step}" data-beat="${beatGroup % 4}" data-beat-start="${beatSub === 0 ? "true" : "false"}">${label}</span>`;
   }).join("");
+
+  const activeFocusLane = opts.focusLane && EXTENDED_DRUM_LANES.some((l) => l.id === opts.focusLane)
+    ? opts.focusLane
+    : EXTENDED_DRUM_LANES[0].id;
+  const activeFocusStep = Math.max(0, Math.min(spec.stepsPerBar - 1, opts.focusStep ?? 0));
 
   const lanesHtml = EXTENDED_DRUM_LANES.map((lane) => {
     const row = barVels[lane.id] ?? [];
@@ -815,12 +829,19 @@ export function renderMeterAwareSequencer(opts: MeterAwareSeqRenderOptions): str
     const pads = row
       .map((vel, step) => {
         const beatGroup = Math.floor(step / spec.beatGroupSize);
-        const stateCls = vel >= ACCENT_THRESHOLD ? " is-accent" : vel > 0 ? " is-on" : "";
-        const heightPct = vel > 0 ? Math.max(18, Math.round((vel / 127) * 100)) : 0;
+        const beatSub = step % spec.beatGroupSize;
+        const velLevel = vel === 0 ? 0 : vel < 80 ? 1 : vel < ACCENT_THRESHOLD ? 2 : 3;
+        const stepState = velLevel === 0 ? "off" : velLevel === 1 ? "ghost" : velLevel === 2 ? "on" : "accent";
+        const stateLabel = velLevel === 0 ? "Off" : velLevel === 1 ? "Ghost" : velLevel === 2 ? "Struck" : "Accented";
+        const stateCls = velLevel === 3 ? " is-accent" : velLevel === 1 ? " is-on is-ghost" : velLevel === 2 ? " is-on" : "";
+        const heightPct = vel > 0 ? Math.max(22, Math.round((vel / 127) * 100)) : 0;
+        const isRoving = lane.id === activeFocusLane && step === activeFocusStep;
         return (
           `<button type="button" class="seq-pad${stateCls}" data-act="seq-pad" data-lane="${lane.id}" data-pitch="${lane.pitch}" data-step="${step}" data-beat="${beatGroup % 4}" ` +
-          `aria-pressed="${vel > 0}" aria-label="${escapeHtml(lane.label)} step ${step + 1} velocity ${vel}" ` +
-          `title="${escapeHtml(lane.label)} · Step ${step + 1} · Vel ${vel || "Off"} (Shift-click for ghost/accent)">` +
+          `data-beat-start="${beatSub === 0 ? "true" : "false"}" data-vel="${velLevel}" data-step-state="${stepState}" ` +
+          `tabindex="${isRoving ? "0" : "-1"}" aria-pressed="${vel > 0}" ` +
+          `aria-label="${escapeHtml(lane.label)}, Bar ${activeBar + 1}, Step ${step + 1}: ${stateLabel} (velocity ${vel})" ` +
+          `title="${escapeHtml(lane.label)} · Step ${step + 1} · ${stateLabel} (Vel ${vel || 0})">` +
           `<span class="seq-pad-bar" style="height:${heightPct}%"></span></button>`
         );
       })
@@ -837,7 +858,7 @@ export function renderMeterAwareSequencer(opts: MeterAwareSeqRenderOptions): str
       `<button type="button" class="seq-mini-btn" data-act="seq-rotate" data-pitch="${lane.pitch}" data-dir="1" title="Rotate ${escapeHtml(lane.label)} right">›</button>` +
       `<button type="button" class="seq-mini-btn" data-act="seq-clear-lane" data-pitch="${lane.pitch}" title="Clear ${escapeHtml(lane.label)} in Bar ${activeBar + 1}">×</button>` +
       `</div></div>` +
-      `<div class="seq-pads" style="grid-template-columns:repeat(${spec.stepsPerBar},minmax(28px,1fr))">${pads}</div>` +
+      `<div class="seq-pads" style="--seq-steps:${spec.stepsPerBar}">${pads}</div>` +
       `</div>`
     );
   }).join("");
@@ -864,15 +885,16 @@ export function renderMeterAwareSequencer(opts: MeterAwareSeqRenderOptions): str
     `<input id="seq-direct-swing" type="range" min="50" max="67" step="1" value="${swing}" aria-label="Non-compounding drum swing"></label>` +
     `</div>` +
     `<div class="seq-actions">` +
+    `<button type="button" class="seq-btn seq-btn-preview" data-act="seq-preview-bar" title="Audition Bar ${activeBar + 1} without changing the project">Preview Bar</button>` +
     `<button type="button" class="seq-btn" data-act="seq-copy-bar" ${specs.length > 1 ? "" : "disabled"} title="Copy Bar ${activeBar + 1} to the next bar">Copy → Next</button>` +
     `<button type="button" class="seq-btn" data-act="seq-vary" title="Add ghost snare and turnaround fill to Bar ${activeBar + 1}">Vary / Fill</button>` +
     `<button type="button" class="seq-btn" data-act="seq-clear-bar" title="Clear visible lanes in Bar ${activeBar + 1}">Clear Bar</button>` +
     `</div>` +
     `</header>` +
-    `<div class="seq-bar-strip" role="tablist" aria-label="Pattern bars">${barButtons}</div>` +
-    `<div class="seq-grid" role="region" aria-label="Drum step grid">` +
+    `<div class="seq-bar-strip" role="tablist" aria-label="Pattern bars">${barButtons}<span class="seq-subdiv-badge">${spec.numerator}/${spec.denominator} · ${spec.beatGroupSize === 4 ? "16th (groups of 4)" : spec.beatGroupSize === 6 ? "16th (groups of 6)" : `groups of ${spec.beatGroupSize}`}</span></div>` +
+    `<div class="seq-grid" role="region" aria-label="Drum step grid" data-active-bar="${activeBar}">` +
     `<div class="seq-ruler"><span class="seq-ruler-spacer">Kit / Family</span>` +
-    `<div class="seq-ruler-steps" style="grid-template-columns:repeat(${spec.stepsPerBar},minmax(28px,1fr))">${stepHeaders}</div></div>` +
+    `<div class="seq-ruler-steps" style="--seq-steps:${spec.stepsPerBar}">${stepHeaders}</div></div>` +
     `${lanesHtml}</div>` +
     `<div class="seq-footer"><span class="seq-hint">Click pad: Off → Normal → Accent · Shift+Click: Ghost → Med → Accent · Changes sync live with Piano Roll.</span></div>` +
     `</section>`

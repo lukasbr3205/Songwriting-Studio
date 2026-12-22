@@ -334,3 +334,35 @@
     font-size: 0.78rem;
   }
 }
+
+@media print {
+  .lesson-modes,
+  .session-tools,
+  .session-picker,
+  .session-actions,
+  .session-study textarea,
+  .session-state {
+    display: none !important;
+  }
+  .session-browser {
+    display: block !important;
+  }
+  .session-detail {
+    border: 0 !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+  .session-lead {
+    background: transparent !important;
+    border-bottom: 1px solid #cccccc !important;
+    padding: 0 0 10px !important;
+  }
+  .session-study {
+    padding: 12px 0 0 !important;
+  }
+  .session-study p,
+  .session-detail h2,
+  .session-creator {
+    color: #111111 !important;
+  }
+}

@@ -4,7 +4,9 @@ A local-first songwriting studio for guitarists and singers. Play the eight-bar 
 
 [Studio preview](https://pocket-rehearsal-studio-preview.bracedbison32.chatgpt.site) · [User guide](docs/STUDIO-PREVIEW.md) · [How the code works](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOY.md)
 
-Explore the updated arrangement editor, automation, mixer, take management and interactive assignments. Read the [integrated studio handoff](docs/STUDIO-REVIEW.md) for the latest fixes, test results and remaining work.
+Explore the updated arrangement editor, automation, mixer, take management and interactive assignments. Read the [UI integration review](docs/UI-REVIEW.md) for the latest fixes, test results and remaining work.
+
+Choose **+ Track** to add an instrument. Select a chord clip and open **Guitar** to edit a voicing, then choose **Tall** to give the fretboard and picking pattern more room. On a phone, **Menu** opens navigation and file commands. **More** reveals transport options. Swipe the tool and editor rows sideways for additional actions.
 
 ## Sounds, melody and ear training
 
@@ -26,12 +28,12 @@ Open **Studio Guide** in the top bar for the searchable gear reference. See [Wav
 
 ## Shared development
 
-[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/gemini-studio-integration**, stacked on **feat/lesson-sessions** in [PR #10](https://github.com/lukasbr3205/Songwriting-Studio/pull/10).
+[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/pocket-ui**, stacked on **feat/gemini-studio-integration** in [PR #11](https://github.com/lukasbr3205/Songwriting-Studio/pull/11).
 
 Use Node 24 with npm. Run the following from a fresh checkout.
 
 ```sh
-git clone --branch feat/gemini-studio-integration https://github.com/lukasbr3205/Songwriting-Studio.git
+git clone --branch feat/pocket-ui https://github.com/lukasbr3205/Songwriting-Studio.git
 cd Songwriting-Studio
 npm ci
 npm run check

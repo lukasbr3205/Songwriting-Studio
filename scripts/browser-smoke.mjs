@@ -207,14 +207,24 @@ try {
   await click('[data-book="restore"]');
   assert.equal(await page.inputValue("#sb-text"), "A first idea");
   await page.setViewportSize({width:390,height:844});
-  await view("studio");
+  const mobileView = async name => {
+    const navVisible = await page.locator("#mobile-nav").isVisible();
+    if (!navVisible) {
+      await click("#mobile-menu-btn");
+      assert.equal(await page.locator("#mobile-menu-btn").getAttribute("aria-expanded"), "true");
+    }
+    await view(name);
+    assert.equal(await page.locator("#mobile-menu-btn").getAttribute("aria-expanded"), "false");
+  };
+  assert.equal(await page.locator("#mobile-nav").isVisible(), false, "mobile nav must stay collapsed behind Menu until opened");
+  await mobileView("studio");
   await click('[data-name="Guitar"]');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "guitar tab overflows on mobile");
   for (const name of ["studio","journal","lessons"]) {
-    await view(name);
+    await mobileView(name);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + " overflows");
   }
-  await view("ear");
+  await mobileView("ear");
   await action("ear-play");
   await signal();
   await page.locator(".ear-choice").first().click();
@@ -226,6 +236,7 @@ try {
     await click('[data-name="' + name + '"]');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + " overflows");
   }
+  if (!(await page.locator(".nav-guide-link").isVisible())) await click("#mobile-menu-btn");
   assert.ok(await page.locator(".nav-guide-link").evaluate(a => a.getBoundingClientRect().right <= innerWidth));
   const [guide] = await Promise.all([context.waitForEvent("page"), click(".nav-guide-link")]);
   guide.setDefaultTimeout(7000);

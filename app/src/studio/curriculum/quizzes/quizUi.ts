@@ -396,20 +396,23 @@ function renderActiveQuestion(
       const optText = question.options[idx];
       const classes = ["lq-option"];
       let mark = "";
+      let stateTag = "";
       if (hasAnswered) {
         if (idx === question.correctIndex) {
           classes.push("is-correct");
           mark = "✓";
+          stateTag = idx === chosenIndex ? "Correct" : "Correct answer";
         } else if (idx === chosenIndex) {
           classes.push("is-wrong");
           mark = "✕";
+          stateTag = "Your choice";
         } else {
           classes.push("is-dim");
         }
       }
       const disabledAttr = hasAnswered ? ` disabled aria-disabled="true"` : "";
       const markHtml = mark
-        ? `<span class="lq-option__mark" aria-hidden="true">${mark}</span>`
+        ? `<span class="lq-option__status"><span class="lq-option__tag">${stateTag}</span><span class="lq-option__mark" aria-hidden="true">${mark}</span></span>`
         : "";
 
       return (
@@ -448,10 +451,18 @@ function renderActiveQuestion(
     : (hasAnswered ? "Next Question" : "Skip Question");
   const nextClass = isLast ? "lq-btn lq-btn--primary" : "lq-btn lq-btn--next";
 
+  const qStateLabel = hasAnswered
+    ? (isCorrect ? "Answered · Correct" : "Answered · Review")
+    : "Unanswered";
+  const qStateClass = hasAnswered
+    ? (isCorrect ? "is-correct" : "is-wrong")
+    : "is-unanswered";
+
   return (
     `<div class="lq-card">` +
     `<div class="lq-card__meta">` +
     `<span class="lq-page-badge">From Page ${escapeHtml(String(question.page))} of 10</span>` +
+    `<span class="lq-state-pill ${qStateClass}">${qStateLabel}</span>` +
     `</div>` +
     `<h3 class="lq-question">${escapeHtml(question.question)}</h3>` +
     `<div class="lq-options" role="group" aria-label="Answer choices">${optionsHtml}</div>` +
@@ -537,6 +548,7 @@ function renderCompletedSummary(
     `<div class="lq-summary__actions">` +
     retryMissedBtnHtml +
     `<button type="button" class="lq-btn lq-btn--secondary" data-act="quiz-restart">Retake Full Quiz</button>` +
+    `<button type="button" class="lq-btn lq-btn--ghost" data-act="quiz-top">↑ Back to Lesson</button>` +
     `</div>` +
     reviewSectionHtml +
     `</div>`
@@ -676,6 +688,15 @@ export function appendReaderQuiz(
       case "quiz-restart": {
         state = createQuizSession(lessonId, questions);
         render();
+        break;
+      }
+      case "quiz-top": {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        const topEl = document.querySelector<HTMLElement>("#book h1, #book");
+        if (topEl) {
+          topEl.tabIndex = -1;
+          topEl.focus({ preventScroll: true });
+        }
         break;
       }
       default:

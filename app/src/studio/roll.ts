@@ -420,9 +420,10 @@ export function renderRoll(g: Grid): string {
     : "";
 
   // Numeric Note Inspector (accessible non-drag editing)
+  const primaryBb = primaryNote ? meter.barBeatAt(c.startTick + primaryNote.tick) : null;
   const numericInspector = primaryNote
     ? `<div class="roll-num-inspector" role="region" aria-label="Selected note numeric inspector">` +
-      `<span class="rni-title">Note #${primaryIdx + 1} (${esc(spellPitchInKey(primaryNote.pitch, key, mode))})</span>` +
+      `<span class="rni-title">Note #${primaryIdx + 1} · ${esc(spellPitchInKey(primaryNote.pitch, key, mode))} · B${primaryBb!.bar}:${primaryBb!.beat} · Len ${primaryNote.durationTicks}t · Vel ${primaryNote.velocity}</span>` +
       `<label>Pitch <input id="rni-pitch" type="number" min="0" max="127" value="${primaryNote.pitch}"></label>` +
       `<label>Tick <input id="rni-tick" type="number" min="0" max="${c.lengthTicks - 1}" step="${Math.min(step, 60)}" value="${primaryNote.tick}"></label>` +
       `<label>Length <input id="rni-dur" type="number" min="1" max="${LIMITS.maxTick}" step="${Math.min(step, 60)}" value="${primaryNote.durationTicks}"></label>` +
@@ -445,10 +446,19 @@ export function renderRoll(g: Grid): string {
     );
   }).join("");
 
+  // Choose a single roving keyboard entry cell (tabindex="0") inside the grid
+  const rovingPitch = primaryNote && rows.some(([p]) => p === primaryNote.pitch)
+    ? primaryNote.pitch
+    : (rows[Math.floor(rows.length / 2)]?.[0] ?? rows[0]?.[0] ?? 60);
+  const rovingCol = primaryNote && primaryNote.tick >= pageStart && primaryNote.tick < pageEnd
+    ? Math.max(0, Math.min(15, Math.floor((primaryNote.tick - pageStart) / step)))
+    : 0;
+
   // Pitch rows with pinned piano key + 16 step cells + positioned note bars + ghost bars
   const rowsHtml = rows
     .map(([pitch, label]) => {
       const pc = pitch % 12;
+      const isC = t.kind !== "drum" && pc === 0;
       const isRoot = t.kind !== "drum" && highlightScale && pc === rootPc;
       const inScale = t.kind !== "drum" && highlightScale && scalePcs.has(pc);
       const isBlack = t.kind !== "drum" && BLACK_PCS.has(pc);
@@ -467,9 +477,10 @@ export function renderRoll(g: Grid): string {
         const isChordTone = t.kind !== "drum" && highlightScale && ch ? ch.pitchClasses.has(pc) : false;
         const nIdx = cellNoteIdx.get(`${pitch}:${col}`);
         const nAttr = nIdx !== undefined ? ` data-note="${nIdx}"` : "";
+        const isRoving = pitch === rovingPitch && col === rovingCol;
         return (
-          `<button type="button" class="roll-cell${isBeat ? " beat" : ""}${scaleCls}${isChordTone ? " chord-tone" : ""}" ` +
-          `data-cell="1" data-pitch="${pitch}" data-tick="${tick}"${nAttr} tabindex="-1" aria-label="${esc(label)} tick ${tick}"></button>`
+          `<button type="button" class="roll-cell${isBeat ? " beat" : ""}${isBlack ? " is-black-row" : ""}${scaleCls}${isChordTone ? " chord-tone" : ""}" ` +
+          `data-cell="1" data-pitch="${pitch}" data-tick="${tick}" data-col="${col}"${nAttr} tabindex="${isRoving ? "0" : "-1"}" aria-label="${esc(label)} tick ${tick}"></button>`
         );
       }).join("");
 
@@ -485,13 +496,16 @@ export function renderRoll(g: Grid): string {
         .map(({ idx, note }) => {
           const leftPct = Math.max(0, ((note.tick - pageStart) / pageTicks) * 100);
           const rightPct = Math.min(100, ((note.tick + note.durationTicks - pageStart) / pageTicks) * 100);
-          const widthPct = Math.max(2, rightPct - leftPct);
+          const rawWidthPct = Math.max(1.25, rightPct - leftPct);
+          const isShort = rawWidthPct < 7.5 || note.durationTicks < step;
           const isSel = selectedNotes.has(idx);
           const velPct = Math.round((note.velocity / 127) * 100);
+          const nbb = meter.barBeatAt(c.startTick + note.tick);
           return (
-            `<div class="roll-note${isSel ? " selected" : ""}" data-roll-note="${idx}" data-note="${idx}" data-pitch="${note.pitch}" data-tick="${note.tick}" data-dur="${note.durationTicks}" ` +
-            `style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;--vel:${velPct}%" ` +
-            `title="${esc(label)} · Tick ${note.tick} · Len ${note.durationTicks} · Vel ${note.velocity}">` +
+            `<div class="roll-note${isSel ? " selected" : ""}${isShort ? " is-short" : ""}" data-roll-note="${idx}" data-note="${idx}" data-pitch="${note.pitch}" data-tick="${note.tick}" data-dur="${note.durationTicks}"${isShort ? ' data-short="1"' : ""} ` +
+            `aria-selected="${isSel ? "true" : "false"}" aria-label="${esc(label)}, bar ${nbb.bar} beat ${nbb.beat}, length ${note.durationTicks} ticks, velocity ${note.velocity}" ` +
+            `style="left:${leftPct.toFixed(2)}%;width:${rawWidthPct.toFixed(2)}%;--vel:${velPct}%" ` +
+            `title="${esc(label)} · B${nbb.bar}:${nbb.beat} · Tick ${note.tick} · Len ${note.durationTicks}t · Vel ${note.velocity}">` +
             `<span class="roll-note-handle left" data-resize="left" aria-hidden="true"></span>` +
             `<span class="roll-note-label">${esc(label)}</span>` +
             `<span class="roll-note-handle right" data-resize="right" aria-hidden="true"></span>` +
@@ -501,8 +515,8 @@ export function renderRoll(g: Grid): string {
         .join("");
 
       return (
-        `<div class="roll-row" data-row-pitch="${pitch}">` +
-        `<button type="button" class="pitch${scaleCls}${isBlack ? " is-black" : ""}" data-audition="${pitch}" title="Audition ${esc(label)}">${esc(label)}</button>` +
+        `<div class="roll-row${isC ? " is-c" : ""}${isBlack ? " is-black-row" : ""}" data-row-pitch="${pitch}">` +
+        `<button type="button" class="pitch${scaleCls}${isBlack ? " is-black" : ""}${isC ? " is-c" : ""}" tabindex="-1" data-audition="${pitch}" title="Audition ${esc(label)}">${esc(label)}</button>` +
         `<div class="roll-lane" data-pitch="${pitch}" data-page-start="${pageStart}" data-page-ticks="${pageTicks}">` +
         `<div class="roll-cells">${cells}</div>` +
         `<div class="roll-notes-layer">${ghosts}${notesInRow}</div>` +
@@ -511,24 +525,37 @@ export function renderRoll(g: Grid): string {
     })
     .join("");
 
-  // Velocity stems lane (interactive click + drag ramp gesture)
-  const velStems = c.notes
+  // Velocity stems lane (chord fan-out for notes sharing a beat + cross-link to notes)
+  const visibleVelNotes = c.notes
     .map((n, idx) => ({ idx, n }))
-    .filter(({ n }) => n.tick >= pageStart && n.tick < pageEnd)
+    .filter(({ n }) => n.tick >= pageStart && n.tick < pageEnd);
+  const tickGroups = new Map<number, Array<{ idx: number; n: Note }>>();
+  for (const item of visibleVelNotes) {
+    const arr = tickGroups.get(item.n.tick) ?? [];
+    arr.push(item);
+    tickGroups.set(item.n.tick, arr);
+  }
+  const velStems = visibleVelNotes
     .map(({ idx, n }) => {
+      const grp = tickGroups.get(n.tick) ?? [];
+      const orderInGrp = grp.findIndex((x) => x.idx === idx);
       const leftPct = ((n.tick - pageStart) / pageTicks) * 100;
+      const rawFan = grp.length > 1 ? Math.round((orderInGrp - (grp.length - 1) / 2) * 5) : 0;
+      const fanOffsetPx = leftPct < 1 ? (grp.length > 1 ? 3 + orderInGrp * 5 : 3) : rawFan;
       const heightPct = Math.max(6, Math.round((n.velocity / 127) * 100));
       const isSel = selectedNotes.has(idx);
+      const pName = spellPitchInKey(n.pitch, key, mode);
       return (
-        `<div class="vel-stem${isSel ? " selected" : ""}" data-vel-note="${idx}" style="left:${leftPct.toFixed(2)}%;height:${heightPct}%" title="Vel ${n.velocity}">` +
+        `<div class="vel-stem${isSel ? " selected" : ""}" data-vel-note="${idx}" data-vel-pitch="${n.pitch}"${grp.length > 1 ? ` data-chord-count="${grp.length}"` : ""} ` +
+        `style="left:calc(${leftPct.toFixed(2)}% + ${fanOffsetPx}px);height:${heightPct}%" ` +
+        `title="${esc(pName)} · Vel ${n.velocity}" aria-label="${esc(pName)} velocity ${n.velocity}">` +
         `<span class="vel-head"></span></div>`
       );
     })
     .join("");
 
-  const playheadEl = phPct >= 0
-    ? `<div class="roll-playhead" style="left:${phPct.toFixed(2)}%" aria-hidden="true"></div>`
-    : "";
+  const playheadStyle = phPct >= 0 ? `style="left:${phPct.toFixed(2)}%"` : `hidden style="left:0%"`;
+  const playheadEl = `<div class="roll-playhead" ${playheadStyle} aria-hidden="true"></div>`;
 
   return (
     contextHeader +
@@ -543,12 +570,14 @@ export function renderRoll(g: Grid): string {
     `</div>` +
     `<div class="roll-body" role="grid" aria-label="Piano roll note grid">` +
     `${rowsHtml}` +
+    `<div class="roll-body-playhead-rail" aria-hidden="true">${playheadEl}</div>` +
     `<div class="roll-marquee" hidden></div>` +
-    `</div>` +
+    `<div class="roll-drag-hud" hidden aria-live="off"></div>` +
     `</div>` +
     `<div class="roll-vel-wrap" role="region" aria-label="Velocity lane (drag across stems to ramp velocity)">` +
     `<span class="roll-vel-label">Vel<small>Ramp</small></span>` +
-    `<div class="roll-vel-lane" data-page-start="${pageStart}" data-page-ticks="${pageTicks}">${velStems}</div>` +
+    `<div class="roll-vel-lane" data-page-start="${pageStart}" data-page-ticks="${pageTicks}">${velStems}${playheadEl}</div>` +
+    `</div>` +
     `</div>`
   );
 }
@@ -681,11 +710,15 @@ export function bindRoll(
   });
 
   // Change/input handlers for fold, snap, ghost, edge policy, numeric inspector, and previewable quantize controls
+  let formUpdating = false;
   const onFormUpdate = (e: Event) => {
+    if (formUpdating) return;
     const el = e.target as HTMLInputElement | HTMLSelectElement | null;
     if (!el || !el.id) return;
     const g = getGrid();
     if (!g) return;
+    formUpdating = true;
+    try {
 
     if (el.id === "roll-fold") {
       cb.onStateChange?.({ foldMode: el.value as PitchFoldMode });
@@ -725,6 +758,9 @@ export function bindRoll(
       });
       applyNotes(g.clip, next, g.edgePolicy ?? "clamp", "Updated note numerically");
     }
+    } finally {
+      formUpdating = false;
+    }
   };
   document.addEventListener("input", onFormUpdate);
   document.addEventListener("change", onFormUpdate);
@@ -750,6 +786,11 @@ export function bindRoll(
       const baseNotes = g.clip.notes.map((n) => ({ ...n }));
       let latestNotes = baseNotes;
 
+      const directStem = target.closest<HTMLElement>(".vel-stem");
+      const directIdx = directStem ? Number(directStem.dataset.velNote) : -1;
+      if (directIdx >= 0 && baseNotes[directIdx]) {
+        cb.onStateChange?.({ selectedNotes: new Set([directIdx]) });
+      }
       const updateRamp = (ev: PointerEvent) => {
         const curVel = Math.max(1, Math.min(127, Math.round((1 - (ev.clientY - rect.top) / Math.max(1, rect.height)) * 127)));
         const x1 = Math.min(startX, ev.clientX);
@@ -757,8 +798,9 @@ export function bindRoll(
         const isSingle = x2 - x1 < 6;
         const t1 = pageStart + ((x1 - rect.left) / Math.max(1, rect.width)) * pageTicks;
         const t2 = pageStart + ((x2 - rect.left) / Math.max(1, rect.width)) * pageTicks;
-        latestNotes = baseNotes.map((n) => {
+        latestNotes = baseNotes.map((n, i) => {
           if (isSingle) {
+            if (directIdx >= 0) return i === directIdx ? { ...n, velocity: curVel } : n;
             if (Math.abs(n.tick - t1) <= g.step * 0.6) return { ...n, velocity: curVel };
             return n;
           }
@@ -778,14 +820,31 @@ export function bindRoll(
         });
       };
       updateRamp(e);
-      const onMove = (ev: PointerEvent) => updateRamp(ev);
-      const onUp = () => {
+      let cancelled = false;
+      const cleanup = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("keydown", onKey);
+      };
+      const onMove = (ev: PointerEvent) => updateRamp(ev);
+      const onCancel = () => {
+        cancelled = true;
+        cleanup();
+        cb.onStateChange?.({});
+      };
+      const onKey = (ev: KeyboardEvent) => {
+        if (ev.key === "Escape") { ev.preventDefault(); onCancel(); }
+      };
+      const onUp = () => {
+        cleanup();
+        if (cancelled) return;
         applyNotes(g.clip, latestNotes, "clamp", "Adjusted note velocities");
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("keydown", onKey);
       return;
     }
 
@@ -849,6 +908,18 @@ export function bindRoll(
       let deltaTicks = 0;
       let deltaPitch = 0;
 
+      const hud = wrap.querySelector<HTMLElement>(".roll-drag-hud");
+      const origLeft = noteEl.style.left;
+      const origWidth = noteEl.style.width;
+      const meter = new MeterMap(g.project?.timeSignatures ?? [{ tick: 0, numerator: 4, denominator: 4 }]);
+      const showHud = (p: number, tk: number, dur: number) => {
+        if (!hud) return;
+        const bb = meter.barBeatAt(g.clip.startTick + Math.max(0, tk));
+        hud.textContent = `${spellPitchInKey(p, g.key ?? "C", g.mode ?? "major")} · B${bb.bar}:${bb.beat} · ${Math.max(0, tk)}t · Len ${dur}t`;
+        hud.hidden = false;
+      };
+      let cancelled = false;
+
       const onMove = (ev: PointerEvent) => {
         if (!dragged && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) return;
         dragged = true;
@@ -859,28 +930,46 @@ export function bindRoll(
 
         if (resizeSide === "right") {
           const newDur = Math.max(unit, note.durationTicks + deltaTicks);
-          noteEl.style.width = `${Math.max(2, (newDur / pageTicks) * 100)}%`;
+          noteEl.style.width = `${Math.max(1.25, (newDur / pageTicks) * 100)}%`;
+          showHud(note.pitch, note.tick, newDur);
         } else if (resizeSide === "left") {
           const newTick = Math.max(0, Math.min(note.tick + note.durationTicks - Math.max(1, unit), note.tick + deltaTicks));
           const newDur = note.tick + note.durationTicks - newTick;
           noteEl.style.left = `${((newTick - pageStart) / pageTicks) * 100}%`;
-          noteEl.style.width = `${Math.max(2, (newDur / pageTicks) * 100)}%`;
+          noteEl.style.width = `${Math.max(1.25, (newDur / pageTicks) * 100)}%`;
+          showHud(note.pitch, newTick, newDur);
         } else {
           const dxPx = (deltaTicks / pageTicks) * laneRect.width;
           const dyPx = -deltaPitch * rowHeight;
           wrap.querySelectorAll<HTMLElement>(".roll-note.selected").forEach((el) => {
             el.style.transform = `translate3d(${dxPx}px, ${dyPx}px, 0)`;
           });
+          showHud(Math.max(0, Math.min(127, note.pitch + deltaPitch)), Math.max(0, note.tick + deltaTicks), note.durationTicks);
         }
       };
 
-      const onUp = () => {
+      const cleanup = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("keydown", onKey);
+        if (hud) hud.hidden = true;
         wrap.querySelectorAll<HTMLElement>(".roll-note.selected").forEach((el) => {
           el.style.transform = "";
         });
-        if (!dragged) return; // Short click only selected/auditioned; never inserts duplicate!
+      };
+      const onCancel = () => {
+        cancelled = true;
+        noteEl.style.left = origLeft;
+        noteEl.style.width = origWidth;
+        cleanup();
+      };
+      const onKey = (ev: KeyboardEvent) => {
+        if (ev.key === "Escape") { ev.preventDefault(); onCancel(); }
+      };
+      const onUp = () => {
+        cleanup();
+        if (cancelled || !dragged) return; // Short click only selected/auditioned; never inserts duplicate!
         const nextNotes = g.clip.notes.map((n, i) => {
           if (resizeSide === "right" && i === idx) {
             return { ...n, durationTicks: Math.max(1, n.durationTicks + deltaTicks) };
@@ -908,6 +997,8 @@ export function bindRoll(
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("keydown", onKey);
       return;
     }
 
@@ -932,10 +1023,19 @@ export function bindRoll(
         marquee.style.width = `${width}px`;
         marquee.style.height = `${height}px`;
       };
-      const onUp = (ev: PointerEvent) => {
+      const cleanup = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("keydown", onKey);
         marquee.hidden = true;
+      };
+      const onCancel = () => cleanup();
+      const onKey = (ev: KeyboardEvent) => {
+        if (ev.key === "Escape") { ev.preventDefault(); onCancel(); }
+      };
+      const onUp = (ev: PointerEvent) => {
+        cleanup();
         const rx1 = Math.min(x0, ev.clientX);
         const rx2 = Math.max(x0, ev.clientX);
         const ry1 = Math.min(y0, ev.clientY);
@@ -951,6 +1051,8 @@ export function bindRoll(
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("keydown", onKey);
       return;
     }
 
@@ -968,6 +1070,27 @@ export function bindRoll(
       const startX = e.clientX;
       playNote(pitch, g.velocity, g.track);
 
+      const hud = wrap.querySelector<HTMLElement>(".roll-drag-hud");
+      const notesLayer = laneEl.querySelector<HTMLElement>(".roll-notes-layer");
+      const meter = new MeterMap(g.project?.timeSignatures ?? [{ tick: 0, numerator: 4, denominator: 4 }]);
+      let previewEl: HTMLElement | null = null;
+      let cancelled = false;
+      const updatePreview = () => {
+        if (notesLayer) {
+          if (!previewEl) {
+            previewEl = document.createElement("div");
+            previewEl.className = "roll-note is-preview";
+            notesLayer.appendChild(previewEl);
+          }
+          previewEl.style.left = `${((startTick - pageStart) / pageTicks) * 100}%`;
+          previewEl.style.width = `${Math.max(1.25, (curDur / pageTicks) * 100)}%`;
+        }
+        if (hud) {
+          const bb = meter.barBeatAt(g.clip.startTick + startTick);
+          hud.textContent = `Draw ${spellPitchInKey(pitch, g.key ?? "C", g.mode ?? "major")} · B${bb.bar}:${bb.beat} · Len ${curDur}t`;
+          hud.hidden = false;
+        }
+      };
       const onMove = (ev: PointerEvent) => {
         if (!dragged && Math.abs(ev.clientX - startX) < 6) return;
         dragged = true;
@@ -975,10 +1098,24 @@ export function bindRoll(
         const endTick = pxToTick(ev.clientX);
         const snappedEnd = u > 1 ? Math.ceil(endTick / u) * u : Math.round(endTick);
         curDur = Math.max(Math.max(60, u), snappedEnd - startTick);
+        updatePreview();
       };
-      const onUp = () => {
+      const cleanup = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("keydown", onKey);
+        previewEl?.remove();
+        previewEl = null;
+        if (hud) hud.hidden = true;
+      };
+      const onCancel = () => { cancelled = true; cleanup(); };
+      const onKey = (ev: KeyboardEvent) => {
+        if (ev.key === "Escape") { ev.preventDefault(); onCancel(); }
+      };
+      const onUp = () => {
+        cleanup();
+        if (cancelled) return;
         const newNote: Note = {
           tick: startTick,
           durationTicks: curDur,
@@ -989,10 +1126,30 @@ export function bindRoll(
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("keydown", onKey);
     }
   });
 
-  // Keyboard cell toggle (Enter/Space), Alt+Arrow move, Alt+Shift+Arrow resize, nudges & deletion
+  // Cross-highlight velocity stems <-> note bars on hover
+  const setLinkedNote = (idxStr: string | undefined, on: boolean) => {
+    if (!idxStr) return;
+    document.querySelectorAll<HTMLElement>(`.roll-note[data-roll-note="${idxStr}"], .vel-stem[data-vel-note="${idxStr}"]`).forEach((el) => {
+      el.classList.toggle("is-linked", on);
+    });
+  };
+  document.addEventListener("pointerover", (e) => {
+    const t = e.target as HTMLElement | null;
+    const el = t?.closest<HTMLElement>(".roll-note[data-roll-note], .vel-stem[data-vel-note]");
+    if (el) setLinkedNote(el.dataset.rollNote ?? el.dataset.velNote, true);
+  });
+  document.addEventListener("pointerout", (e) => {
+    const t = e.target as HTMLElement | null;
+    const el = t?.closest<HTMLElement>(".roll-note[data-roll-note], .vel-stem[data-vel-note]");
+    if (el) setLinkedNote(el.dataset.rollNote ?? el.dataset.velNote, false);
+  });
+
+  // Keyboard cell toggle (Enter/Space), roving Arrow navigation, Alt+Arrow move, Alt+Shift+Arrow resize, nudges & deletion
   document.addEventListener("keydown", (e) => {
     const target = e.target as HTMLElement | null;
     if (!target || !target.closest(".roll-wrap")) return;
@@ -1040,6 +1197,29 @@ export function bindRoll(
         (n) => n.pitch === pitch && n.tick <= tick && n.tick + n.durationTicks > tick,
       );
       if (idx >= 0) activeSel.add(idx);
+    }
+    // Plain Arrow keys when no note is selected move roving keyboard focus across cells (native Tab exits grid)
+    if (!activeSel.size && cellEl && !e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+      e.preventDefault();
+      const wrap = cellEl.closest<HTMLElement>(".roll-wrap");
+      if (!wrap) return;
+      const rowsEls = [...wrap.querySelectorAll<HTMLElement>(".roll-row")];
+      const curRow = cellEl.closest<HTMLElement>(".roll-row");
+      const rIdx = curRow ? rowsEls.indexOf(curRow) : -1;
+      const cIdx = Number(cellEl.dataset.col ?? 0);
+      let nr = rIdx;
+      let nc = cIdx;
+      if (e.key === "ArrowLeft") nc = Math.max(0, cIdx - 1);
+      else if (e.key === "ArrowRight") nc = Math.min(15, cIdx + 1);
+      else if (e.key === "ArrowUp") nr = Math.max(0, rIdx - 1);
+      else if (e.key === "ArrowDown") nr = Math.min(rowsEls.length - 1, rIdx + 1);
+      const nextCell = rowsEls[nr]?.querySelector<HTMLElement>(`[data-cell][data-col="${nc}"]`);
+      if (nextCell) {
+        wrap.querySelectorAll<HTMLElement>('[data-cell][tabindex="0"]').forEach((el) => { el.tabIndex = -1; });
+        nextCell.tabIndex = 0;
+        nextCell.focus();
+      }
+      return;
     }
     if (!activeSel.size) return;
 

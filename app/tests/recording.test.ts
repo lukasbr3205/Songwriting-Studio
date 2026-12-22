@@ -4,9 +4,11 @@ import { encodeWav } from "../src/audio/wav.ts";
 import { projectEventProvider } from "../src/audio/events.ts";
 import { Transport, type TransportEvent } from "../src/audio/transport.ts";
 import { MeterMap, TempoMap } from "../src/audio/tempo.ts";
-import { newProject, parseProject, type AudioClip } from "../src/storage/project.ts";
-import { takeTrack, waveform } from "../src/studio/recording.ts";
+import { defaultProjectMixer, newProject, parseProject, type AudioClip } from "../src/storage/project.ts";
+import { loopPassWriter, takeTrack, waveform } from "../src/studio/recording.ts";
 import { samples } from "../src/audio/webAudioSink.ts";
+import { renderMixerConsole } from "../src/studio/mixerConsole.ts";
+import { renderTakeCompPanel } from "../src/studio/takeComping.ts";
 
 function song() {
   const p = newProject("demo");
@@ -96,4 +98,41 @@ test("waveform respects the clip's source offset and flags missing samples", () 
     clip.offsetSeconds = 2.25;
     assert.match(waveform(clip,p),/M0 12V12/);
   } finally { samples.clear(); }
+});
+
+test("Retry Save resumes from the failed loop pass without duplicating earlier takes", async () => {
+  const save = loopPassWriter();
+  const attempts: number[] = [];
+  const write = async (pass: number) => {
+    attempts.push(pass);
+    if (attempts.length === 2) throw new Error("Storage full");
+  };
+  await assert.rejects(save([1, 2, 3], write), /Storage full/);
+  await save([1, 2, 3], write);
+  assert.deepEqual(attempts, [1, 2, 2, 3]);
+});
+
+test("Takes and Mixer follow group mute, solo isolation and return-only playback", () => {
+  const p = song();
+  const take = p.tracks[0];
+  take.outputBus = "group";
+  p.mixer = defaultProjectMixer();
+  p.mixer.group!.mute = true;
+  const panel = () => renderTakeCompPanel(take, new Set(), undefined, p);
+  const mixer = () => renderMixerConsole(p, take.id);
+  assert.match(panel(), /Group muted/);
+  assert.match(mixer(), /0\/1 active/);
+  p.mixer.group!.mute = false;
+  p.mixer.room!.solo = true;
+  assert.match(panel(), /Returns only/);
+  assert.match(mixer(), /1\/1 active/);
+  p.mixer.room!.solo = false;
+  const other = takeTrack(p, 240, 1, "Take 2", "other");
+  other.solo = true;
+  p.tracks.push(other);
+  assert.match(panel(), /Not soloed/);
+  take.soloIsolate = true;
+  assert.doesNotMatch(panel(), /Not soloed/);
+  assert.match(mixer(), /2\/2 active/);
+  assert.match(mixer(), /Reset clip indicator for Take 1/);
 });

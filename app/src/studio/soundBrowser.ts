@@ -12,6 +12,7 @@ export interface SoundBrowserItem {
 }
 
 export type AuditionPhrase = "arpeggio" | "strum" | "riff" | "sustained";
+export type SoundTargetTrackKind = "midi" | "chord" | "drum" | "audio";
 
 export interface SoundBrowserAbState {
   originalId: string;
@@ -62,6 +63,13 @@ export const AUDITION_PHRASE_OPTIONS: readonly { id: AuditionPhrase; label: stri
   { id: "sustained", label: "Sustained Note" },
 ] as const;
 
+const TRACK_KIND_LABELS: Record<SoundTargetTrackKind, string> = {
+  midi: "Instrument",
+  chord: "Chords",
+  drum: "Drums",
+  audio: "Audio",
+};
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -76,14 +84,32 @@ function normalizeCategory(category: string): string {
   return trimmed.length > 0 ? trimmed : "All";
 }
 
+function isItemCompatibleWithTrack(
+  item: Pick<SoundBrowserItem, "isDrum">,
+  activeTrackName?: string,
+  activeTrackKind?: SoundTargetTrackKind | null,
+): boolean {
+  if (!activeTrackName?.trim()) return false;
+  if (!activeTrackKind) return true;
+  if (activeTrackKind === "audio") return false;
+  return Boolean(item.isDrum) === (activeTrackKind === "drum");
+}
+
+function shortTrackLabel(trackName: string, maxLen = 16): string {
+  const clean = trackName.trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1)}…`;
+}
+
 export function filterSounds(
   items: readonly SoundBrowserItem[],
   state: SoundBrowserState,
 ): SoundBrowserItem[] {
   const activeCat = normalizeCategory(state.category).toLowerCase();
-  const filterByCategory = activeCat !== "all";
   const favSet = state.favoritesOnly ? new Set(state.favorites ?? []) : null;
   const recentOrder = state.recentsOnly ? new Map((state.recentIds ?? []).map((id, idx) => [id, idx])) : null;
+  // Favorites and Recent are top-level views; do not silently intersect with a stale category tab.
+  const filterByCategory = activeCat !== "all" && !favSet && !recentOrder;
   const styleDef = state.styleTag && state.styleTag !== "all"
     ? SOUND_STYLE_FILTERS.find((s) => s.id === state.styleTag)
     : undefined;
@@ -140,15 +166,16 @@ function renderCard(
   isSelected: boolean,
   isFavorite: boolean,
   activeTrackName?: string,
+  activeTrackKind?: SoundTargetTrackKind | null,
 ): string {
   const safeId = escapeHtml(item.id);
   const safeLabel = escapeHtml(item.label);
   const safeCategory = escapeHtml(item.category);
   const safeDesc = escapeHtml(item.description);
-  const safeTrackSuffix =
-    activeTrackName && activeTrackName.trim().length > 0
-      ? ` on ${escapeHtml(activeTrackName.trim())}`
-      : " on current track";
+  const trimmedTrack = activeTrackName?.trim() ?? "";
+  const safeTrackSuffix = trimmedTrack.length > 0 ? ` on ${escapeHtml(trimmedTrack)}` : " on current track";
+  const compatible = isItemCompatibleWithTrack(item, trimmedTrack, activeTrackKind);
+  const targetKindLabel = activeTrackKind ? TRACK_KIND_LABELS[activeTrackKind] : "";
 
   const tags = (item.tags ?? [])
     .map((tag) => tag.trim())
@@ -163,8 +190,14 @@ function renderCard(
       : "";
 
   const activeBadgeHtml = isActive
-    ? `<span class="sb-active-badge" aria-label="Active instrument on track"><span class="sb-active-dot" aria-hidden="true"></span>Active</span>`
+    ? `<span class="sb-active-badge" aria-label="Applied on ${escapeHtml(trimmedTrack || "current track")}"><span class="sb-active-dot" aria-hidden="true"></span>Applied</span>`
     : "";
+
+  const applyButtonHtml = compatible
+    ? `<button type="button" class="sb-btn sb-btn-use${isActive ? " is-current" : ""}" data-act="ss-use-instrument" data-instrument="${safeId}" aria-label="${isActive ? "Applied" : "Apply"} ${safeLabel}${safeTrackSuffix}" title="${isActive ? `Currently applied on ${escapeHtml(trimmedTrack || "active track")}` : `Apply ${safeLabel}${safeTrackSuffix}`}">${isActive ? "✓ Applied" : trimmedTrack ? `Apply to ${escapeHtml(shortTrackLabel(trimmedTrack))}` : "Apply to Track"}</button>`
+    : `<button type="button" class="sb-btn sb-btn-use is-incompatible" disabled title="${trimmedTrack ? `${escapeHtml(trimmedTrack)} is a ${escapeHtml(targetKindLabel || "different")} track — use + New track` : "No active track — use + New track"}">New track only</button>`;
+
+  const addButtonClass = compatible ? "sb-btn sb-btn-add" : "sb-btn sb-btn-add sb-btn-add--primary";
 
   return `<article class="sb-card${isActive ? " is-active" : ""}${isSelected ? " is-selected" : ""}${item.isDrum ? " is-drum" : ""}" data-instrument-card="${safeId}" data-category="${safeCategory}">
   <div class="sb-card-head">
@@ -180,8 +213,8 @@ function renderCard(
   <div class="sb-card-actions">
     <button type="button" class="sb-btn sb-btn-audition" data-act="ss-audition" data-instrument="${safeId}" aria-label="Audition ${safeLabel}">▶ Audition</button>
     <button type="button" class="sb-btn sb-btn-compare" data-act="sb-ab-start" data-instrument="${safeId}" aria-label="A/B compare ${safeLabel} against current track sound">A/B</button>
-    <button type="button" class="sb-btn sb-btn-use${isActive ? " is-current" : ""}" data-act="ss-use-instrument" data-instrument="${safeId}" aria-label="Use ${safeLabel}${safeTrackSuffix}">Use on Track</button>
-    <button type="button" class="sb-btn sb-btn-add" data-act="ss-add-instrument" data-instrument="${safeId}" aria-label="Create new track with ${safeLabel}">+ New Track</button>
+    ${applyButtonHtml}
+    <button type="button" class="${addButtonClass}" data-act="ss-add-instrument" data-instrument="${safeId}" aria-label="Create new track with ${safeLabel}">+ New track</button>
   </div>
 </article>`;
 }
@@ -191,6 +224,7 @@ export function renderSoundBrowser(
   state: SoundBrowserState,
   activeInstrumentId?: string,
   activeTrackName?: string,
+  activeTrackKind?: SoundTargetTrackKind | null,
 ): string {
   const activeCategory = normalizeCategory(state.category);
   const activeCategoryLower = activeCategory.toLowerCase();
@@ -214,10 +248,13 @@ export function renderSoundBrowser(
     : "";
 
   const trimmedTrack = activeTrackName?.trim() ?? "";
+  const kindSuffix = activeTrackKind
+    ? ` <span class="sb-track-kind">${escapeHtml(TRACK_KIND_LABELS[activeTrackKind])}</span>`
+    : "";
   const trackBadgeHtml =
     trimmedTrack.length > 0
-      ? `<span class="sb-track-chip" title="Target track: ${escapeHtml(trimmedTrack)}">Track: <strong>${escapeHtml(trimmedTrack)}</strong></span>`
-      : "";
+      ? `<span class="sb-track-chip" title="Apply actions update ${escapeHtml(trimmedTrack)}">Target: <strong>${escapeHtml(trimmedTrack)}</strong>${kindSuffix}</span>`
+      : `<span class="sb-track-chip is-none">Target: <strong>New track</strong></span>`;
 
   const pillsHtml = SOUND_BROWSER_CATEGORIES.map((category) => {
     const key = category.toLowerCase();
@@ -240,13 +277,18 @@ export function renderSoundBrowser(
   ).join("");
 
   const ab = state.abCompare;
+  const candidateItem = ab ? items.find((i) => i.id === ab.candidateId) : undefined;
+  const abCompatible = candidateItem ? isItemCompatibleWithTrack(candidateItem, trimmedTrack, activeTrackKind) : true;
   const labelFor = (id: string) => items.find((i) => i.id === id)?.label ?? id;
+  const abCommitLabel = abCompatible
+    ? (trimmedTrack ? `Apply B to ${shortTrackLabel(trimmedTrack)}` : "Apply B")
+    : "Create track with B";
   const abBarHtml = ab
     ? `<div class="sb-ab-bar" role="status">
-        <span class="sb-ab-label">A/B Compare (arrangement untouched):</span>
+        <span class="sb-ab-label">A/B Compare (song untouched):</span>
         <button type="button" class="sb-btn${ab.active === "A" ? " is-current" : ""}" data-act="sb-ab-slot" data-slot="A" aria-pressed="${ab.active === "A" ? "true" : "false"}">A: ${escapeHtml(labelFor(ab.originalId))}</button>
         <button type="button" class="sb-btn${ab.active === "B" ? " is-current" : ""}" data-act="sb-ab-slot" data-slot="B" aria-pressed="${ab.active === "B" ? "true" : "false"}">B: ${escapeHtml(labelFor(ab.candidateId))}</button>
-        <button type="button" class="sb-btn sb-btn-use" data-act="sb-ab-commit">Assign B</button>
+        <button type="button" class="sb-btn sb-btn-use" data-act="sb-ab-commit">${escapeHtml(abCommitLabel)}</button>
         <button type="button" class="sb-btn" data-act="sb-ab-cancel">Done</button>
       </div>`
     : "";
@@ -262,6 +304,7 @@ export function renderSoundBrowser(
               state.selectedId === item.id,
               favSet.has(item.id),
               activeTrackName,
+              activeTrackKind,
             ),
           )
           .join("")}</div>`
@@ -269,7 +312,7 @@ export function renderSoundBrowser(
   <p class="sb-empty-title">No studio sounds match${state.query.trim() ? ` &ldquo;${escapeHtml(state.query.trim())}&rdquo;` : " this filter"}.</p>
   <div class="sb-empty-actions">
     <button type="button" class="sb-btn sb-btn-reset" data-act="sb-category" data-category="All">Show All Sounds</button>
-    <button type="button" class="sb-btn sb-btn-ai" data-act="ss-open">✨ Ask AI Smart Search</button>
+    <button type="button" class="sb-btn sb-btn-ai" data-act="ss-open">Search Tones &amp; Lessons</button>
   </div>
 </div>`;
 
@@ -277,12 +320,12 @@ export function renderSoundBrowser(
   <header class="sb-header">
     <div class="sb-header-top">
       <div class="sb-title-group">
+        ${trackBadgeHtml}
         <span class="sb-count-badge">${escapeHtml(totalLabel)}</span>
         ${matchCountHtml}
-        ${trackBadgeHtml}
       </div>
       <div class="sb-header-controls">
-        <label class="sb-search-wrap" for="sound-browser-search">
+        <div class="sb-search-wrap">
           <span class="sb-search-icon" aria-hidden="true">⌕</span>
           <input
             type="search"
@@ -294,7 +337,12 @@ export function renderSoundBrowser(
             autocomplete="off"
             spellcheck="false"
           />
-        </label>
+          ${
+            state.query.trim().length > 0
+              ? `<button type="button" class="sb-search-clear" data-act="sb-clear-search" aria-label="Clear sound search" title="Clear search">✕</button>`
+              : ""
+          }
+        </div>
         <div class="sb-audition-nav" role="group" aria-label="Audition navigation">
           <button type="button" class="sb-btn" data-act="sb-audition-prev" title="Audition previous sound with same phrase" aria-label="Previous sound">◀ Prev</button>
           <select id="sb-phrase" class="sb-phrase-select" aria-label="Audition phrase">${phraseOptsHtml}</select>

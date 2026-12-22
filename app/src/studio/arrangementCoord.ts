@@ -197,7 +197,9 @@ export interface RulerBarMark {
   readonly px: number;
   readonly widthPx: number;
   readonly meterChange?: string;
+  readonly showLabel?: boolean;
   readonly beats: readonly { beat: number; tick: number; px: number }[];
+  readonly subdivisions?: readonly number[];
 }
 
 /**
@@ -210,6 +212,8 @@ export function computeRulerBars(
 ): RulerBarMark[] {
   const marks: RulerBarMark[] = [];
   const showBeats = coord.pxPerBeat >= 22;
+  const showSubs = coord.pxPerBeat >= 64;
+  const barStep = coord.pxPerBeat < 11 ? 4 : coord.pxPerBeat < 17 ? 2 : 1;
   let bar = 1;
   while (true) {
     const tick = coord.meter.tickOfBar(bar);
@@ -218,11 +222,20 @@ export function computeRulerBars(
     const bLen = barTicks(sig);
     const beatLen = beatTicks(sig);
     const isMeterStart = sig.tick === tick;
+    const showLabel = isMeterStart || bar === 1 || (bar - 1) % barStep === 0;
     const beats: { beat: number; tick: number; px: number }[] = [];
+    const subdivisions: number[] = [];
     if (showBeats) {
       for (let b = 2; b <= sig.numerator; b++) {
         const bTick = tick + (b - 1) * beatLen;
         if (bTick < endTick) beats.push({ beat: b, tick: bTick, px: coord.tickToPx(bTick) });
+      }
+    }
+    if (showSubs) {
+      const halfBeat = beatLen / 2;
+      for (let b = 0; b < sig.numerator; b++) {
+        const sTick = tick + b * beatLen + halfBeat;
+        if (sTick < endTick) subdivisions.push(coord.tickToPx(sTick));
       }
     }
     marks.push({
@@ -230,8 +243,10 @@ export function computeRulerBars(
       tick,
       px: coord.tickToPx(tick),
       widthPx: coord.tickToPx(bLen),
+      showLabel,
       ...(isMeterStart ? { meterChange: `${sig.numerator}/${sig.denominator}` } : {}),
       beats,
+      ...(subdivisions.length ? { subdivisions } : {}),
     });
     bar++;
     if (bar > 10000) break;

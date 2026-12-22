@@ -114,6 +114,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(120);
   await page.screenshot({ path: path.join(outDir, "melody-mobile-390.png"), fullPage: false });
+  if (!(await page.locator("#mobile-nav").isVisible())) await page.locator("#mobile-menu-btn").click();
   await page.locator('[data-view="studio"]').first().click();
   await page.waitForTimeout(120);
   await page.screenshot({ path: path.join(outDir, "studio-mobile-390.png"), fullPage: false });

@@ -217,6 +217,11 @@ interface ActiveGesture {
   marqueeAdditive?: boolean;
   // Auto-scroll rAF
   scrollRaf?: number;
+  // Cached lane geometry for O(1) drag hit-testing & highlighting
+  cachedLanes?: { laneEl: HTMLElement; trackId: string; trackIndex: number; top: number; bottom: number }[];
+  cachedLaneH?: number;
+  cachedScrollTop?: number;
+  highlightedLanes?: Set<HTMLElement>;
 }
 
 export interface TimelineGestureHandle {
@@ -312,18 +317,37 @@ export function attachTimelineGestures(
     if (!gesture) return false;
     const g = gesture;
     gesture = null;
-    if (g.moved) cancelledPointer = g.pointerId;
+    if (g.moved) {
+      cancelledPointer = g.pointerId;
+      suppressReleaseClick();
+    }
     clearVisuals(g);
     cb.onStatus("Edit cancelled");
     return true;
   }
 
-  function findLaneAtY(scroller: HTMLElement, clientY: number): { laneEl: HTMLElement; trackId: string; trackIndex: number } | null {
-    const lanes = scroller.querySelectorAll<HTMLElement>(".lane");
+  function ensureLaneCache(g: ActiveGesture) {
+    if (g.cachedLanes) return g.cachedLanes;
+    const lanes = g.scroller.querySelectorAll<HTMLElement>(".lane");
+    const list: NonNullable<ActiveGesture["cachedLanes"]> = [];
     for (let i = 0; i < lanes.length; i++) {
       const r = lanes[i].getBoundingClientRect();
-      if (clientY >= r.top && clientY <= r.bottom) {
-        return { laneEl: lanes[i], trackId: lanes[i].dataset.track ?? "", trackIndex: i };
+      list.push({ laneEl: lanes[i], trackId: lanes[i].dataset.track ?? "", trackIndex: i, top: r.top, bottom: r.bottom });
+    }
+    g.cachedLanes = list;
+    g.cachedLaneH = list[0] ? list[0].bottom - list[0].top : 58;
+    g.cachedScrollTop = g.scroller.scrollTop;
+    g.highlightedLanes = new Set();
+    return list;
+  }
+
+  function findLaneAtY(g: ActiveGesture, clientY: number): { laneEl: HTMLElement; trackId: string; trackIndex: number } | null {
+    const lanes = ensureLaneCache(g);
+    const scrollDeltaY = g.scroller.scrollTop - (g.cachedScrollTop ?? 0);
+    const adjustedY = clientY + scrollDeltaY;
+    for (let i = 0; i < lanes.length; i++) {
+      if (adjustedY >= lanes[i].top && adjustedY <= lanes[i].bottom) {
+        return lanes[i];
       }
     }
     return null;
@@ -342,8 +366,8 @@ export function attachTimelineGestures(
     const clampedDelta = Math.max(-minOrig, snappedDelta);
     g.deltaTicks = clampedDelta;
 
-    // Determine trackDelta from pointer Y
-    const hoveredLane = findLaneAtY(g.scroller, g.lastClientY);
+    // Determine trackDelta from pointer Y (cached O(1) geometry)
+    const hoveredLane = findLaneAtY(g, g.lastClientY);
     const trackDelta = hoveredLane ? hoveredLane.trackIndex - primary.trackIndex : 0;
     g.trackDelta = trackDelta;
     g.targetTrackId = g.refs.length === 1 && hoveredLane ? hoveredLane.trackId : undefined;
@@ -360,11 +384,11 @@ export function attachTimelineGestures(
         invalidReason = "Outside track list";
         break;
       }
+      destTrackIds.add(destTrack.id);
       if (!isTrackCompatible(srcTrack.kind, destTrack.kind)) {
         invalidReason = `Cannot drop ${srcTrack.kind} clip on ${destTrack.kind} track`;
         break;
       }
-      destTrackIds.add(destTrack.id);
       if (!altKey) {
         const overlaps = findOverlaps(destTrack, r.origStartTick + clampedDelta, r.lengthTicks, movingIds);
         if (overlaps.length > 0) {
@@ -377,7 +401,7 @@ export function attachTimelineGestures(
 
     // Visual delta in pixels (pure transform, zero layout/re-render!)
     const visualDx = coord.tickToPx(clampedDelta);
-    const laneH = g.scroller.querySelector<HTMLElement>(".lane")?.getBoundingClientRect().height ?? 58;
+    const laneH = g.cachedLaneH ?? 58;
     const visualDy = trackDelta * laneH;
 
     for (const r of g.refs) {
@@ -387,12 +411,21 @@ export function attachTimelineGestures(
         r.el.style.transform = `translate3d(${visualDx}px, ${visualDy}px, 0)`;
       }
     }
-    g.scroller.querySelectorAll<HTMLElement>(".lane").forEach((l) => {
-      const id = l.dataset.track ?? "";
-      const isDest = destTrackIds.has(id);
-      l.classList.toggle("drop-ok", isDest && !invalidReason);
-      l.classList.toggle("drop-invalid", isDest && Boolean(invalidReason));
-    });
+    const prevHighlighted = g.highlightedLanes ?? new Set<HTMLElement>();
+    const nextHighlighted = new Set<HTMLElement>();
+    for (const entry of ensureLaneCache(g)) {
+      if (destTrackIds.has(entry.trackId)) {
+        nextHighlighted.add(entry.laneEl);
+        entry.laneEl.classList.toggle("drop-ok", !invalidReason);
+        entry.laneEl.classList.toggle("drop-invalid", Boolean(invalidReason));
+      }
+    }
+    for (const oldEl of prevHighlighted) {
+      if (!nextHighlighted.has(oldEl)) {
+        oldEl.classList.remove("drop-ok", "drop-invalid");
+      }
+    }
+    g.highlightedLanes = nextHighlighted;
 
     const newStart = primary.origStartTick + clampedDelta;
     const newEnd = newStart + primary.lengthTicks;
