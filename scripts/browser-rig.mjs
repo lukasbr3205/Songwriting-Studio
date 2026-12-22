@@ -82,6 +82,26 @@ try {
     await wait(".waveform");
     await live(0);
     console.log("retake then kept", await state());
+    // Audition an insert on the recorded destination, then return to a preset.
+    await p.click('[data-act="dock"][data-name="FX Rack"]');
+    await p.click('[data-act="plugin-add"]');
+    await p.fill("[data-plugin-param-num]", "-6");
+    await p.locator("[data-plugin-param-num]").blur();
+    await p.click("#record");
+    await wait("#start-take:enabled");
+    await live(1);
+    assert.equal(await p.getAttribute('[data-rig-mon="off"]', "aria-pressed"),"true");
+    await p.check("#rig-overdub");
+    assert.equal(await p.inputValue("#rig-preset"),"track");
+    await p.click('[data-rig-mon="fx"]');
+    assert.equal(await p.getAttribute('[data-rig-mon="fx"]', "aria-pressed"),"true");
+    assert.match(await p.innerText("#rig-tone-help"), /track strip and inserts/);
+    await p.selectOption("#rig-preset", "rack:clean-twin-studio");
+    assert.match(await p.innerText("#rig-tone-help"), /previews the preset/);
+    await p.selectOption("#rig-preset", "track");
+    await p.click('[data-rig-mon="off"]');
+    await p.click("#rig-close-x");
+    await live(0);
     await p.click("[data-act=save]");
     await p.waitForFunction(() =>
       document.querySelector("#status").textContent.includes("Saved locally"),

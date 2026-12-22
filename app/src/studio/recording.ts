@@ -11,6 +11,7 @@ import {
 import { bpmAt } from "../storage/project.ts";
 import type { ProjectStore } from "../storage/db.ts";
 import { WebAudioSink, samples } from "../audio/webAudioSink.ts";
+import { DeviceChainHost } from "../audio/plugin/index.ts";
 import { impulse } from "../audio/mix.ts";
 import { TempoMap, MeterMap } from "../audio/tempo.ts";
 import { Transport } from "../audio/transport.ts";
@@ -96,6 +97,45 @@ export function monitorEffects(mode: MonitorMode, preset: string): Effects | und
     if (match) return { ...match.values };
   }
   return undefined;
+}
+
+// Dedicated headphone branch. Never place inserts between inputGain and capture.
+// An overdub uses the destination strip and devices; a preset replaces that preview.
+export function buildRigMonitorChain(
+  ctx: BaseAudioContext,
+  fx: Effects,
+  target: Track | undefined,
+  bpm: number,
+) {
+  const input = ctx.createGain();
+  const output = ctx.createGain();
+  const wetBus = ctx.createGain();
+  let strip: ReturnType<typeof buildPluginChain> | undefined;
+  let devices: DeviceChainHost | undefined;
+  const dispose = () => {
+    devices?.dispose();
+    strip?.disconnect();
+    devices = undefined;
+    strip = undefined;
+    input.disconnect();
+    wetBus.disconnect();
+    output.disconnect();
+  };
+  try {
+    if (target?.fxBypass) {
+      input.connect(output);
+    } else {
+      const stripFx = target ? target.fx ?? {} : fx;
+      strip = buildPluginChain(ctx, input, wetBus, stripFx, impulse, bpm);
+      const options = { initial: target?.plugins, bpm, liveInput: true };
+      devices = new DeviceChainHost(ctx, wetBus, output, options);
+    }
+    const unavailable = devices?.getProcessors().filter(p => p.unavailableReason).length ?? 0;
+    return { input, output, dispose, unavailable };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
 }
 
 export interface RigPrefs {
@@ -461,6 +501,7 @@ export function takeTrack(
   name: string,
   audioId: string,
   fx?: Effects,
+  insertSource?: Track,
 ): Track {
   const clip = makeAudioClip(p, startTick, seconds, audioId);
   return {
@@ -473,7 +514,11 @@ export function takeTrack(
     mute: false,
     solo: false,
     color: "#f19b93",
-    ...(fx && Object.keys(fx).length ? { fx } : {}),
+    ...(fx && Object.keys(fx).length ? { fx: { ...fx } } : {}),
+    ...(insertSource?.plugins?.length ? {
+      plugins: insertSource.plugins.map(p => ({ ...structuredClone(p), instanceId: crypto.randomUUID() })),
+    } : {}),
+    ...(insertSource?.fxBypass ? { fxBypass: true } : {}),
     clips: [clip],
   };
 }
@@ -495,6 +540,7 @@ function canOverdubOnTrack(
 export interface AddTakeOptions {
   targetTrackId?: string;
   fx?: Effects;
+  insertSource?: Track;
   parentTrackId?: string;
   compGroupId?: string;
   passNumber?: number;
@@ -568,7 +614,7 @@ export async function addTake(
         liveTarget.clips.push(clip);
         liveTarget.clips.sort((a, b) => a.startTick - b.startTick);
       } else {
-        const fallback = takeTrack(song, tick, buffer.duration, name, id, opts?.fx);
+        const fallback = takeTrack(song, tick, buffer.duration, name, id, opts?.fx, opts?.insertSource);
         fallback.clips = [clip];
         if (opts?.compGroupId) fallback.compGroupId = opts.compGroupId;
         createdTrackId = fallback.id;
@@ -588,7 +634,7 @@ export async function addTake(
     return { trackId: createdTrackId, clipId: clip.id, audioId: id };
   }
 
-  const track = takeTrack(p, tick, buffer.duration, name, id, opts?.fx);
+  const track = takeTrack(p, tick, buffer.duration, name, id, opts?.fx, opts?.insertSource);
   if (!clip.parentTrackId) clip.parentTrackId = opts?.parentTrackId ?? track.id;
   track.clips = [clip];
   if (opts?.compGroupId) track.compGroupId = opts.compGroupId;
@@ -936,6 +982,20 @@ async function record(host: Host) {
   const latResetBtn = element<HTMLButtonElement>("rig-lat-reset");
   const latMeasureBtn = element<HTMLButtonElement>("rig-lat-measure");
   const overdubInput = element<HTMLInputElement>("rig-overdub");
+  const trackOption = new Option("Track inserts · " + (selectedTrack?.name ?? ""), "track");
+  const syncDestination = () => {
+    if (canSelectOverdub && overdubInput.checked) {
+      presetSelect.prepend(trackOption);
+      presetSelect.value = "track";
+    } else {
+      trackOption.remove();
+      presetSelect.value = rigPrefs.preset;
+    }
+  };
+  syncDestination();
+  const monitorTarget = () =>
+    overdubInput.checked && presetSelect.value === "track" ? selectedTrack : undefined;
+  let unavailable = 0;
   const start = element<HTMLButtonElement>("start-take");
   const end = element<HTMLButtonElement>("end-take");
   const retake = element<HTMLButtonElement>("retake-take");
@@ -992,6 +1052,16 @@ async function record(host: Host) {
       : granted && granted.channelCount < 2 ? "Mono (stereo requested)" : "Stereo";
     pathIn.textContent = `Input: ${selectedOpt} · ${chLabel}`;
     pathMode.textContent = rigPrefs.mode === "instrument" ? "Guitar (Hi-Z)" : "Mic";
+    const target = monitorTarget();
+    const toneHelp = element("rig-tone-help");
+    toneHelp.textContent = "Capture stays dry. " + (target
+      ? target.fxBypass
+        ? "Track effects bypassed. Live FX passes dry input."
+        : "Live FX uses the track strip and inserts before the fader." +
+          (rigPrefs.monitor === "fx" && unavailable ? " Unavailable inserts bypassed: " + unavailable + "." : "")
+      : overdubInput.checked
+        ? "Live FX previews the preset. Overdubbing keeps the destination track effects."
+        : "Live FX saves the preset as editable effects on the new track.");
     const monLabel = rigPrefs.monitor === "off" ? "Off" : rigPrefs.monitor === "dry" ? "Dry (headphones)" : "Live FX (headphones)";
     pathMon.textContent = `Monitor: ${monLabel}`;
     pathMon.classList.toggle("is-warn", rigPrefs.monitor !== "off");
@@ -1165,6 +1235,22 @@ async function record(host: Host) {
   };
 
   const activeFx = () => monitorEffects(rigPrefs.monitor, rigPrefs.preset);
+  const applyMonitor = () => {
+    try {
+      session?.setMonitor(rigPrefs.monitor, activeFx());
+    } catch (error) {
+      // Monitoring failures leave dry capture and backing playback intact.
+      rigPrefs.monitor = "off";
+      const reason = error instanceof Error ? error.message : "Invalid monitor chain";
+      host.status("Monitor off. " + reason, true);
+      showErrorCallout("Monitor off", reason, "Dismiss", hideErrorCallout);
+    }
+    for (const btn of dialog.querySelectorAll<HTMLButtonElement>("[data-rig-mon]")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.rigMon === rigPrefs.monitor));
+    }
+    monitorWarning.hidden = rigPrefs.monitor === "off";
+    updateSignalPath();
+  };
 
   const openPreview = async () => {
     if (complete || released || recording || opening) return false;
@@ -1191,6 +1277,8 @@ async function record(host: Host) {
           // Never silently reconnect a lost input.
           current.close();
           session = undefined;
+          rigPrefs.monitor = "off";
+          applyMonitor();
           start.disabled = false;
           start.textContent = "Connect Input";
           setStatus("Input disconnected — reconnect manually", "error");
@@ -1204,18 +1292,9 @@ async function record(host: Host) {
         }
       },
       buildFxChain: (ctx, opts) => {
-        const input = ctx.createGain();
-        const output = ctx.createGain();
-        const chain = buildPluginChain(ctx, input, output, opts.fx ?? {}, impulse);
-        return {
-          input,
-          output,
-          dispose: () => {
-            chain.disconnect();
-            try { input.disconnect(); } catch {}
-            try { output.disconnect(); } catch {}
-          },
-        };
+        const chain = buildRigMonitorChain(ctx, opts.fx ?? {}, monitorTarget(), bpmAt(p, startTick));
+        unavailable = chain.unavailable;
+        return chain;
       },
     });
     session = current;
@@ -1232,7 +1311,7 @@ async function record(host: Host) {
       if (current !== session) return false;
       current.setGainDb(rigPrefs.gainDb);
       current.setMonitorGainDb(rigPrefs.monitorGainDb);
-      current.setMonitor(rigPrefs.monitor, activeFx());
+      applyMonitor();
       const ctx = current.getAudioContext();
       if (!ctx) throw Error("Audio input is not ready.");
       sink = new WebAudioSink(ctx);
@@ -1349,20 +1428,14 @@ async function record(host: Host) {
   for (const btn of dialog.querySelectorAll<HTMLButtonElement>("[data-rig-mon]")) {
     btn.onclick = () => {
       rigPrefs.monitor = btn.dataset.rigMon as MonitorMode;
-      for (const b of dialog.querySelectorAll<HTMLButtonElement>("[data-rig-mon]")) {
-        b.setAttribute("aria-pressed", String(b === btn));
-      }
-      monitorWarning.hidden = rigPrefs.monitor === "off";
-      updateSignalPath();
-      session?.setMonitor(rigPrefs.monitor, activeFx());
+      applyMonitor();
     };
   }
 
   presetSelect.onchange = () => {
-    rigPrefs.preset = presetSelect.value;
-    if (rigPrefs.monitor === "fx") {
-      session?.setMonitor("fx", activeFx());
-    }
+    if (presetSelect.value !== "track") rigPrefs.preset = presetSelect.value;
+    if (rigPrefs.monitor === "fx") applyMonitor();
+    else updateSignalPath();
   };
 
   countInSelect.onchange = () => {
@@ -1503,7 +1576,9 @@ async function record(host: Host) {
 
   overdubInput.onchange = () => {
     rigPrefs.overdub = overdubInput.checked;
-    updateSignalPath();
+    syncDestination();
+    if (rigPrefs.monitor === "fx") applyMonitor();
+    else updateSignalPath();
   };
 
   discard.onclick = () => {
@@ -1662,7 +1737,8 @@ async function record(host: Host) {
           (p.tracks.filter((t) => t.kind === "audio").length + 1);
         const targetTrackId =
           canSelectOverdub && overdubInput.checked ? selectedTrack?.id : undefined;
-        const trackFx = activeFx();
+        const insertSource = rigPrefs.monitor === "fx" ? monitorTarget() : undefined;
+        const trackFx = insertSource ? insertSource.fx : activeFx();
         const recordedAt = Date.now();
         const compGroupId = activePlan.loopRecording ? "comp-" + crypto.randomUUID().slice(0, 8) : undefined;
         const offsetMs = rigPrefs.latencyMs;
@@ -1690,6 +1766,7 @@ async function record(host: Host) {
                 offsetCompensationMs: offsetMs,
                 latencySource: latSource,
                 fx: trackFx,
+                insertSource,
                 forceNewTrack: true,
                 silentStatus: true,
               });
@@ -1706,6 +1783,7 @@ async function record(host: Host) {
               offsetCompensationMs: offsetMs,
               latencySource: latSource,
               fx: trackFx,
+              insertSource,
             });
           }
         };

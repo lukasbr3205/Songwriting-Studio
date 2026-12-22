@@ -10,6 +10,14 @@ Explore the updated arrangement editor, automation, mixer, take management and i
 
 Choose **+ Track** to add an instrument. Select a chord clip and open **Guitar** to edit a voicing, then choose **Tall** to give the fretboard and picking pattern more room. On a phone, **Menu** opens navigation and file commands. **More** reveals transport options. Swipe the tool and editor rows sideways for additional actions.
 
+## Using inserts
+
+Select a track, open **FX Rack**, then choose **+ Utility Gain**. Try −6 dB, listen and toggle Bypass. The studio preset controls the channel strip. Numbered inserts run after that strip and before the fader. Resetting the strip leaves the inserts intact. A track-wide FX bypass skips both stages.
+
+For a guitar or microphone overdub, select an audio track, open **Audio Input**, check **Overdub** and choose **Track inserts** with **Live FX**. Use headphones. Monitoring starts off. The recording is dry after input gain. The monitor uses a snapshot of the destination strip and inserts without its fader or sends. Pick another monitoring preset to preview that tone instead.
+
+This checkpoint supports the internal Utility Gain device. Unknown or unsupported device versions stay saved but pass sound through unchanged, including on export. See the [plugin architecture](docs/PLUGIN-ARCHITECTURE.md) before adding a device. External WAM and desktop plugin loading remain future work.
+
 ## Sounds, melody and ear training
 
 Press **⌘K** or **Ctrl+K** to find an instrument, tone, lesson or session. Try **John Mayer Gravity**, audition the rig, then choose a Studio chord clip and open **Melody**. Use **Send to Studio Track** to add a new take. Lessons now have a quiz in both the app and workbook. Open **Ear Lab → Functional Ear** for a 15-question round.
@@ -30,12 +38,12 @@ Open **Studio Guide** in the top bar for the searchable gear reference. See [Wav
 
 ## Shared development
 
-[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/midnight-studio**, stacked on **feat/pocket-ui** in [PR #12](https://github.com/lukasbr3205/Songwriting-Studio/pull/12).
+[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/plugin-foundation**, stacked on **feat/midnight-studio** in [PR #13](https://github.com/lukasbr3205/Songwriting-Studio/pull/13).
 
 Use Node 24 with npm. Run the following from a fresh checkout.
 
 ```sh
-git clone --branch feat/midnight-studio https://github.com/lukasbr3205/Songwriting-Studio.git
+git clone --branch feat/plugin-foundation https://github.com/lukasbr3205/Songwriting-Studio.git
 cd Songwriting-Studio
 npm ci
 npm run check

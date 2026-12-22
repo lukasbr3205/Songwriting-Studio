@@ -45,6 +45,7 @@ import type {
 import { defaultProjectMixer } from "../storage/project.ts";
 import { impulse } from "./mix.ts";
 import { buildPluginChain, type PluginChainHandle } from "./plugins.ts";
+import { DeviceChainHost, type PluginInstance, type PluginParamValue } from "./plugin/index.ts";
 import {
   evaluateAutomationAtTick,
   getTrackAutomationLane,
@@ -252,6 +253,7 @@ export class TrackMixChannel {
   private dryBypass: GainNode;
   private wetGain: GainNode;
   private chain: PluginChainHandle;
+  private readonly deviceChain: DeviceChainHost;
   private fxSig: string;
   private meter: StereoMeterTap;
   private currentOutput: "master" | "group" = "master";
@@ -274,6 +276,7 @@ export class TrackMixChannel {
       inputTrimDb?: number;
       fx?: Effects;
       fxBypass?: boolean;
+      plugins?: PluginInstance[];
       outputBus?: string;
       sends?: TrackSend[];
       audible?: boolean;
@@ -313,7 +316,12 @@ export class TrackMixChannel {
     const bpm = initial.bpm ?? 120;
     this.fxSig = fxTopologySignature(initial.fx, bpm);
     this.chain = buildPluginChain(ctx, this.inputTrim, this.wetBus, (initial.fx ?? {}) as Record<string, number | string | boolean | undefined>, impulse, bpm);
-    this.wetBus.connect(this.wetGain);
+    try {
+      this.deviceChain = new DeviceChainHost(ctx, this.wetBus, this.wetGain, { bpm, initial: initial.plugins });
+    } catch (error) {
+      this.chain.disconnect();
+      throw error;
+    }
 
     this.postInsert.connect(this.fader);
     this.fader.connect(this.panner);
@@ -424,6 +432,17 @@ export class TrackMixChannel {
         bpm,
       );
     }
+    // Update extensible insert devices in place (rebuilds only this track on add/remove/reorder)
+    this.deviceChain.syncInstances(track.plugins, bpm);
+  }
+
+  setLivePluginParam(instanceId: string, paramId: string, value: PluginParamValue): boolean {
+    if (this.disconnected) return false;
+    return this.deviceChain.setLiveParam(instanceId, paramId, value);
+  }
+
+  getPluginChainHost(): DeviceChainHost {
+    return this.deviceChain;
   }
 
   /** Fast live parameter update while dragging a fader/pan/trim/send slider (zero DOM/graph rebuild). */
@@ -504,6 +523,7 @@ export class TrackMixChannel {
   disconnect(): void {
     if (this.disconnected) return;
     this.disconnected = true;
+    this.deviceChain.dispose();
     this.chain.disconnect();
     this.meter.disconnect();
     for (const n of [
@@ -694,7 +714,7 @@ export class MixGraph {
   /** Gets or creates a track channel (for standalone event scheduling or full project sync). */
   ensureTrackChannel(
     trackId: string,
-    fallback: { gainDb?: number; pan?: number; fx?: Effects } = {},
+    fallback: { gainDb?: number; pan?: number; fx?: Effects; plugins?: PluginInstance[]; fxBypass?: boolean } = {},
   ): TrackMixChannel {
     let ch = this.channels.get(trackId);
     if (!ch) {
@@ -709,6 +729,8 @@ export class MixGraph {
           gainDb: fallback.gainDb ?? 0,
           pan: fallback.pan ?? 0,
           fx: fallback.fx,
+          plugins: fallback.plugins,
+          fxBypass: fallback.fxBypass,
           bpm: this.currentBpm,
         },
       );
@@ -794,6 +816,7 @@ export class MixGraph {
             inputTrimDb: track.inputTrimDb,
             fx: track.fx,
             fxBypass: track.fxBypass,
+            plugins: track.plugins,
             outputBus: track.outputBus,
             sends: track.sends,
             audible,
@@ -817,6 +840,15 @@ export class MixGraph {
   /** Fast live slider update for a track or bus without graph rebuild. */
   setLiveTrackParam(trackId: string, param: "gainDb" | "pan" | "inputTrimDb" | "sendRoom" | "sendDelay", value: number, preFader = false): void {
     this.channels.get(trackId)?.setLiveParam(param, value, preFader);
+  }
+
+  /** Fast live in-place update for a single insert device parameter without rebuilding any channel. */
+  setLivePluginParam(trackId: string, instanceId: string, paramId: string, value: PluginParamValue): boolean {
+    return this.channels.get(trackId)?.setLivePluginParam(instanceId, paramId, value) ?? false;
+  }
+
+  getTrackPluginChainHost(trackId: string): DeviceChainHost | undefined {
+    return this.channels.get(trackId)?.getPluginChainHost();
   }
 
   setLiveBusParam(busId: "group" | "room" | "delay" | "master", param: "gainDb" | "pan", value: number): void {
@@ -848,7 +880,7 @@ export class MixGraph {
     if (this.disposed) return;
     // A playing seek retires all channels before scheduling its first window.
     // Recreate complete strips before automation or events request fallback strips.
-    if (!this.channels.size && project.tracks.length) this.syncProject(project);
+    if (project.tracks.some((track) => !this.channels.has(track.id))) this.syncProject(project);
     for (const track of project.tracks) {
       if (!track.automation?.length) continue;
       const ch = this.channels.get(track.id);

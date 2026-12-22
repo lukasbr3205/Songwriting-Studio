@@ -143,26 +143,31 @@ export async function renderMixdownDetailed(
     bpm: p.tempoMap[0]?.bpm ?? 120,
   });
 
-  // Configure full mix graph (trim, inserts, pan, fader, sends, group, returns, master)
-  sink.syncProject(p);
-  // Schedule all tick-based automation anchored at time 0 -> startTick
-  sink.scheduleAutomationWindow(p, tempo, startTick, endTick, startTick, 0);
+  let buffer: AudioBuffer;
+  try {
+    // Configure full mix graph (trim, inserts, pan, fader, sends, group, returns, master)
+    sink.syncProject(p);
+    // Schedule all tick-based automation anchored at time 0 -> startTick
+    sink.scheduleAutomationWindow(p, tempo, startTick, endTick, startTick, 0);
 
-  for (const event of events) {
-    if (event.kind === "click") continue;
-    const when = Math.max(0, tempo.tickToSeconds(event.tick) - startSec);
-    // The tail is for releases and effects, never additional source material.
-    const stopTick = Math.min(endTick, event.tick + event.durationTicks);
-    const dur = tempo.secondsBetween(event.tick, stopTick);
-    const bounded = event.kind === "audio" && stopTick === endTick
-      ? { ...event, endExtendSeconds: undefined }
-      : event;
-    sink.schedule(bounded, when, dur);
+    for (const event of events) {
+      if (event.kind === "click") continue;
+      const when = Math.max(0, tempo.tickToSeconds(event.tick) - startSec);
+      // The tail is for releases and effects, never additional source material.
+      const stopTick = Math.min(endTick, event.tick + event.durationTicks);
+      const dur = tempo.secondsBetween(event.tick, stopTick);
+      const bounded = event.kind === "audio" && stopTick === endTick
+        ? { ...event, endExtendSeconds: undefined }
+        : event;
+      sink.schedule(bounded, when, dur);
+    }
+
+    options.signal?.throwIfAborted();
+    buffer = await context.startRendering();
+    options.signal?.throwIfAborted();
+  } finally {
+    sink.dispose();
   }
-
-  options.signal?.throwIfAborted();
-  const buffer = await context.startRendering();
-  options.signal?.throwIfAborted();
 
   const ch0 = buffer.getChannelData(0);
   const ch1 = buffer.getChannelData(1);
@@ -182,7 +187,6 @@ export async function renderMixdownDetailed(
     sumSq += l * l + r * r;
   }
   const rms = Math.sqrt(sumSq / Math.max(1, n * 2));
-  sink.dispose();
 
   return {
     wav: encodeWav([ch0, ch1], sampleRate),

@@ -1,6 +1,6 @@
 # Working together in Pocket Rehearsal
 
-Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repository](https://github.com/lukasbr3205/Songwriting-Studio). For follow-up work on [the updated studio](UI-REVIEW.md) use `origin/feat/midnight-studio` as the starting point and open a topic PR against `feat/midnight-studio`. Check the latest heads before starting. The Midnight branch builds on [PR #12](https://github.com/lukasbr3205/Songwriting-Studio/pull/12) at `7674e22f11636aa9f775402535a8be0f4155fb81` and the earlier stacked PRs. Keep their review order intact.
+Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repository](https://github.com/lukasbr3205/Songwriting-Studio). For follow-up work on [the updated studio](UI-REVIEW.md) use `origin/feat/plugin-foundation` as the starting point and open a topic PR against `feat/plugin-foundation`. Check the latest heads before starting. The plugin foundation builds on [PR #13](https://github.com/lukasbr3205/Songwriting-Studio/pull/13) at `46d4ff86dd802e14af98e7b3c48f6bf9d530c480` and the earlier stacked PRs. Keep their review order intact.
 
 ## Start a focused change
 
@@ -9,8 +9,8 @@ Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repo
 
 ```sh
 git fetch origin
-git rev-parse origin/feat/midnight-studio
-git switch --no-track -c gemini/piano-velocity origin/feat/midnight-studio
+git rev-parse origin/feat/plugin-foundation
+git switch --no-track -c gemini/piano-velocity origin/feat/plugin-foundation
 npm ci
 ```
 
@@ -29,7 +29,7 @@ Use Node 24. Commit only the intended files on your branch before synchronizing.
 
 ```sh
 git fetch origin
-git merge origin/feat/midnight-studio
+git merge origin/feat/plugin-foundation
 npm run check
 npm run build
 npm run preview
@@ -41,12 +41,14 @@ Visit [the local build](http://127.0.0.1:4173/) in an isolated browser profile. 
 node scripts/browser-smoke.mjs
 node scripts/browser-sessions.mjs
 node scripts/browser-waves.mjs
+node scripts/browser-plugins-wave01.mjs
+node scripts/browser-rig.mjs
 node scripts/browser-education.mjs
 node app/tests/browser-catalog.mjs
 ```
 
 For lessons, run `node --experimental-strip-types scripts/verify-lessons.mjs` with network access. Open the affected lesson, check its video cue and print-preview the ten pages.
 
-Review `git status --short`, stage only your files and inspect `git diff --cached`. Commit any remaining changes and run `git push -u origin HEAD`. Open a PR **targeting `feat/midnight-studio`** and link the UI integration PR. Include the base SHA, affected files, test results, manual checks and any limitations. Leave integration and deployment to the designated maintainer.
+Review `git status --short`, stage only your files and inspect `git diff --cached`. Commit any remaining changes and run `git push -u origin HEAD`. Open a PR **targeting `feat/plugin-foundation`** and link the UI integration PR. Include the base SHA, affected files, test results, manual checks and any limitations. Leave integration and deployment to the designated maintainer.
 
-If an assistant has read-only access, return a reviewed patch against the recorded SHA and the same verification notes to the maintainer. A collaborator can generate the patch with `git diff --binary --full-index origin/feat/midnight-studio...HEAD` after committing and syncing. Use synthetic test data. Keep credentials, browser profiles, local project exports, lyrics, recordings and private chat links out of Git, shared prompts and screenshots.
+If an assistant has read-only access, return a reviewed patch against the recorded SHA and the same verification notes to the maintainer. A collaborator can generate the patch with `git diff --binary --full-index origin/feat/plugin-foundation...HEAD` after committing and syncing. Use synthetic test data. Keep credentials, browser profiles, local project exports, lyrics, recordings and private chat links out of Git, shared prompts and screenshots.

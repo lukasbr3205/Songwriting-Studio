@@ -8239,3 +8239,174 @@ dialog:not(.live-rig-dialog):not(.rehearsal) {
     height: 36px !important;
   }
 }
+
+/* === Wave 01: Extensible Insert Devices Chain inside FX Rack === */
+.device-chain-section {
+  min-width: 0;
+}
+.device-chain-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.device-chain-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.device-chain-title {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--pr-ink, inherit);
+}
+.device-chain-count {
+  font-size: 0.74rem;
+  color: var(--pr-muted, #94a3b8);
+}
+.device-add-btn,
+.device-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--pr-border-subtle, rgba(255, 255, 255, 0.14));
+  background: var(--pr-surface-2, rgba(255, 255, 255, 0.04));
+  color: var(--pr-ink, inherit);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.device-add-btn:hover,
+.device-btn:hover {
+  border-color: var(--pr-accent, #c77d4b);
+}
+.device-chain-empty {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--pr-muted, #94a3b8);
+}
+.device-chain-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(335px, 100%), 1fr));
+  gap: 8px;
+}
+.device-card {
+  container: device / inline-size;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--pr-border-subtle, rgba(255, 255, 255, 0.12));
+  background: var(--pr-surface-2, rgba(255, 255, 255, 0.03));
+  min-width: 0;
+}
+.device-card.is-bypassed {
+  border-style: dashed;
+}
+.device-card.is-unavailable {
+  border-style: dashed;
+  border-color: var(--pr-warn, #d97706);
+}
+.device-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.device-card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.device-slot-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: var(--pr-surface-3, rgba(255, 255, 255, 0.08));
+  color: var(--pr-ink, inherit);
+  flex: none;
+}
+.device-card-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--pr-ink, inherit);
+}
+.device-state-pill {
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--pr-border-subtle, rgba(255, 255, 255, 0.14));
+  color: var(--pr-muted, #94a3b8);
+}
+.device-state-pill.is-active {
+  color: var(--pr-accent, #c77d4b);
+  border-color: var(--pr-accent, #c77d4b);
+}
+.device-state-pill.is-warn {
+  color: var(--pr-warn, #d97706);
+  border-color: var(--pr-warn, #d97706);
+}
+.device-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.device-param-row {
+  display: grid;
+  grid-template-columns: auto minmax(90px, 1fr) 68px 64px;
+  align-items: center;
+  gap: 8px;
+}
+.device-param-label {
+  font-size: 0.78rem;
+  color: var(--pr-muted, #94a3b8);
+}
+.device-param-number {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--pr-border-subtle, rgba(255, 255, 255, 0.16));
+  background: var(--pr-surface-1, transparent);
+  color: var(--pr-ink, inherit);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.device-param-output {
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--pr-ink, inherit);
+}
+.device-unavailable-copy {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--pr-muted, #94a3b8);
+}
+#main .device-param-slider { width: 100%; min-width: 0; }
+#main .device-card .device-param-number { min-width: 0; width: 100%; }
+.device-card .device-state-pill { flex: none; }
+
+.device-card .device-state-pill.is-active {color:var(--pr-play-text);border-color:var(--pr-play-text)}
+#main .device-chain-header .device-add-btn {background:var(--pr-accent-soft);color:var(--pr-accent-text)}
+@container device (max-width: 300px) {
+  .device-param-row { grid-template-columns: auto minmax(0, 1fr) 68px; }
+  .device-param-output {grid-column:1/-1;text-align:right}
+}

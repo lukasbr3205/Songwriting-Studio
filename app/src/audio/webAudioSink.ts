@@ -94,6 +94,10 @@ export class WebAudioSink implements Sink {
     this.graph.setLiveTrackParam(trackId, param, value, preFader);
   }
 
+  setLivePluginParam(trackId: string, instanceId: string, paramId: string, value: number | boolean | string): boolean {
+    return this.graph.setLivePluginParam(trackId, instanceId, paramId, value);
+  }
+
   setLiveBusParam(busId: "group" | "room" | "delay" | "master", param: "gainDb" | "pan", value: number): void {
     this.graph.setLiveBusParam(busId, param, value);
   }

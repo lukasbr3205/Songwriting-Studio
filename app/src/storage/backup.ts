@@ -58,15 +58,21 @@ function notebook(value: unknown, legacy?: string) {
 function describe(source: unknown, book: unknown, favorites: unknown, legacy?: string) {
   const project = parseProject(source);
   const clips: AudioClip[] = [];
+  const pluginAudioRefs: { id: string; role: string }[] = [];
   for (const track of project.tracks) {
     for (const clip of track.clips) if (clip.kind === "audio") clips.push(clip);
+    for (const inst of track.plugins ?? []) {
+      for (const asset of inst.assets ?? []) {
+        if (asset.role === "audio") pluginAudioRefs.push(asset);
+      }
+    }
   }
-  const ids = [...new Set(clips.map(c => c.audioId))];
+  const ids = [...new Set([...clips.map(c => c.audioId), ...pluginAudioRefs.map(a => a.id)])];
   check(ids.length <= MAX_RECORDINGS, "A backup can include up to 2,048 recordings.");
   check(Array.isArray(favorites) && favorites.every(id => typeof id === "string"), "Invalid take stars.");
   const starred = new Set(favorites);
   const stars = clips.filter(c => starred.has(c.id)).map(c => c.id);
-  return { project, clips, ids, stars, songbook: notebook(book, legacy) };
+  return { project, clips, pluginAudioRefs, ids, stars, songbook: notebook(book, legacy) };
 }
 
 function audioMime(v: unknown) {
@@ -122,7 +128,7 @@ export async function restoreBackup(file: Blob, db: Pick<ProjectStore, "addWithA
   check((await hash(manifest)).every((byte, i) => byte === expected[i]), "Damaged backup manifest.");
   const raw: unknown = JSON.parse(decoder.decode(manifest));
   check(object(raw) && Array.isArray(raw.recordings), "Invalid backup manifest.");
-  const { project, ids, clips, songbook, stars } = describe(raw.project, raw.songbook, raw.stars);
+  const { project, ids, clips, pluginAudioRefs, songbook, stars } = describe(raw.project, raw.songbook, raw.stars);
   check(ids.length === raw.recordings.length, "Recording count does not match the project.");
   const replacements = new Map<string, string>();
   const recordings = new Map<string, AudioBlob>();
@@ -139,6 +145,7 @@ export async function restoreBackup(file: Blob, db: Pick<ProjectStore, "addWithA
   }
   check(offset === file.size, "Unexpected data after the last recording.");
   for (const clip of clips) clip.audioId = replacements.get(clip.audioId)!;
+  for (const asset of pluginAudioRefs) asset.id = replacements.get(asset.id)!;
   project.id = crypto.randomUUID();
   project.name = project.name.slice(0, 189) + " (restored)";
   await db.addWithAudio(project, recordings);

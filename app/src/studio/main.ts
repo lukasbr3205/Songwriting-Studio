@@ -227,6 +227,14 @@ import { getCommonKeyChanges, transposeMidiNotes } from "./melody/modulations.ts
 import { generateMelodyStarter, type MelodyStarterStyle } from "./melody/melodyGenerators.ts";
 import { MELODY_STUDY_EXAMPLES, renderMelodyBuilderView } from "./melody/melodyView.ts";
 import { PRO_FX_PRESETS, formatFxReadout, renderEqResponseSvg, renderProFxRack, type ProFxSliderKey } from "./ampRackUi.ts";
+import {
+  addTrackDevice,
+  formatPluginParamReadout,
+  removeTrackDevice,
+  resetTrackDevice,
+  setTrackDeviceParam,
+  toggleTrackDeviceBypass,
+} from "./deviceChainUi.ts";
 import { takeAction, resetCompDraft, renderTakeCompPanel, wireTakeCompSwipe } from "./takeComping.ts";
 import {
   createInitialEarLabState,
@@ -2449,7 +2457,7 @@ function renderStudio() {
           : dock === "Mixer"
             ? renderMixer()
             : dock === "FX Rack"
-              ? (track() ? renderProFxRack(track()!.id, track()!.name, { ...track()!.fx }, track()!.kind !== "audio" && track()!.kind !== "drum", Boolean(fxAbState.get(track()!.id)?.activeB)) : '<section class="panel"><p>Select a track to open its Pro Amp &amp; FX Rack.</p></section>')
+              ? (track() ? renderProFxRack(track()!.id, track()!.name, { ...track()!.fx }, track()!.kind !== "audio" && track()!.kind !== "drum", Boolean(fxAbState.get(track()!.id)?.activeB), track()!.plugins, track()!.fxBypass) : '<section class="panel"><p>Select a track to open its Pro Amp &amp; FX Rack.</p></section>')
               : dock === "Takes"
                 ? renderTakeCompPanel(track(), starredTakes, clipId, project)
             : dock === "Guitar"
@@ -3941,6 +3949,7 @@ async function action(a: string, b: HTMLElement) {
       const copy = structuredClone(t);
       copy.name = t.name.slice(0, 190) + " copy";
       copy.id = makeId();
+      for (const device of copy.plugins ?? []) device.instanceId = makeId();
       copy.solo = false;
       copy.mute = true;
       for (const c of copy.clips) c.id = makeId();
@@ -5273,6 +5282,8 @@ async function action(a: string, b: HTMLElement) {
       const s = ensureSink();
       await s.resume();
       if (token !== auditionToken) break;
+      // stopAudition retires the graph. Initialize this preview with the saved inserts.
+      s.graph.ensureTrackChannel(t.id, t);
       const root = getInstrumentMeta(t.instrument).category === "Bass" ? 40 : 52;
       const start = s.now() + 0.03;
       for (const [i, offset] of [0,7,12,16].entries()) {
@@ -6589,6 +6600,23 @@ document.addEventListener("input", (e) => {
       }
     }
   }
+  const pluginParam = x.dataset.pluginParam ?? x.dataset.pluginParamNum;
+  const pluginInst = x.dataset.pluginInstance;
+  if (pluginParam && pluginInst) {
+    const val = x.value.trim() ? Math.max(Number(x.min), Math.min(Number(x.max), Number(x.value))) : NaN;
+    if (Number.isFinite(val)) {
+      const tid = x.dataset.track ?? trackId;
+      const typeId = x.dataset.pluginType ?? "";
+      if (tid) sink?.setLivePluginParam(tid, pluginInst, pluginParam, val);
+      const row = x.closest(".device-param-row");
+      const out = row?.querySelector<HTMLElement>("[data-plugin-output]");
+      if (out) out.textContent = formatPluginParamReadout(typeId, pluginParam, val);
+      const peer = x.dataset.pluginParam
+        ? row?.querySelector<HTMLInputElement>("[data-plugin-param-num]")
+        : row?.querySelector<HTMLInputElement>("[data-plugin-param]");
+      if (peer && peer !== x) peer.value = String(val);
+    }
+  }
 });
 document.addEventListener("change", (e) => {
   const x = e.target as HTMLInputElement;
@@ -6923,6 +6951,20 @@ document.addEventListener("change", (e) => {
           t.fx = next as Track["fx"];
         }, "Adjusted " + key);
       }
+    } else if ((x.dataset.pluginParam || x.dataset.pluginParamNum) && x.dataset.pluginInstance) {
+      const paramId = (x.dataset.pluginParam ?? x.dataset.pluginParamNum)!;
+      const instId = x.dataset.pluginInstance;
+      const tid = x.dataset.track ?? trackId;
+      const previous = project.tracks.find(t => t.id === tid)?.plugins?.find(d => d.instanceId === instId)?.params[paramId];
+      if (!tid || typeof previous !== "number") return;
+      const val = x.value.trim() ? Math.max(Number(x.min), Math.min(Number(x.max), Number(x.value))) : previous;
+      if (!Number.isFinite(val) || val === previous) {
+        sink?.setLivePluginParam(tid, instId, paramId, previous);
+        x.value = String(previous);
+        x.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
+      editTrack(tid, (t) => { setTrackDeviceParam(t, instId, paramId, val); }, "Adjusted insert device " + paramId);
     } else if (x.id === "import-file") {
       const file = x.files?.[0];
       const before = project;
@@ -7748,6 +7790,7 @@ function liveNoteOn(pitch: number, vel = liveVelocity, eventPerfMs?: number) {
   liveActivePitches.add(p);
   updateLiveKeyVisual(p, true);
   void s.resume().then(() => {
+    if (tr?.plugins?.length) s.graph.ensureTrackChannel(tr.id, { ...tr, gainDb: Math.min(-3, tr.gainDb) });
     s.noteOn({
       pitch: p,
       velocity: v,
@@ -8168,6 +8211,42 @@ if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) (window as 
 // --- Step 06: Per-module FX bypass, Mixer dblclick reset, Shift/keyboard nudges, SVG Automation editor ---
 document.addEventListener("click", (e) => {
   const el = e.target as Element | null;
+  const pluginAddBtn = el?.closest<HTMLButtonElement>("[data-act='plugin-add']");
+  if (pluginAddBtn) {
+    const tid = pluginAddBtn.dataset.track || trackId;
+    const typeId = pluginAddBtn.dataset.pluginType;
+    if (tid && typeId) {
+      editTrack(tid, (t) => { addTrackDevice(t, typeId); }, "Added insert device");
+    }
+    return;
+  }
+  const pluginBypassBtn = el?.closest<HTMLButtonElement>("[data-plugin-bypass]");
+  if (pluginBypassBtn) {
+    const tid = pluginBypassBtn.dataset.track || trackId;
+    const instId = pluginBypassBtn.dataset.pluginBypass;
+    if (tid && instId) {
+      editTrack(tid, (t) => { toggleTrackDeviceBypass(t, instId); }, "Toggled insert device bypass");
+    }
+    return;
+  }
+  const pluginResetBtn = el?.closest<HTMLButtonElement>("[data-plugin-reset]");
+  if (pluginResetBtn) {
+    const tid = pluginResetBtn.dataset.track || trackId;
+    const instId = pluginResetBtn.dataset.pluginReset;
+    if (tid && instId) {
+      editTrack(tid, (t) => { resetTrackDevice(t, instId); }, "Reset insert device");
+    }
+    return;
+  }
+  const pluginRemoveBtn = el?.closest<HTMLButtonElement>("[data-plugin-remove]");
+  if (pluginRemoveBtn) {
+    const tid = pluginRemoveBtn.dataset.track || trackId;
+    const instId = pluginRemoveBtn.dataset.pluginRemove;
+    if (tid && instId) {
+      editTrack(tid, (t) => { removeTrackDevice(t, instId); }, "Removed insert device");
+    }
+    return;
+  }
   const bypassBtn = el?.closest<HTMLButtonElement>("[data-fx-bypass]");
   if (bypassBtn) {
     const key = bypassBtn.dataset.fxBypass as "bypassAmp" | "bypassComp" | "bypassEq" | "bypassSpace";

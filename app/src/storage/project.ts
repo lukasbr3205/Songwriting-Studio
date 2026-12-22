@@ -3,9 +3,19 @@
 // so playback, rendering and MIDI export all read the same source of truth.
 import { parseChord, pitchClass } from "../theory/chords.ts";
 import { isValidPattern } from "../theory/pattern.ts";
+import {
+  DEVICE_TYPE_ID_RE,
+  defaultPluginRegistry,
+  validateParamsAgainstDefinition,
+  type PluginAssetRef,
+  type PluginInstance,
+  type PluginParamValue,
+} from "../audio/plugin/index.ts";
+export type { PluginAssetRef, PluginInstance, PluginParamValue };
 
 export const PPQ = 480;
 export const PROJECT_VERSION = 2;
+export const MAX_TRACK_PLUGINS = 32;
 
 export interface Note { tick: number; durationTicks: number; pitch: number; velocity: number }
 interface ClipBase { id: string; startTick: number; lengthTicks: number; name?: string }
@@ -197,6 +207,8 @@ export interface Track {
   automation?: AutomationLane[];
   /** Global click-free bypass for this track's insert chain. */
   fxBypass?: boolean;
+  /** Ordered extensible insert device instances (Wave 01+ plugin architecture). */
+  plugins?: PluginInstance[];
 }
 export interface TempoChange { tick: number; bpm: number }
 export interface TimeSignature { tick: number; numerator: number; denominator: number }
@@ -318,6 +330,45 @@ class Issues {
 const show = (v: unknown) => { const s = JSON.stringify(v); return s === undefined ? String(v) : s.length > 40 ? s.slice(0, 37) + "…" : s; };
 
 export type ValidationResult = { ok: true; project: Project } | { ok: false; issues: string[] };
+
+const pluginStateEncoder = new TextEncoder();
+
+// Validate before migrations and before copying opaque device state. Count the
+// actual serialized UTF-8 bytes, including property names and JSON escapes.
+function readPluginParams(value: unknown, path: string, e: Issues): Record<string, PluginParamValue> | undefined {
+  if (!isObj(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) {
+    e.add(path, "expected a plain object");
+    return;
+  }
+  const keys = Object.keys(value);
+  if (keys.length > 128) {
+    e.add(path, "too many parameters (max 128)");
+    return;
+  }
+  for (const key of keys) {
+    if (key.length > 64) {
+      e.add(path, "parameter key exceeds 64 characters");
+      return;
+    }
+    const v = value[key];
+    if (typeof v === "string") {
+      if (v.length <= 4096) continue;
+      e.add(path + "." + key, "string value exceeds 4096 characters");
+      return;
+    }
+    if (typeof v !== "boolean" && !Number.isFinite(v)) {
+      e.add(path + "." + key, "must be a finite number, boolean, or string");
+      return;
+    }
+  }
+  // Object spread preserves own keys such as "__proto__" as plain data.
+  const params = { ...value } as Record<string, PluginParamValue>;
+  if (pluginStateEncoder.encode(JSON.stringify(params)).byteLength > 32 * 1024) {
+    e.add(path, "device parameters exceed 32 KiB");
+    return;
+  }
+  return params;
+}
 
 function validateNotes(input: unknown, cp: string, len: number, e: Issues): Note[] {
   if (!Array.isArray(input)) { e.add(`${cp}.notes`, "expected an array"); return []; }
@@ -705,6 +756,83 @@ export function validateProject(input: unknown): ValidationResult {
         automation = lanes;
       }
     }
+    let plugins: PluginInstance[] | undefined;
+    if (t.plugins !== undefined) {
+      if (!Array.isArray(t.plugins)) e.add(`${p}.plugins`, "expected an array");
+      else if (t.plugins.length > MAX_TRACK_PLUGINS) e.add(`${p}.plugins`, `too many insert devices (max ${MAX_TRACK_PLUGINS})`);
+      else {
+        const seenInstIds = new Set<string>();
+        const validatedPlugins: PluginInstance[] = [];
+        Array.from(t.plugins).forEach((rawInst, pi) => {
+          const pp = `${p}.plugins[${pi}]`;
+          if (!isObj(rawInst)) return e.add(pp, "expected an object");
+          const okId = e.str(`${pp}.instanceId`, rawInst.instanceId, 128);
+          if (okId) {
+            const iid = rawInst.instanceId as string;
+            if (seenInstIds.has(iid)) e.add(`${pp}.instanceId`, `duplicate plugin instanceId "${iid}"`);
+            seenInstIds.add(iid);
+          }
+          const okType = e.str(`${pp}.typeId`, rawInst.typeId, 128);
+          if (okType && !DEVICE_TYPE_ID_RE.test(rawInst.typeId as string)) {
+            e.add(`${pp}.typeId`, `invalid namespaced typeId "${rawInst.typeId}"`);
+          }
+          const okVer = e.int(`${pp}.stateVersion`, rawInst.stateVersion, 1, 1000);
+          const okBypass = e.bool(`${pp}.bypass`, rawInst.bypass);
+          let label: string | undefined;
+          if (rawInst.label !== undefined) {
+            if (e.str(`${pp}.label`, rawInst.label, 80)) label = rawInst.label as string;
+          }
+          let assets: PluginAssetRef[] | undefined;
+          if (rawInst.assets !== undefined) {
+            if (!Array.isArray(rawInst.assets)) e.add(`${pp}.assets`, "expected an array");
+            else if (rawInst.assets.length > 32) e.add(`${pp}.assets`, "too many linked assets (max 32)");
+            else {
+              const list: PluginAssetRef[] = [];
+              Array.from(rawInst.assets).forEach((a, ai) => {
+                const ap = `${pp}.assets[${ai}]`;
+                if (!isObj(a)) return e.add(ap, "expected an object");
+                const okAid = e.str(`${ap}.id`, a.id, 128);
+                const okRole = e.str(`${ap}.role`, a.role, 32);
+                if (okAid && okRole) list.push({ id: a.id as string, role: a.role as string });
+              });
+              assets = list;
+            }
+          }
+          const savedParams = readPluginParams(rawInst.params, `${pp}.params`, e);
+          if (!savedParams) return;
+          // A known type with a newer or unmigratable state is just as opaque
+          // as a missing device. Never downgrade it or apply today's defaults.
+          const def = okType && okVer
+            ? defaultPluginRegistry.getForState(rawInst.typeId as string, rawInst.stateVersion as number)
+            : undefined;
+          let validatedParams = savedParams;
+          if (def) {
+            try {
+              const res = validateParamsAgainstDefinition(def, savedParams, rawInst.stateVersion as number);
+              for (const msg of res.issues) e.add(pp, msg);
+              // Defaults and migrated values must pass the same limits on the next load.
+              if (res.issues.length || !readPluginParams(res.params, `${pp}.params`, e)) return;
+              validatedParams = res.params;
+            } catch {
+              e.add(pp, "device state cannot be migrated");
+              return;
+            }
+          }
+          if (okId && okType && okVer && okBypass) {
+            validatedPlugins.push({
+              instanceId: rawInst.instanceId as string,
+              typeId: rawInst.typeId as string,
+              stateVersion: def ? def.version : (rawInst.stateVersion as number),
+              bypass: rawInst.bypass as boolean,
+              params: validatedParams,
+              ...(label !== undefined ? { label } : {}),
+              ...(assets !== undefined ? { assets } : {}),
+            });
+          }
+        });
+        plugins = validatedPlugins;
+      }
+    }
     if (kindOk) tracks.push({
       id: t.id as string, name: t.name as string, kind: t.kind as TrackKind, instrument: t.instrument as string,
       ...(t.fx !== undefined ? { fx } : {}),
@@ -719,6 +847,7 @@ export function validateProject(input: unknown): ValidationResult {
       ...(sends !== undefined ? { sends } : {}),
       ...(automation !== undefined ? { automation } : {}),
       ...(fxBypass !== undefined ? { fxBypass } : {}),
+      ...(plugins !== undefined ? { plugins } : {}),
       gainDb: t.gainDb as number, pan: t.pan as number, mute: t.mute as boolean, solo: t.solo as boolean, clips,
     });
   });
