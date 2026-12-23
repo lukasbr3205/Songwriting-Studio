@@ -113,9 +113,14 @@ try {
   await page.click('[data-act="dock"][data-name="Sounds"]');
   await page.waitForSelector(".sound-browser.sb-unified .sb-split");
   const initialCount = await page.locator(".sb-card").count();
-  assert.ok(initialCount >= 92, `Expected >= 92 cards (91 instruments + 1 effect + presets), got ${initialCount}`);
+  const catalog = await page.evaluate(async () => {
+    const { buildDeviceCatalog } = await import("./assets/studio/deviceBrowser.js");
+    return buildDeviceCatalog().stats;
+  });
+  assert.ok(catalog.instrumentCount >= 91 && catalog.effectCount >= 24 && catalog.presetCount >= 68);
+  assert.equal(initialCount, catalog.instrumentCount + catalog.effectCount + catalog.presetCount);
   const badgeText = await page.locator(".sb-count-badge").textContent();
-  assert.match(badgeText || "", /94 devices · 68 presets/);
+  assert.equal(badgeText, `${catalog.instrumentCount + catalog.effectCount} devices · ${catalog.presetCount} presets`);
   assert.ok((await page.locator(".sb-detail-pane").count()) === 1, "Detail pane should be visible");
 
   // Check 0px horizontal overflow on Desktop 1440x900

@@ -151,6 +151,7 @@ export interface DeviceProcessor {
     windowStartSeconds?: number,
   ): void;
   updateParam(paramId: string, value: PluginParamValue, atTime?: number): void;
+  setTempo?(bpm: number): void;
   setBypass(bypass: boolean, atTime?: number): void;
   getState(): PluginInstance;
   getLatencySamples(): number;

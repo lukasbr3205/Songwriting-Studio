@@ -123,7 +123,7 @@ const done = (tx: IDBTransaction): Promise<void> =>
     tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
   });
 
-function projectReferencesAudio(data: unknown, audioId: string): boolean {
+export function projectReferencesAudio(data: unknown, audioId: string): boolean {
   // load() also accepts records containing serialized project JSON.
   if (typeof data === "string") {
     try { data = JSON.parse(data); }
@@ -132,7 +132,16 @@ function projectReferencesAudio(data: unknown, audioId: string): boolean {
   if (!data || typeof data !== "object") return false;
   const tracks = (data as { tracks?: unknown }).tracks;
   if (!Array.isArray(tracks)) return false;
+  const mixer = (data as { mixer?: Record<string, { fx?: { cabIrAssetId?: unknown } }> }).mixer;
+  if (mixer && typeof mixer === "object") {
+    for (const busKey of ["group", "room", "delay", "master"]) {
+      if (mixer[busKey]?.fx?.cabIrAssetId === audioId) return true;
+    }
+  }
   for (const track of tracks) {
+    if ((track as { fx?: { cabIrAssetId?: unknown } })?.fx?.cabIrAssetId === audioId) {
+      return true;
+    }
     const clips = (track as { clips?: unknown })?.clips;
     if (!Array.isArray(clips)) continue;
     for (const clip of clips) {

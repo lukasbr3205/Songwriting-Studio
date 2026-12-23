@@ -108,12 +108,20 @@ export const effectRanges = {
   hpf: [0, 400], low: [-12, 12], mid: [-12, 12], midFreq: [200, 6000], midQ: [0.3, 8], high: [-12, 12],
   drive: [0, 100], compression: [0, 100], chorus: [0, 100], delay: [0, 100], reverb: [0, 100],
   presence: [-12, 12], presenceHz: [1000, 8000],
-  ampGain: [0, 100], compThreshold: [-48, 0], compRatio: [1, 20],
+  ampGain: [0, 100], ampInputTrimDb: [-18, 18], ampBass: [-12, 12], ampMid: [-12, 12],
+  ampTreble: [-12, 12], ampMaster: [0, 100], ampOutputDb: [-18, 18], cabMicPos: [0, 100],
+  compThreshold: [-48, 0], compRatio: [1, 20],
   compAttack: [0.001, 0.1], compRelease: [0.05, 0.8], compMakeup: [0, 12],
   lpf: [1200, 20000], tape: [0, 100], delayTime: [0.05, 0.8], delayFeedback: [0, 0.75],
   delayMix: [0, 100], phaser: [0, 100],
 } as const;
-export const AMP_MODEL_IDS = ["off", "clean-twin", "tweed-crunch", "brit-stack", "acoustic-preamp", "bass-svt"] as const;
+export const AMP_MODEL_IDS = [
+  "off", "clean-twin", "tweed-crunch", "blues-breakup", "brit-stack", "modern-high-gain", "acoustic-preamp", "bass-svt",
+] as const;
+export const CAB_MODEL_IDS = [
+  "auto", "off", "1x12-open", "2x12-open", "4x12-closed", "8x10-bass", "acoustic-di", "custom-ir",
+] as const;
+export type CabModelId = (typeof CAB_MODEL_IDS)[number];
 export const COMP_MODEL_IDS = ["vca", "opto", "fet"] as const;
 export const DELAY_DIVISIONS = ["1/4", "1/8", "1/8d", "1/16", "1/4t"] as const;
 export type DelayDivision = (typeof DELAY_DIVISIONS)[number];
@@ -128,6 +136,11 @@ export type Effects = Partial<Record<keyof typeof effectRanges, number>> & {
   bypassAmp?: boolean;
   bypassSpace?: boolean;
   bypassMod?: boolean;
+  cabModel?: CabModelId;
+  cabBypass?: boolean;
+  cabIrAssetId?: string;
+  cabIrName?: string;
+  cabIrNormalize?: boolean;
 };
 
 export const AUTOMATION_PARAMS = ["gainDb", "pan", "sendRoom", "sendDelay"] as const;
@@ -526,11 +539,22 @@ export function validateProject(input: unknown): ValidationResult {
             fx.delayDivision = t.fx.delayDivision as DelayDivision;
           } else e.add(p + ".fx.delayDivision", `invalid delay division ${show(t.fx.delayDivision)}`);
         }
-        for (const bKey of ["bypassEq", "bypassComp", "bypassAmp", "bypassSpace", "bypassMod"] as const) {
+        for (const bKey of ["bypassEq", "bypassComp", "bypassAmp", "bypassSpace", "bypassMod", "cabBypass", "cabIrNormalize"] as const) {
           if (Object.hasOwn(t.fx, bKey) && t.fx[bKey] !== undefined) {
             if (typeof t.fx[bKey] === "boolean") fx[bKey] = t.fx[bKey] as boolean;
             else e.add(`${p}.fx.${bKey}`, `expected a boolean, got ${show(t.fx[bKey])}`);
           }
+        }
+        if (Object.hasOwn(t.fx, "cabModel") && t.fx.cabModel !== undefined) {
+          if (typeof t.fx.cabModel === "string" && (CAB_MODEL_IDS as readonly string[]).includes(t.fx.cabModel)) {
+            fx.cabModel = t.fx.cabModel as CabModelId;
+          } else e.add(p + ".fx.cabModel", `invalid cabinet model ${show(t.fx.cabModel)}`);
+        }
+        if (Object.hasOwn(t.fx, "cabIrAssetId") && t.fx.cabIrAssetId !== undefined) {
+          if (e.str(p + ".fx.cabIrAssetId", t.fx.cabIrAssetId, 128)) fx.cabIrAssetId = t.fx.cabIrAssetId;
+        }
+        if (Object.hasOwn(t.fx, "cabIrName") && t.fx.cabIrName !== undefined) {
+          if (e.str(p + ".fx.cabIrName", t.fx.cabIrName, 120)) fx.cabIrName = t.fx.cabIrName;
         }
       }
     }
@@ -1042,11 +1066,21 @@ export function validateProject(input: unknown): ValidationResult {
           if (typeof rawFx.delayDivision === "string" && (DELAY_DIVISIONS as readonly string[]).includes(rawFx.delayDivision)) out.delayDivision = rawFx.delayDivision as DelayDivision;
           else e.add(`${path}.delayDivision`, `invalid delay division ${show(rawFx.delayDivision)}`);
         }
-        for (const bKey of ["bypassEq", "bypassComp", "bypassAmp", "bypassSpace", "bypassMod"] as const) {
+        for (const bKey of ["bypassEq", "bypassComp", "bypassAmp", "bypassSpace", "bypassMod", "cabBypass", "cabIrNormalize"] as const) {
           if (Object.hasOwn(rawFx, bKey) && rawFx[bKey] !== undefined) {
             if (typeof rawFx[bKey] === "boolean") out[bKey] = rawFx[bKey] as boolean;
             else e.add(`${path}.${bKey}`, `expected a boolean, got ${show(rawFx[bKey])}`);
           }
+        }
+        if (Object.hasOwn(rawFx, "cabModel") && rawFx.cabModel !== undefined) {
+          if (typeof rawFx.cabModel === "string" && (CAB_MODEL_IDS as readonly string[]).includes(rawFx.cabModel)) out.cabModel = rawFx.cabModel as CabModelId;
+          else e.add(`${path}.cabModel`, `invalid cabinet model ${show(rawFx.cabModel)}`);
+        }
+        if (Object.hasOwn(rawFx, "cabIrAssetId") && rawFx.cabIrAssetId !== undefined) {
+          if (e.str(`${path}.cabIrAssetId`, rawFx.cabIrAssetId, 128)) out.cabIrAssetId = rawFx.cabIrAssetId;
+        }
+        if (Object.hasOwn(rawFx, "cabIrName") && rawFx.cabIrName !== undefined) {
+          if (e.str(`${path}.cabIrName`, rawFx.cabIrName, 120)) out.cabIrName = rawFx.cabIrName;
         }
         return out;
       };

@@ -20,17 +20,18 @@ import {
 } from "../src/studio/deviceBrowser.ts";
 import { renderDeviceBrowser } from "../src/studio/deviceBrowserUi.ts";
 import { buildInstrumentPreviewPhrase } from "../src/audio/devicePreview.ts";
-import { LEGACY_CHANNEL_STRIP_TYPE_ID, GAIN_DEVICE_TYPE_ID, DRIVE_DEVICE_TYPE_ID, DELAY_DEVICE_TYPE_ID } from "../src/audio/plugin/index.ts";
+import { defaultPluginRegistry, LEGACY_CHANNEL_STRIP_TYPE_ID, GAIN_DEVICE_TYPE_ID, DRIVE_DEVICE_TYPE_ID, DELAY_DEVICE_TYPE_ID } from "../src/audio/plugin/index.ts";
 import { runSmartSearch } from "../src/studio/smartSearch/engine.ts";
 
 test("Wave 02: Unified catalog exposes real devices without inflating counts with aliases or presets", () => {
   const { entries, stats } = buildDeviceCatalog();
 
   assert.equal(stats.instrumentCount, 91, "All 91 built-in instruments present");
-  assert.equal(stats.effectCount, 3, "3 real insert effects (Utility Gain, Warm Overdrive, Studio Delay) installed");
-  assert.equal(stats.totalDevices, 94, "Base device count is instruments + effects only (no aliases/presets)");
+  const registeredEffects = defaultPluginRegistry.list().filter((d) => !d.metadataOnly && d.kind !== "instrument").length;
+  assert.equal(stats.effectCount, registeredEffects, "Every real registered insert effect appears exactly once");
+  assert.equal(stats.totalDevices, 91 + registeredEffects, "Base device count is instruments + effects only (no aliases/presets)");
   assert.equal(stats.presetCount, 68, "60 tone recipes + 8 channel FX presets");
-  assert.equal(entries.length, 94 + 68);
+  assert.equal(entries.length, 91 + registeredEffects + 68);
 
   const ids = new Set(entries.map((e) => e.id));
   assert.equal(ids.size, entries.length, "All device & preset IDs are unique");
@@ -68,7 +69,8 @@ test("Wave 02: Musician phrases, filters, empty state, and John Mayer Gravity co
   assert.equal(feltHits[0]?.id, "piano-felt", "Exact instrument match ranks first for legacy felt query");
 
   const effectsOnly = filterDeviceEntries(entries, { ...base, kind: "effect" });
-  assert.equal(effectsOnly.length, 3);
+  const expectedFx = defaultPluginRegistry.list().filter((d) => !d.metadataOnly && d.kind !== "instrument").length;
+  assert.equal(effectsOnly.length, expectedFx);
   const effectIds = new Set(effectsOnly.map((e) => e.id));
   assert.ok(effectIds.has(GAIN_DEVICE_TYPE_ID));
   assert.ok(effectIds.has(DRIVE_DEVICE_TYPE_ID));
@@ -181,7 +183,8 @@ test("Wave 02: Split-view UI renders non-color state indicators, escapes XSS, an
   assert.ok(!html.includes("<script>alert(1)</script>"), "Hostile track name must be escaped");
   assert.match(html, /class="sb-split"/);
   assert.match(html, /class="sb-detail-pane"/);
-  assert.match(html, /94 devices · 68 presets/);
+  const expectedTotal = 91 + defaultPluginRegistry.list().filter((d) => !d.metadataOnly && d.kind !== "instrument").length;
+  assert.match(html, new RegExp(`${expectedTotal} devices · 68 presets`));
   assert.match(html, /Playing · Wet/);
   assert.match(html, /data-act="db-stop-preview"/);
   assert.match(html, /draggable="true"/);

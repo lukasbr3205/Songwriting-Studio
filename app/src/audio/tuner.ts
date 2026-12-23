@@ -230,3 +230,92 @@ export function detectPitch(
 
   return reading;
 }
+
+export interface SmoothedTunerReading {
+  readonly frequency: number;
+  readonly midi: number;
+  readonly note: string;
+  readonly octave: number;
+  readonly cents: number;
+  readonly confidence: number;
+  readonly inTune: boolean;
+}
+
+/** Smooths consecutive YIN readings and gates out low-confidence noise. */
+export class TunerTracker {
+  private lastMidi: number | null = null;
+  private emaCents = 0;
+  private readonly minConfidence: number;
+
+  constructor(minConfidence = 0.75) {
+    this.minConfidence = minConfidence;
+  }
+
+  push(samples: Float32Array, sampleRate: number): SmoothedTunerReading | null {
+    const raw = detectPitch(samples, sampleRate);
+    if (!raw || raw.clarity < this.minConfidence) {
+      this.lastMidi = null;
+      return null;
+    }
+    if (this.lastMidi !== raw.midi) {
+      this.lastMidi = raw.midi;
+      this.emaCents = raw.cents;
+    } else {
+      this.emaCents = this.emaCents * 0.65 + raw.cents * 0.35;
+    }
+    const cents = Math.round(this.emaCents * 10) / 10;
+    return {
+      frequency: raw.frequency,
+      midi: raw.midi,
+      note: raw.note,
+      octave: raw.octave,
+      cents,
+      confidence: raw.clarity,
+      inTune: Math.abs(cents) <= 5,
+    };
+  }
+
+  reset(): void {
+    this.lastMidi = null;
+    this.emaCents = 0;
+  }
+}
+
+export function createTunerMuteTap(
+  ctx: BaseAudioContext,
+  input: AudioNode,
+  output: AudioNode,
+): { analyser: AnalyserNode; setMuted: (muted: boolean) => void; isMuted: () => boolean; dispose: () => void } {
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+  const muteGain = ctx.createGain();
+  muteGain.gain.value = 1;
+  input.connect(analyser);
+  input.connect(muteGain);
+  muteGain.connect(output);
+  let muted = false;
+  let disposed = false;
+  return {
+    analyser,
+    setMuted(m: boolean) {
+      if (disposed) return;
+      muted = Boolean(m);
+      const t = ctx.currentTime;
+      if (typeof muteGain.gain.setTargetAtTime === "function") {
+        muteGain.gain.cancelScheduledValues(t);
+        muteGain.gain.setTargetAtTime(muted ? 0 : 1, t, 0.008);
+      } else {
+        muteGain.gain.setValueAtTime(muted ? 0 : 1, Math.max(0, t));
+      }
+    },
+    isMuted: () => muted,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      try { input.disconnect(analyser); } catch {}
+      try { input.disconnect(muteGain); } catch {}
+      try { analyser.disconnect(); } catch {}
+      try { muteGain.disconnect(); } catch {}
+    },
+  };
+}

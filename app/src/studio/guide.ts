@@ -336,7 +336,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     plainEnglish:
       "Give a direct guitar or bass the character of an amplifier and speaker cabinet.",
     whatItDoes:
-      "Choose a track, open FX Rack and pick an Amp Model. Its speaker filtering is part of the model. You can change the tone of an existing recording while keeping the original audio.",
+      "Choose a track, open FX Rack and pick an Amp Model (Clean American, Blues Breakup, Tweed Crunch, British Crunch, Modern High-Gain, Acoustic Preamp, or Bass Rig) plus an independent Cabinet or local WAV Impulse Response. Preamp Gain shapes front-end grit and pick response, while Master drives warm power-stage compression above 78%. Always monitor live amp chains on closed-back headphones—never open speakers—to avoid acoustic feedback loops.",
     controls: [
       {
         name: "Amp Model",
@@ -1066,6 +1066,70 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     whenToUse: "When handing tracks to a collaborator, mix engineer, or moving a finished Pocket Rehearsal demo into a desktop DAW.",
     safeStartingSettings: "44.1 kHz (or 48 kHz for video), 2 s tail (4 s if using long reverb/delay), and Master peak below -1 dBFS.",
     proTip: "Pocket Rehearsal exports open-standard WAV + MIDI files (not proprietary .band/.als bundles) so your music opens cleanly in any DAW years from now."
+  },
+
+  {
+    id: "eq-analyzer",
+    title: "8-Band Parametric EQ, Graphic EQ & Spectrum Analyzer",
+    category: "EQ & Tone",
+    plainEnglish: "Shape frequency balance with surgical precision or broad musical strokes, backed by a logarithmic frequency response curve.",
+    whatItDoes: "Parametric EQ-8 gives 8 bands (high-pass, low-shelf, peaking bell, high-shelf, low-pass, notch) evaluated at your project's real sample rate with zero latency. Graphic EQ offers 10 fixed ISO octave bands (31 Hz to 16 kHz) for fast tone shaping.",
+    controls: [
+      { name: "Interactive Curve & Nodes", description: "Drag any numbered band node horizontally for frequency and vertically for gain, or focus a node and use Arrow keys (hold Shift for fine steps)." },
+      { name: "Q (Bandwidth)", description: "Low Q (0.5–1.0) shapes a wide musical region; high Q (4–12) targets a narrow resonance or room ring without thinning nearby notes." },
+      { name: "Pre / Post Analyzer", description: "Compare the spectrum before and after EQ. Turn it Off or close the rack to zero out analyzer CPU usage." },
+      { name: "Listening Exercise", description: "Insert EQ-8 on an acoustic guitar track, enable Band 1 as a High-Pass at 90 Hz, and dip Band 3 by -2.5 dB around 280 Hz (Q 1.5). Toggle Bypass while playing with a vocal to hear how the low-mid mud clears." }
+    ],
+    whenToUse: "When carving space between overlapping instruments, taming harsh frequencies, or checking low-end rumble.",
+    safeStartingSettings: "Start flat (all bands 0 dB), make small 1.5–3 dB cuts before boosting, and level-match with Output Gain.",
+    proTip: "If you need more than +6 dB of boost to hear an instrument, check whether another track is masking it in the same frequency range."
+  },
+  {
+    id: "dynamics-suite",
+    title: "Dynamics Suite (Compressor, Multiband, De-Esser, Transient & Limiter)",
+    category: "Dynamics",
+    plainEnglish: "Control loudness, punch, vocal sibilance, and peak ceilings without adding latency to your live monitor path.",
+    whatItDoes: "Includes a multi-model Compressor (VCA, Opto, FET with wet/dry parallel mix), a 3-Band Multiband Compressor with phase-matched Linkwitz-Riley crossovers, a De-Esser with Detector Audition, a Transient Shaper for attack/sustain, and a zero-latency sample-peak Limiter.",
+    controls: [
+      { name: "Compressor Models", description: "VCA is tight and transparent, Opto is smooth and vocal-friendly, and FET grabs fast drum or strum transients." },
+      { name: "De-Esser Audition", description: "Toggle Audition to hear only the isolated high-frequency sibilance band while sweeping Frequency (4–9 kHz) onto harsh 'S' and 'T' sounds." },
+      { name: "Sample-Peak Limiter", description: "Sets a hard digital sample-peak ceiling (default -0.5 dBFS) at zero latency. Note: inter-sample true peaks on D/A conversion are not oversampled here—leave at least -1.0 dBFS headroom for streaming exports." },
+      { name: "Listening Exercise", description: "Place the Transient Shaper on a drum track, push Attack to +40% and Sustain to -20%, then toggle Bypass to hear how stick snap tightens without raising overall track volume." }
+    ],
+    whenToUse: "Use Compressor for steady vocal/bass levels, Multiband to tame boomy chords only when they peak, De-Esser for sharp consonants, and Limiter as a final peak safety net.",
+    safeStartingSettings: "Aim for 2–5 dB of gain reduction on the GR meter; match makeup gain so Bypass doesn't fool your ears with louder volume.",
+    proTip: "Always listen in context with the full arrangement—soloed compression often sounds better louder even when it hurts the groove."
+  },
+  {
+    id: "saturation-stereo-width",
+    title: "Saturation & Stereo Width (M/S & Mono Check)",
+    category: "Amps & Color",
+    plainEnglish: "Add warm harmonic density with RMS auto-gain, and widen or focus stereo tracks while checking mono compatibility.",
+    whatItDoes: "Saturator models Tape, Tube, and Console harmonic curves with an auto-gain compensator so added drive doesn't trick you with extra loudness. Stereo Utility adjusts Mid/Side width from 0% (mono) to 200% (wide) plus a one-click Mono Check.",
+    controls: [
+      { name: "Auto-Gain Compensation", description: "Keeps perceived output loudness close to the dry signal as you raise Drive so you judge harmonic tone honestly." },
+      { name: "Width & Mono Check", description: "100% is untouched stereo, 0% collapses to mono, and >100% boosts Side energy. Click Mono Check to verify lead vocals and guitars don't vanish on phone speakers." },
+      { name: "Listening Exercise", description: "Insert Stereo Utility on a stereo guitar or synth bus, push Width to 160%, watch the Phase Correlation meter, and toggle Mono Check to hear whether center punch holds up." }
+    ],
+    whenToUse: "Use Saturator to glue thin digital synths or warm up vocals; use Stereo Utility to narrow bass below 100% or widen pads and doubled guitars.",
+    safeStartingSettings: "Drive 20–35% with Auto-Gain on; keep Width between 80% and 135% and Phase Correlation above +0.2.",
+    proTip: "If a track disappears when you hit Mono Check, its left and right channels are out of phase—narrow its Width or fix the stereo delay/chorus before exporting."
+  },
+  {
+    id: "meters-lufs",
+    title: "Trustworthy Metering (Peak, RMS, GR, Phase & BS.1770-4 LUFS)",
+    category: "Studio Tools",
+    plainEnglish: "Watch the selected track during playback. Try changing its fader and listen for how the loudness changes.",
+    whatItDoes: "Peak and RMS show the selected track after the fader. Strip GR shows gain reduction in the channel strip compressor. The phase display compares the two channels. M estimates momentary loudness over 400 ms. I follows uninterrupted playback in the visible rack.",
+    controls: [
+      { name: "Latched Clip Reset", description: "A detected sample at 0 dBFS or higher lights CLIP. Turn down gain and click Reset. Intersample peaks can still exceed the sample peak." },
+      { name: "Phase Correlation (-1 to +1)", description: "+1.00 is identical mono, +0.3 to +0.8 is healthy stereo, 0.0 is uncorrelated, and negative values warn of phase cancellation in mono." },
+      { name: "BS.1770-4 LUFS", description: "Live LUFS estimates use K-weighting and gating. Stopping, switching tracks, hiding the rack or interrupting the sample stream starts a new measurement." },
+      { name: "Listening Exercise", description: "Play your loudest chorus, watch the Peak and LUFS readouts, then pull track faders down 3 dB and click Clip Reset to confirm clean headroom with zero red clips." }
+    ],
+    whenToUse: "Use these readings to compare takes on one track. Check your final export separately.",
+    safeStartingSettings: "Start with headroom and compare bypass at similar listening levels. Check the loudest phrase in mono.",
+    proTip: "Peak level tells you whether you'll clip; RMS and LUFS tell you how loud the song actually feels."
   },
 
 ] as const;

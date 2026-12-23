@@ -784,3 +784,431 @@ html[data-theme="light"] .amp-bypass-btn.is-bypassed {
 html[data-theme="light"] .amp-ab-btn.is-active {
   color: var(--pr-accent, #9a4f0a);
 }
+
+/* Wave 04: Amp & Cabinet Studio */
+.amp-clip-pill {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--pr-muted, #9aa4b2);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+.amp-clip-pill.is-clipping {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.7);
+}
+.amp-reset-btn,
+.amp-ir-upload-btn {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--pr-border, rgba(255, 255, 255, 0.14));
+  background: var(--pr-recessed, rgba(255, 255, 255, 0.05));
+  color: var(--pr-ink, #e5e7eb);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.amp-reset-btn:hover,
+.amp-ir-upload-btn:hover {
+  border-color: var(--pr-accent, #f59e0b);
+}
+.amp-tone-stack {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.amp-cab-block {
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--pr-border, rgba(255, 255, 255, 0.1));
+  background: rgba(0, 0, 0, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.amp-cab-head,
+.amp-ir-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.amp-cab-toggle {
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--pr-ink, #e5e7eb);
+  cursor: pointer;
+}
+.amp-ir-name,
+.amp-ir-hint {
+  font-size: 11px;
+  color: var(--pr-muted, #9aa4b2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+html[data-theme="light"] .amp-cab-block {
+  background: rgba(23, 26, 29, 0.04);
+  border-color: var(--pr-border, #d8cfc0);
+}
+html[data-theme="light"] .amp-reset-btn,
+html[data-theme="light"] .amp-ir-upload-btn,
+html[data-theme="light"] .amp-cab-toggle {
+  color: var(--pr-ink, #171a1d);
+}
+@media (max-width: 520px) {
+  .amp-tone-stack {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* ===== Wave 05: Compact Guitar Pedalboard ===== */
+.fx-view-switch {
+  display: inline-flex;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.12));
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+}
+.fx-view-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 6px 14px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.fx-view-tab.is-active {
+  background: var(--accent, #2563eb);
+  color: #ffffff;
+}
+.pedalboard-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--surface-2, rgba(15, 23, 42, 0.08));
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+}
+.pedalboard-toolbar,
+.pedalboard-utilities {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pedalboard-toolbar-group,
+.pedalboard-util-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pedalboard-util-card {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface-1, rgba(127, 127, 127, 0.08));
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.2));
+  font-size: 0.82rem;
+}
+.pedal-util-title {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.72rem;
+  opacity: 0.85;
+}
+.pedalboard-add-select,
+.pedal-enum-select {
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+  background: var(--pr-surface, #202431);
+  color: var(--pr-text, #f5f4fc);
+  max-width: 100%;
+  font-size: 0.82rem;
+}
+.pedal-action-btn,
+.pedal-mini-btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+  background: var(--surface-1, rgba(127, 127, 127, 0.14));
+  color: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pedal-mini-btn.is-active {
+  background: var(--accent, #2563eb);
+  color: #ffffff;
+  border-color: transparent;
+}
+.pedalboard-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 10px;
+}
+.pedalboard-empty {
+  grid-column: 1 / -1;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--border, rgba(127, 127, 127, 0.35));
+  text-align: center;
+  font-size: 0.86rem;
+  opacity: 0.85;
+}
+.pedal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 2px solid var(--border, rgba(127, 127, 127, 0.3));
+  background: var(--surface-1, rgba(255, 255, 255, 0.04));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+.pedal-card--dynamics { border-top: 5px solid #2563eb; }
+.pedal-card--drive { border-top: 5px solid #ea580c; }
+.pedal-card--filter { border-top: 5px solid #ca8a04; }
+.pedal-card--mod { border-top: 5px solid #7c3aed; }
+.pedal-card--space { border-top: 5px solid #0d9488; }
+.pedal-card--utility { border-top: 5px solid #475569; }
+.pedal-card.is-bypassed { opacity: 0.65; }
+.pedal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+.pedal-slot,
+.pedal-layout-tag {
+  font-size: 0.7rem;
+  opacity: 0.75;
+  text-transform: uppercase;
+}
+.pedal-knobs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pedal-param-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pedal-param-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+}
+.pedal-knob-range { width: 100%; }
+.pedal-bool-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+}
+.pedal-footswitch-row {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
+.pedal-footswitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.4));
+  background: var(--surface-2, rgba(127, 127, 127, 0.16));
+  color: inherit;
+  font-weight: 700;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+.pedal-led {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #64748b;
+}
+.pedal-footswitch.is-on .pedal-led {
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+}
+.pedal-footer-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+@media (max-width: 520px) {
+  .pedalboard-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Wave 06: Interactive 8-Band Parametric EQ & Trustworthy Mixing Meters */
+.eq8-curve-wrap {
+  margin: 0.45rem 0 0.65rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 10px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+  background: var(--surface-2, rgba(15, 23, 42, 0.45));
+}
+.eq8-curve-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.35rem;
+  font-size: 0.72rem;
+}
+.eq8-curve-title {
+  font-weight: 600;
+}
+.eq8-curve-hint {
+  opacity: 0.72;
+}
+.eq8-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 560 / 190;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(2, 6, 23, 0.22);
+}
+.eq8-analyzer-canvas,
+.eq8-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.eq8-analyzer-canvas {
+  pointer-events: none;
+}
+.eq8-node {
+  cursor: grab;
+  outline: none;
+}
+.eq8-node:active {
+  cursor: grabbing;
+}
+.eq8-node:focus-visible circle {
+  stroke: #facc15;
+  stroke-width: 2.6;
+}
+.trust-meter-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+  margin: 0.45rem 0 0.55rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.28));
+  background: var(--surface-2, rgba(15, 23, 42, 0.35));
+  font-size: 0.74rem;
+}
+.trust-meter-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.trust-meter-lbl {
+  opacity: 0.7;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.trust-meter-val {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.trust-corr-bar {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.35);
+}
+.trust-corr-dot {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent, #38bdf8);
+  transform: translate(-50%, -50%);
+}
+.trust-clip-btn {
+  margin-left: auto;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: transparent;
+  color: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.trust-clip-btn.is-clipped {
+  border-color: #ef4444;
+  background: #dc2626;
+  color: #ffffff;
+}
+@media (max-width: 640px) {
+  .trust-meter-strip {
+    gap: 0.35rem 0.5rem;
+  }
+  .trust-clip-btn {
+    margin-left: 0;
+  }
+}
+
+.amp-ir-upload-btn:focus-within { outline: 2px solid currentColor; outline-offset: 3px; }
+.eq8-node { touch-action: none; }
+.device-chain-section .device-param-row.device-choice {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-height: 32px;
+}
+.device-choice .device-param-label { min-width: 6.5rem; }
+.device-choice select { min-width: 0; max-width: 65%; }
+.device-choice input[type="checkbox"] { height: 18px; width: 18px; accent-color: var(--accent); }
+.pedalboard-util-card { flex-wrap: wrap; }
+@media (max-width: 640px), (pointer: coarse) {
+  .pedalboard-shell :is(button, select), .device-choice select { min-height: 42px; }
+  .eq8-node circle { r: 11px; }
+}
+
+html[data-theme="light"] .pedalboard-shell select { background: white; color: #222533; }
+.pedalboard-toolbar-group { min-width: 0; }
+.pedalboard-util-card .pedal-mini-btn:disabled { opacity: .55; }

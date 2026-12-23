@@ -16,7 +16,7 @@ Select a track, open **FX Rack**, then choose **+ Utility Gain**. Try −6 dB, l
 
 For a guitar or microphone overdub, select an audio track, open **Audio Input**, check **Overdub** and choose **Track inserts** with **Live FX**. Use headphones. Monitoring starts off. The recording is dry after input gain. The monitor uses a snapshot of the destination strip and inserts without its fader or sends. Pick another monitoring preset to preview that tone instead.
 
-Open **Sounds** to search 91 instruments, three effects and 68 presets. Preview an effect dry and wet, then add it to a track. In **FX Rack**, add Warm Overdrive and Studio Delay. Choose **Rack A/B** to hear the order reversed. Use **Edit** to save device settings and **Auto** to add points in the mixer. See the [FX Rack guide](docs/FX-RACK-GUIDE.md) for automation, presets and slot limits.
+Open **Sounds** to search 91 instruments, 24 effects and 68 presets. Preview an effect dry and wet, then add it to a track. In **FX Rack**, add Warm Overdrive and Studio Delay. Choose **Rack A/B** to hear the order reversed. Use **Edit** to save device settings and **Auto** to add points in the mixer. See the [FX Rack guide](docs/FX-RACK-GUIDE.md) for automation, presets and slot limits.
 
 With the preview server running, check the browser workflows in a second terminal.
 
@@ -24,6 +24,10 @@ With the preview server running, check the browser workflows in a second termina
 node scripts/browser-plugins-wave01.mjs
 node scripts/browser-plugins-wave02.mjs
 node scripts/browser-plugins-wave03.mjs
+node scripts/browser-plugins-wave04.mjs
+node scripts/browser-plugins-wave05.mjs
+node scripts/browser-plugins-wave06.mjs
+node scripts/browser-mix-edge.mjs
 ```
 
 Unknown or unsupported device versions stay saved but pass sound through unchanged, including on export. See the [plugin architecture](docs/PLUGIN-ARCHITECTURE.md) before adding a device. External WAM and desktop plugin loading remain future work.
@@ -48,12 +52,12 @@ Open **Studio Guide** in the top bar for the searchable gear reference. See [Wav
 
 ## Shared development
 
-[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/plugin-rack**, stacked on **feat/plugin-foundation** in [PR #14](https://github.com/lukasbr3205/Songwriting-Studio/pull/14).
+[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/plugin-suite**, stacked on **feat/plugin-rack** in [PR #15](https://github.com/lukasbr3205/Songwriting-Studio/pull/15).
 
 Use Node 24 with npm. Run the following from a fresh checkout.
 
 ```sh
-git clone --branch feat/plugin-rack https://github.com/lukasbr3205/Songwriting-Studio.git
+git clone --branch feat/plugin-suite https://github.com/lukasbr3205/Songwriting-Studio.git
 cd Songwriting-Studio
 npm ci
 npm run check

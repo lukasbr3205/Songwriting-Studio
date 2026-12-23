@@ -144,6 +144,7 @@ export class DeviceChainHost {
     if (nextSig === this.currentStructure) {
       for (const inst of list) {
         const proc = this.byId.get(inst.instanceId)!;
+        proc.setTempo?.(this.bpm);
         const current = proc.getState();
         if (current.bypass !== inst.bypass) proc.setBypass(inst.bypass);
         if (proc.isPlaceholder) continue;
@@ -225,7 +226,8 @@ export class DeviceChainHost {
     if (!proc || proc.isPlaceholder) return false;
     const desc = this.registry.get(proc.typeId)?.parameters.find(p => p.id === paramId);
     if (!desc?.automatable || desc.type !== "number") return false;
-    if (keyframes.some(kf => !Number.isFinite(kf.time) || !Number.isFinite(kf.value))) return false;
+    if (keyframes.some(kf => !Number.isFinite(kf.time) || !Number.isFinite(kf.value) ||
+      kf.value < (desc.min ?? -Infinity) || kf.value > (desc.max ?? Infinity))) return false;
     if (typeof proc.scheduleAutomation === "function") {
       proc.scheduleAutomation(paramId, keyframes, windowStartSeconds);
       return true;

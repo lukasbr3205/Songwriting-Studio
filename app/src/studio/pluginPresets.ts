@@ -131,6 +131,27 @@ export const FACTORY_DEVICE_PRESETS: readonly DevicePreset[] = [
 
 export const FACTORY_RACK_PRESETS: readonly RackPreset[] = [
   {
+    id: "factory:rack:fingerstyle-warm",
+    name: "Fingerstyle Warm Board",
+    factory: true,
+    slots: [
+      { stateVersion: 1, typeId: "pocket.dynamics.comp", bypass: false, params: { sustain: 38, attackMs: 14, releaseMs: 140, mix: 80, outputDb: 0 } },
+      { stateVersion: 1, typeId: "pocket.mod.chorus", bypass: false, params: { rateHz: 0.55, depth: 32, mix: 35, outputDb: 0 } },
+      { stateVersion: 1, typeId: "pocket.space.reverb", bypass: false, params: { decaySec: 1.9, preDelayMs: 22, dampingHz: 4200, mix: 26, outputDb: 0 } },
+    ],
+  },
+  {
+    id: "factory:rack:ambient-swell",
+    name: "Ambient Swell Board",
+    factory: true,
+    slots: [
+      { stateVersion: 1, typeId: "pocket.dynamics.comp", bypass: false, params: { sustain: 55, attackMs: 18, releaseMs: 180, mix: 100, outputDb: 0 } },
+      { stateVersion: 1, typeId: "pocket.mod.tremolo", bypass: false, params: { rateHz: 2.2, depth: 40, shape: "sine", outputDb: 0 } },
+      { stateVersion: 1, typeId: "pocket.delay.echo", bypass: false, params: { inputDb: 0, sync: true, division: "1/8d", timeMs: 360, feedback: 48, toneHz: 3200, mix: 38, outputDb: 0 } },
+      { stateVersion: 1, typeId: "pocket.space.reverb", bypass: false, params: { decaySec: 3.6, preDelayMs: 35, dampingHz: 3400, mix: 45, outputDb: 0 } },
+    ],
+  },
+  {
     id: "factory:rack:drive-into-delay",
     name: "Drive → Delay (Clean Repeats)",
     factory: true,

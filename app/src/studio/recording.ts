@@ -42,6 +42,7 @@ import {
 } from "./recordingEngine.ts";
 import { renderPluginRack, applyPresetToTrack } from "./pluginRack.ts";
 import { PRO_FX_PRESETS } from "./ampRackUi.ts";
+import { parseWavIr, cabinetIrRawBytes, bumpCabinetIrCacheVersion } from "../audio/cabinetIr.ts";
 
 interface Host {
   project(): Project;
@@ -219,6 +220,30 @@ export async function prepareAudio(p: Project, db?: ProjectStore, retainOthers =
       await task;
       if (!samples.has(c.audioId) && audible.has(track)) missing++;
     }
+  // Preload any custom cabinet IR WAVs referenced by tracks or mixer buses (non-fatal on missing: amp falls back to built-in cab).
+  const irIds = new Set<string>();
+  for (const track of p.tracks) {
+    if (track.fx?.cabIrAssetId) irIds.add(track.fx.cabIrAssetId);
+  }
+  if (p.mixer) {
+    for (const bus of [p.mixer.group, p.mixer.room, p.mixer.delay, p.mixer.master]) {
+      if (bus?.fx?.cabIrAssetId) irIds.add(bus.fx.cabIrAssetId);
+    }
+  }
+  let irLoaded = false;
+  for (const irId of irIds) {
+    if (cabinetIrRawBytes.has(irId)) continue;
+    try {
+      const audio = await db?.getAudio(irId);
+      if (audio?.data && parseWavIr(audio.data).ok) {
+        cabinetIrRawBytes.set(irId, audio.data.slice(0));
+        irLoaded = true;
+      }
+    } catch {
+      // Non-fatal: built-in cabinet fallback handles missing/corrupt IR
+    }
+  }
+  if (irLoaded) bumpCabinetIrCacheVersion();
   if (missing)
     throw Error(
       "Missing local recordings. Mute their tracks to play the rest, or import the audio files.",
@@ -1620,7 +1645,7 @@ async function record(host: Host) {
   async function beginTake() {
     if (complete || released || recording || opening) return;
     // Connecting or retrying permission must never double as a Record gesture.
-    if (!session?.getInputNode() || state.dataset.rigState === "error") {
+    if (!session?.getInputNode() || state.dataset.rigState === "error" || state.dataset.rigState === "denied") {
       await openPreview();
       return;
     }
