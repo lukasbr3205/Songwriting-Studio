@@ -15,7 +15,10 @@ export type { PluginAssetRef, PluginInstance, PluginParamValue };
 
 export const PPQ = 480;
 export const PROJECT_VERSION = 2;
+// Read old sessions up to their original ceiling. The tighter authoring
+// limits in audio/plugin/budget.ts only apply to new insertions.
 export const MAX_TRACK_PLUGINS = 32;
+const MAX_AUTOMATION_LANES = 36; // 4 channel lanes + 8 devices with 4 numeric lanes each
 
 export interface Note { tick: number; durationTicks: number; pitch: number; velocity: number }
 interface ClipBase { id: string; startTick: number; lengthTicks: number; name?: string }
@@ -128,13 +131,37 @@ export type Effects = Partial<Record<keyof typeof effectRanges, number>> & {
 };
 
 export const AUTOMATION_PARAMS = ["gainDb", "pan", "sendRoom", "sendDelay"] as const;
-export type AutomationParam = (typeof AUTOMATION_PARAMS)[number];
-export const AUTOMATION_PARAM_RANGES: Record<AutomationParam, readonly [number, number]> = {
+export type BuiltinAutomationParam = (typeof AUTOMATION_PARAMS)[number];
+export type PluginAutomationParam = `plugin:${string}:${string}`;
+export type AutomationParam = BuiltinAutomationParam | PluginAutomationParam;
+export const AUTOMATION_PARAM_RANGES: Record<BuiltinAutomationParam, readonly [number, number]> = {
   gainDb: [-60, 12],
   pan: [-1, 1],
   sendRoom: [0, 100],
   sendDelay: [0, 100],
 };
+
+export function isBuiltinAutomationParam(param: string): param is BuiltinAutomationParam {
+  return (AUTOMATION_PARAMS as readonly string[]).includes(param);
+}
+
+export function makePluginAutomationParam(instanceId: string, paramId: string): PluginAutomationParam {
+  return `plugin:${instanceId}:${paramId}`;
+}
+
+export function parsePluginAutomationParam(
+  param: string,
+): { instanceId: string; paramId: string } | null {
+  if (!param.startsWith("plugin:")) return null;
+  const rest = param.slice("plugin:".length);
+  // Older projects permit colons in instance IDs. Parameter IDs are the last segment.
+  const sep = rest.lastIndexOf(":");
+  if (sep <= 0 || sep >= rest.length - 1) return null;
+  const instanceId = rest.slice(0, sep);
+  const paramId = rest.slice(sep + 1);
+  if (!instanceId.trim() || instanceId.length > 128 || !paramId.trim() || paramId.length > 64) return null;
+  return { instanceId, paramId };
+}
 export type AutomationCurve = "linear" | "hold";
 export interface AutomationPoint {
   tick: number;
@@ -715,47 +742,6 @@ export function validateProject(input: unknown): ValidationResult {
         sends = list;
       }
     }
-    let automation: AutomationLane[] | undefined;
-    if (t.automation !== undefined) {
-      if (!Array.isArray(t.automation)) e.add(`${p}.automation`, "expected an array");
-      else if (t.automation.length > 16) e.add(`${p}.automation`, "too many automation lanes (max 16)");
-      else {
-        const lanes: AutomationLane[] = [];
-        const seenParams = new Set<string>();
-        t.automation.forEach((lane, li) => {
-          const lp = `${p}.automation[${li}]`;
-          if (!isObj(lane)) return e.add(lp, "expected an object");
-          const okParam = typeof lane.param === "string" && (AUTOMATION_PARAMS as readonly string[]).includes(lane.param);
-          if (!okParam) return e.add(`${lp}.param`, `invalid automation parameter ${show(lane.param)}`);
-          if (seenParams.has(lane.param as string)) e.add(`${lp}.param`, `duplicate automation lane ${show(lane.param)}`);
-          else seenParams.add(lane.param as string);
-          let enabled: boolean | undefined;
-          if (lane.enabled !== undefined && e.bool(`${lp}.enabled`, lane.enabled)) enabled = lane.enabled as boolean;
-          const [pMin, pMax] = AUTOMATION_PARAM_RANGES[lane.param as AutomationParam];
-          const points: AutomationPoint[] = [];
-          if (!Array.isArray(lane.points)) e.add(`${lp}.points`, "expected an array");
-          else if (lane.points.length > 2000) e.add(`${lp}.points`, "too many automation points (max 2000)");
-          else {
-            lane.points.forEach((pt, pi) => {
-              const pp = `${lp}.points[${pi}]`;
-              if (!isObj(pt)) return e.add(pp, "expected an object");
-              const okTk = e.int(`${pp}.tick`, pt.tick, 0, LIMITS.maxTick);
-              const okVal = e.num(`${pp}.value`, pt.value, pMin, pMax);
-              let curve: AutomationCurve | undefined;
-              if (pt.curve !== undefined) {
-                if (pt.curve === "linear" || pt.curve === "hold") curve = pt.curve;
-                else e.add(`${pp}.curve`, `expected "linear" or "hold", got ${show(pt.curve)}`);
-              }
-              if (okTk && okVal) points.push({ tick: pt.tick as number, value: pt.value as number, ...(curve !== undefined ? { curve } : {}) });
-            });
-            // Stable sort by tick (preserves order of identical-tick points for step jumps)
-            points.sort((a, b) => a.tick - b.tick);
-          }
-          lanes.push({ param: lane.param as AutomationParam, ...(enabled !== undefined ? { enabled } : {}), points });
-        });
-        automation = lanes;
-      }
-    }
     let plugins: PluginInstance[] | undefined;
     if (t.plugins !== undefined) {
       if (!Array.isArray(t.plugins)) e.add(`${p}.plugins`, "expected an array");
@@ -831,6 +817,72 @@ export function validateProject(input: unknown): ValidationResult {
           }
         });
         plugins = validatedPlugins;
+      }
+    }
+    let automation: AutomationLane[] | undefined;
+    if (t.automation !== undefined) {
+      if (!Array.isArray(t.automation)) e.add(`${p}.automation`, "expected an array");
+      else if (t.automation.length > MAX_AUTOMATION_LANES) e.add(`${p}.automation`, "too many automation lanes (max " + MAX_AUTOMATION_LANES + ")");
+      else {
+        // Resolve against this track's validated, migrated device state.
+        const inserts = new Map(plugins?.map(device => [device.instanceId, device]));
+        const lanes: AutomationLane[] = [];
+        const seenParams = new Set<string>();
+        Array.from(t.automation).forEach((lane, li) => {
+          const lp = `${p}.automation[${li}]`;
+          if (!isObj(lane)) return e.add(lp, "expected an object");
+          const paramStr = typeof lane.param === "string" ? lane.param : "";
+          const isBuiltin = isBuiltinAutomationParam(paramStr);
+          const parsedPlugin = !isBuiltin ? parsePluginAutomationParam(paramStr) : null;
+          if (!isBuiltin && !parsedPlugin) {
+            return e.add(`${lp}.param`, `invalid automation parameter ${show(lane.param)}`);
+          }
+          if (seenParams.has(paramStr)) e.add(`${lp}.param`, `duplicate automation lane ${show(lane.param)}`);
+          else seenParams.add(paramStr);
+          let enabled: boolean | undefined;
+          if (lane.enabled !== undefined && e.bool(`${lp}.enabled`, lane.enabled)) enabled = lane.enabled as boolean;
+          let pMin = -1e6;
+          let pMax = 1e6;
+          if (isBuiltin) {
+            [pMin, pMax] = AUTOMATION_PARAM_RANGES[paramStr];
+          } else if (parsedPlugin) {
+            const device = inserts.get(parsedPlugin.instanceId);
+            if (!device) return e.add(`${lp}.param`, "automation target is missing from this track");
+            const def = defaultPluginRegistry.getForState(device.typeId, device.stateVersion);
+            // Opaque devices retain bounded curves for later recovery. Never
+            // run them through a descriptor for a different device version.
+            if (def) {
+              const desc = def.parameters.find((pr) => pr.id === parsedPlugin.paramId);
+              if (def.metadataOnly || def.kind === "instrument" || !def.capabilities.automatable ||
+                  !desc?.automatable || desc.type !== "number") {
+                return e.add(`${lp}.param`, "insert parameter is not automatable");
+              }
+              pMin = desc.min ?? pMin;
+              pMax = desc.max ?? pMax;
+            }
+          }
+          const points: AutomationPoint[] = [];
+          if (!Array.isArray(lane.points)) e.add(`${lp}.points`, "expected an array");
+          else if (lane.points.length > 2000) e.add(`${lp}.points`, "too many automation points (max 2000)");
+          else {
+            Array.from(lane.points).forEach((pt, pi) => {
+              const pp = `${lp}.points[${pi}]`;
+              if (!isObj(pt)) return e.add(pp, "expected an object");
+              const okTk = e.int(`${pp}.tick`, pt.tick, 0, LIMITS.maxTick);
+              const okVal = e.num(`${pp}.value`, pt.value, pMin, pMax);
+              let curve: AutomationCurve | undefined;
+              if (pt.curve !== undefined) {
+                if (pt.curve === "linear" || pt.curve === "hold") curve = pt.curve;
+                else e.add(`${pp}.curve`, `expected "linear" or "hold", got ${show(pt.curve)}`);
+              }
+              if (okTk && okVal) points.push({ tick: pt.tick as number, value: pt.value as number, ...(curve !== undefined ? { curve } : {}) });
+            });
+            // Stable sort by tick (preserves order of identical-tick points for step jumps)
+            points.sort((a, b) => a.tick - b.tick);
+          }
+          lanes.push({ param: paramStr as AutomationParam, ...(enabled !== undefined ? { enabled } : {}), points });
+        });
+        automation = lanes;
       }
     }
     if (kindOk) tracks.push({

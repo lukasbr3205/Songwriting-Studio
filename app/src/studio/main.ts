@@ -3,7 +3,7 @@ import { keyPrefersFlats } from "../theory/chords.ts";
 import { encodeWav, mixdown, renderMixdownDetailed, decodeWav } from "../audio/wav.ts";
 import { defaultProjectMixer, type AutomationCurve, type AutomationParam, type Effects } from "../storage/project.ts";
 import { clampAutomationValue, upsertAutomationPoint } from "../audio/automation.ts";
-import type { AutomationUiState } from "./automationUi.ts";
+import { trackFallbackValue, AutomationUiState } from "./automationUi.ts";
 const pitchName = (p: number) =>
   ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][p % 12] +
   (Math.floor(p / 12) - 1);
@@ -103,6 +103,27 @@ function ensureMixer(p: Project) {
   return p.mixer as Required<NonNullable<Project["mixer"]>>;
 }
 const fxAbState = new Map<string, { activeB: boolean; savedGainDb: number; savedBypass: boolean }>();
+const collapsedPluginIds = new Set<string>();
+let focusedPluginId: string | null = null;
+let focusedPluginOpenerSelector: string | null = null;
+type DeviceCompare = { activeB: boolean; slotA: Record<string, PluginParamValue>; slotB: Record<string, PluginParamValue> };
+const deviceComparisons = new Map<string, Map<string, DeviceCompare>>();
+function comparisonsFor(tid: string) {
+  let slots = deviceComparisons.get(tid);
+  if (!slots) deviceComparisons.set(tid, slots = new Map());
+  return slots;
+}
+const rackAbMap = new Map<string, { activeB: boolean; slotA: PluginInstance[]; slotB: PluginInstance[] }>();
+let deviceClipboard: DeviceClipboard | null = null;
+let dragPluginContext: { trackId: string; fromIndex: number } | null = null;
+
+function restoreFocusAfterRender(selector: string | null): void {
+  if (!selector) return;
+  queueMicrotask(() => {
+    const el = document.querySelector<HTMLElement>(selector);
+    if (el && typeof el.focus === "function") el.focus();
+  });
+}
 import {
   addSectionMarker, deleteSectionMarker, duplicateClips,
   loopRange, moveClip, moveClips, rejoinClips, renameClip, renameSectionMarker,
@@ -205,7 +226,24 @@ import { INSTRUMENT_CATALOG, renderInstrumentOptionsHtml, getInstrumentMeta } fr
 import { TONE_RECIPES } from "./smartSearch/toneRecipes.ts";
 import { runSmartSearch, type SearchCategoryFilter, type SmartSearchResponse } from "./smartSearch/engine.ts";
 import { renderSmartSearchModal, smartSearchItemKey } from "./smartSearch/ui.ts";
-import { filterSounds, renderSoundBrowser, type AuditionPhrase, type SoundBrowserState } from "./soundBrowser.ts";
+import { type AuditionPhrase } from "./soundBrowser.ts";
+import {
+  buildDeviceCatalog,
+  createInitialDeviceBrowserState,
+  evaluateDeviceCompatibility,
+  filterDeviceEntries,
+  loadDeviceBrowserPrefs,
+  recordRecentDeviceId,
+  resetDeviceBrowserFilters,
+  saveDeviceBrowserPrefs,
+  toggleFavoriteDeviceId,
+  type DeviceBrowserEntry,
+  type DeviceBrowserState,
+  type DeviceEffectPreviewMode,
+} from "./deviceBrowser.ts";
+import { renderDeviceBrowser, type DeviceTrackTarget } from "./deviceBrowserUi.ts";
+import { DevicePreviewEngine } from "../audio/devicePreview.ts";
+import { defaultPluginRegistry } from "../audio/plugin/index.ts";
 import {
   createInitialMelodyState,
   extractChordBlocksFromProject,
@@ -229,12 +267,39 @@ import { MELODY_STUDY_EXAMPLES, renderMelodyBuilderView } from "./melody/melodyV
 import { PRO_FX_PRESETS, formatFxReadout, renderEqResponseSvg, renderProFxRack, type ProFxSliderKey } from "./ampRackUi.ts";
 import {
   addTrackDevice,
+  applyDeviceParamsToTrack,
+  disableConflictingLegacyFx,
+  insertDefinition,
+  duplicateTrackDevice,
   formatPluginParamReadout,
+  moveTrackDeviceById,
+  remapTrackPluginIdsForDuplicate,
   removeTrackDevice,
+  reorderTrackDevices,
   resetTrackDevice,
   setTrackDeviceParam,
   toggleTrackDeviceBypass,
+  type DeviceClipboard,
 } from "./deviceChainUi.ts";
+import {
+  importPresetJson,
+  instantiateRackPreset,
+  listDevicePresets,
+  listRackPresets,
+  saveDevicePreset,
+  saveRackPreset,
+} from "./pluginPresets.ts";
+import {
+  checkPluginBudget,
+  DRIVE_DEVICE_TYPE_ID,
+  DELAY_DEVICE_TYPE_ID,
+  clonePluginInstance,
+  type PluginInstance,
+  type PluginParamValue,
+} from "../audio/plugin/index.ts";
+import {
+  makePluginAutomationParam,
+} from "../storage/project.ts";
 import { takeAction, resetCompDraft, renderTakeCompPanel, wireTakeCompSwipe } from "./takeComping.ts";
 import {
   createInitialEarLabState,
@@ -442,40 +507,100 @@ let smartSearchQuery = "";
 let smartSearchFilter: SearchCategoryFilter = "all";
 let smartSearchSelectedKey: string | null = null;
 let lastSmartSearchResponse: SmartSearchResponse | null = null;
-const SB_PREFS_KEY = "ss-sound-prefs-v1";
-function loadSoundPrefs(): { favorites: string[]; recents: string[] } {
-  try {
-    const raw = localStorage.getItem(SB_PREFS_KEY);
-    if (!raw) return { favorites: [], recents: [] };
-    const parsed = JSON.parse(raw);
-    return {
-      favorites: Array.isArray(parsed?.favorites) ? parsed.favorites.filter((x: unknown) => typeof x === "string") : [],
-      recents: Array.isArray(parsed?.recents) ? parsed.recents.filter((x: unknown) => typeof x === "string") : [],
-    };
-  } catch {
-    return { favorites: [], recents: [] };
+const deviceCatalog = buildDeviceCatalog();
+let devicePreview: DevicePreviewEngine | null = null;
+function ensureDevicePreview(): DevicePreviewEngine {
+  const mainSink = ensureSink();
+  if (!devicePreview) {
+    devicePreview = new DevicePreviewEngine(
+      mainSink.ctx,
+      mainSink.graph.masterInput,
+      defaultPluginRegistry,
+      {
+        onStateChange: (playingId, playingPhase) => {
+          if (soundBrowserState.playingId === playingId && soundBrowserState.playingPhase === playingPhase) return;
+          soundBrowserState = { ...soundBrowserState, playingId, playingPhase };
+          if (view === "studio" && dock === "Sounds") render();
+        },
+      },
+    );
   }
+  return devicePreview;
 }
 function saveSoundPrefs(favorites: readonly string[], recents: readonly string[]) {
-  try {
-    localStorage.setItem(SB_PREFS_KEY, JSON.stringify({ favorites: [...favorites], recents: [...recents] }));
-  } catch {}
+  saveDeviceBrowserPrefs({ favorites, recentIds: recents });
 }
-function recordRecentSound(instId: string) {
-  const prev = soundBrowserState.recentIds ?? [];
-  const next = [instId, ...prev.filter((id) => id !== instId)].slice(0, 12);
-  soundBrowserState = { ...soundBrowserState, recentIds: next, selectedId: instId };
-  saveSoundPrefs(soundBrowserState.favorites ?? [], next);
+function recordRecentSound(deviceId: string) {
+  const next = recordRecentDeviceId(soundBrowserState.recentIds, deviceId);
+  soundBrowserState = { ...soundBrowserState, recentIds: next, selectedId: deviceId };
+  saveSoundPrefs(soundBrowserState.favorites, next);
 }
-const _initSbPrefs = loadSoundPrefs();
-let soundBrowserState: SoundBrowserState = {
-  category: "All",
-  query: "",
-  styleTag: "all",
-  auditionPhrase: "arpeggio",
-  favorites: _initSbPrefs.favorites,
-  recentIds: _initSbPrefs.recents,
-};
+function getDeviceBrowserTargetTrack(): Track | undefined {
+  if (soundBrowserState.targetTrackId) {
+    const explicit = project.tracks.find((t) => t.id === soundBrowserState.targetTrackId);
+    if (explicit) return explicit;
+  }
+  return track();
+}
+function getDeviceTrackTargets(): DeviceTrackTarget[] {
+  return project.tracks.map((t) => ({
+    id: t.id,
+    name: t.name,
+    kind: t.kind,
+    instrument: t.instrument,
+  }));
+}
+function applyDeviceEntryToTrack(entry: DeviceBrowserEntry, targetId?: string | null): boolean {
+  const target = (targetId ? project.tracks.find((t) => t.id === targetId) : getDeviceBrowserTargetTrack()) ?? null;
+  const compat = evaluateDeviceCompatibility(entry, target?.kind ?? null, target?.name);
+  if (!compat.compatible || !target) {
+    status(compat.reason ?? "Incompatible destination track.");
+    return false;
+  }
+  if (entry.kind === "effect" && entry.pluginTypeId) {
+    const typeId = entry.pluginTypeId;
+    const budget = checkPluginBudget(project.tracks, target.id, 1);
+    if (!budget.ok) { status(budget.message); return false; }
+    recordRecentSound(entry.id);
+    editTrack(target.id, (t) => {
+      addTrackDevice(t, typeId);
+    }, `Added ${entry.label} to ${target.name}`);
+    setSelection(target.id);
+    status(`Added ${entry.label} to ${target.name} FX chain`);
+    return true;
+  }
+  recordRecentSound(entry.id);
+  if (entry.kind === "preset" && entry.presetKind === "fx-preset" && entry.fx) {
+    editTrack(target.id, (t) => {
+      t.fx = { ...t.fx, ...entry.fx };
+    }, `Applied ${entry.label} FX preset`);
+    setSelection(target.id);
+    status(`Applied ${entry.label} FX preset to ${target.name}`);
+    return true;
+  }
+  if (entry.kind === "preset" && entry.presetKind === "tone-recipe" && entry.fx) {
+    editTrack(target.id, (t) => {
+      if (entry.targetInstrumentId) t.instrument = entry.targetInstrumentId;
+      t.fx = { ...entry.fx };
+    }, `Applied ${entry.label}`);
+    setSelection(target.id);
+    status(`Applied ${entry.label} to ${target.name}`);
+    return true;
+  }
+  if (entry.kind === "instrument") {
+    const meta = getInstrumentMeta(entry.id);
+    change((p) => {
+      const t = p.tracks.find((tr) => tr.id === target.id);
+      if (t) t.instrument = meta.id;
+    }, `Replaced instrument with ${meta.label}`);
+    setSelection(target.id);
+    status(`Replaced instrument on ${target.name} with ${meta.label}`);
+    return true;
+  }
+  return false;
+}
+const _initSbPrefs = loadDeviceBrowserPrefs();
+let soundBrowserState: DeviceBrowserState = createInitialDeviceBrowserState(_initSbPrefs);
 let melodyState: MelodyBuilderState = createInitialMelodyState(project);
 let lastDraftNotes = melodyState.notes;
 let melodyPlaying = false;
@@ -912,6 +1037,15 @@ function sync(old?: Project) {
   if (!loop && tick() > endTick()) seek(0);
   updateLoop();
 }
+function clearRackSession() {
+  deviceComparisons.clear();
+  rackAbMap.clear();
+  collapsedPluginIds.clear();
+  fxAbState.clear();
+  focusedPluginId = focusedPluginOpenerSelector = null;
+  dragPluginContext = null;
+}
+
 function replace(
   p: Project,
   message: string,
@@ -919,6 +1053,35 @@ function replace(
 ) {
   const checked = parseProject(p);
   const old = project;
+  // Compare slots belong to a specific set of inserts. Reordering retains them.
+  for (const t of old.tracks) {
+    if (!t.plugins?.length && !rackAbMap.has(t.id)) continue;
+    const next = checked.tracks.find(other => other.id === t.id);
+    if (!next) deviceComparisons.delete(t.id);
+    const ids = new Set(next?.plugins?.map(d => d.instanceId));
+    if (ids.size !== (t.plugins?.length ?? 0)) rackAbMap.delete(t.id);
+    for (const d of t.plugins ?? []) {
+      if (ids.has(d.instanceId)) continue;
+      rackAbMap.delete(t.id);
+      deviceComparisons.get(t.id)?.delete(d.instanceId);
+      collapsedPluginIds.delete(d.instanceId);
+      if (focusedPluginId === d.instanceId) focusedPluginId = null;
+    }
+  }
+  // Preserve imported chains until an overlapping strip control actually changes.
+  for (const t of checked.tracks) {
+    if (!t.plugins?.length || !t.fx) continue;
+    const before = old.tracks.find(other => other.id === t.id);
+    if (!before) continue;
+    for (const d of t.plugins) {
+      if (!insertDefinition(d)) continue;
+      if ((d.typeId === DRIVE_DEVICE_TYPE_ID && t.fx.drive !== before.fx?.drive) ||
+          (d.typeId === DELAY_DEVICE_TYPE_ID &&
+            (t.fx.delay !== before.fx?.delay || t.fx.delayMix !== before.fx?.delayMix))) {
+        disableConflictingLegacyFx(t, d.typeId);
+      }
+    }
+  }
   undo.push({ project: structuredClone(project), trackId, clipId });
   if (undo.length > 80) undo.shift();
   redo = [];
@@ -965,6 +1128,9 @@ function editClip(fn: (c: Clip) => Clip, message: string) {
 }
 function load(p: Project, existing = true) {
   const checked = parseProject(p);
+  clearRackSession();
+  deviceClipboard = null;
+  soundBrowserState = { ...soundBrowserState, targetTrackId: null, abCompare: null };
   sessionEpoch++;
   cachedCoord = null;
   writeQueue?.beginSession();
@@ -1018,6 +1184,7 @@ function history(back: boolean) {
   if (!frame) return;
   to.push({ project: structuredClone(project), trackId, clipId });
   const old = project;
+  clearRackSession();
   project = frame.project;
   trackId = frame.trackId;
   clipId = frame.clipId;
@@ -1082,6 +1249,10 @@ function stopAudition(releaseOwner = true) {
   chordHandles = [];
   for (const h of auditionHandles) sink?.cancel(h);
   auditionHandles = [];
+  devicePreview?.stop();
+  if (soundBrowserState.playingId !== null || soundBrowserState.playingPhase !== "idle") {
+    soundBrowserState = { ...soundBrowserState, playingId: null, playingPhase: "idle" };
+  }
   if (releaseOwner && (audioOwner.owner === "audition" || audioOwner.owner === "melody")) {
     audioOwner.release();
   }
@@ -1153,81 +1324,30 @@ async function auditionInstrument(
 ) {
   stopAudition();
   const token = auditionToken;
-  if (transport?.state === "playing") transport.pause();
-  const s = ensureSink();
-  await s.resume();
-  if (token !== auditionToken) return;
-  const meta = getInstrumentMeta(instrumentId === "audio" ? "choir-aah" : instrumentId);
+  const meta = getInstrumentMeta(instrumentId === "audio" ? "piano-felt" : instrumentId);
   recordRecentSound(meta.id);
-  const t0 = s.now() + 0.02;
-  const isDrum = Boolean(meta.isDrum || instrumentId === "drums");
-  const isBass = meta.category === "Bass";
-  const notes = isDrum
-    ? [
-        { pitch: 36, offset: 0, dur: 0.25, vel: 112 },
-        { pitch: 42, offset: 0.18, dur: 0.14, vel: 84 },
-        { pitch: 38, offset: 0.36, dur: 0.25, vel: 108 },
-        { pitch: 42, offset: 0.54, dur: 0.14, vel: 88 },
-        { pitch: 36, offset: 0.72, dur: 0.28, vel: 115 },
-      ]
-    : isBass
-      ? [
-          { pitch: 36, offset: 0, dur: 0.34, vel: 104 },
-          { pitch: 43, offset: 0.36, dur: 0.32, vel: 96 },
-          { pitch: 45, offset: 0.7, dur: 0.32, vel: 98 },
-          { pitch: 48, offset: 1.04, dur: 0.52, vel: 102 },
-        ]
-      : phrase === "strum"
-        ? [
-            { pitch: 48, offset: 0.0, dur: 1.1, vel: 98 },
-            { pitch: 55, offset: 0.022, dur: 1.08, vel: 92 },
-            { pitch: 60, offset: 0.044, dur: 1.06, vel: 90 },
-            { pitch: 64, offset: 0.066, dur: 1.04, vel: 94 },
-            { pitch: 67, offset: 0.088, dur: 1.02, vel: 90 },
-          ]
-        : phrase === "riff"
-          ? [
-              { pitch: 57, offset: 0.0, dur: 0.26, vel: 102 },
-              { pitch: 60, offset: 0.22, dur: 0.22, vel: 92 },
-              { pitch: 62, offset: 0.44, dur: 0.24, vel: 98 },
-              { pitch: 64, offset: 0.66, dur: 0.32, vel: 104 },
-              { pitch: 60, offset: 0.94, dur: 0.42, vel: 90 },
-            ]
-          : phrase === "sustained"
-            ? [
-                { pitch: 60, offset: 0.0, dur: 1.35, vel: 88 },
-                { pitch: 64, offset: 0.01, dur: 1.34, vel: 84 },
-                { pitch: 67, offset: 0.02, dur: 1.33, vel: 86 },
-                { pitch: 71, offset: 0.03, dur: 1.32, vel: 82 },
-              ]
-            : [
-                { pitch: 60, offset: 0, dur: 0.72, vel: 92 },
-                { pitch: 64, offset: 0.16, dur: 0.68, vel: 88 },
-                { pitch: 67, offset: 0.32, dur: 0.66, vel: 90 },
-                { pitch: 72, offset: 0.48, dur: 0.78, vel: 96 },
-              ];
-  for (const n of notes) {
-    auditionHandles.push(
-      s.schedule(
-        {
-          kind: "note",
-          tick: 0,
-          durationTicks: 240,
-          pitch: n.pitch,
-          velocity: n.vel,
-          trackId: "__ss_audition__",
-          instrument: meta.id,
-          drum: isDrum,
-          gainDb: -4,
-          pan: 0,
-          fx: fxOverride,
-        },
-        t0 + n.offset,
-        n.dur,
-      ),
-    );
-  }
+  const preview = ensureDevicePreview();
+  if (token !== auditionToken) return;
+  await preview.previewInstrumentId(
+    meta.id,
+    fxOverride,
+    phrase,
+    transport?.state === "playing",
+  );
   status("Auditioning " + meta.label);
+}
+async function auditionDeviceEntry(entry: DeviceBrowserEntry) {
+  stopAudition();
+  const token = auditionToken;
+  recordRecentSound(entry.id);
+  const preview = ensureDevicePreview();
+  if (token !== auditionToken) return;
+  await preview.previewEntry(entry, {
+    phrase: soundBrowserState.auditionPhrase,
+    effectMode: soundBrowserState.effectPreviewMode,
+    quietAlongsideTransport: transport?.state === "playing",
+  });
+  status("Auditioning " + entry.label);
 }
 async function auditionMelodyPitch(pitch: number) {
   const token = auditionToken;
@@ -2449,7 +2569,7 @@ function renderStudio() {
     (dock === "Editor"
       ? renderEditor()
       : dock === "Sounds"
-        ? renderSoundBrowser(INSTRUMENT_CATALOG, soundBrowserState, track()?.instrument, track()?.name, track()?.kind ?? null)
+        ? renderDeviceBrowser(deviceCatalog.entries, deviceCatalog.stats, soundBrowserState, getDeviceTrackTargets(), track()?.id ?? null).html
         : dock === "Beats"
         ? renderBeats()
         : dock === "Arp"
@@ -2457,7 +2577,15 @@ function renderStudio() {
           : dock === "Mixer"
             ? renderMixer()
             : dock === "FX Rack"
-              ? (track() ? renderProFxRack(track()!.id, track()!.name, { ...track()!.fx }, track()!.kind !== "audio" && track()!.kind !== "drum", Boolean(fxAbState.get(track()!.id)?.activeB), track()!.plugins, track()!.fxBypass) : '<section class="panel"><p>Select a track to open its Pro Amp &amp; FX Rack.</p></section>')
+              ? (track() ? renderProFxRack(track()!.id, track()!.name, { ...track()!.fx }, track()!.kind !== "audio" && track()!.kind !== "drum", Boolean(fxAbState.get(track()!.id)?.activeB), track()!.plugins, {
+                  stripBypassed: track()!.fxBypass,
+                  collapsedIds: collapsedPluginIds,
+                  focusedInstanceId: focusedPluginId,
+                  deviceAbActive: new Set([...comparisonsFor(track()!.id).entries()].filter(([, v]) => v.activeB).map(([k]) => k)),
+                  rackAbActive: Boolean(rackAbMap.get(track()!.id)?.activeB),
+                  clipboard: deviceClipboard,
+                  budget: checkPluginBudget(project.tracks, track()!.id, 0),
+                }) : '<section class="panel"><p>Select a track to open its Pro Amp &amp; FX Rack.</p></section>')
               : dock === "Takes"
                 ? renderTakeCompPanel(track(), starredTakes, clipId, project)
             : dock === "Guitar"
@@ -2807,6 +2935,17 @@ function render() {
         : view === "ear"
           ? renderEarLabPanel(earLab, renderFunctionalEarPanel(fetState, { history: fetHistory, singBackActive: fetSingBackActive, singBackStatus: fetSingBackStatus }))
           : renderJournal();
+  for (const input of $("main").querySelectorAll<HTMLInputElement>("[data-fx-key], [data-fx]")) {
+    const key = input.dataset.fxKey ?? input.dataset.fx;
+    const type = key === "drive" ? DRIVE_DEVICE_TYPE_ID :
+      key === "delay" || key === "delayMix" ? DELAY_DEVICE_TYPE_ID : null;
+    if (!type) continue;
+    const target = project.tracks.find(t => t.id === (input.dataset.track ?? input.dataset.channel));
+    if (!target?.plugins?.some(d => d.typeId === type && insertDefinition(d))) continue;
+    input.disabled = true;
+    input.title = "Controlled by the insert in FX Rack. Remove it to use this strip control.";
+    input.setAttribute("aria-description", input.title);
+  }
   if (view === "melody") {
     const cells = Array.from(document.querySelectorAll<HTMLButtonElement>(".mel-cell"));
     const current = cells.find(c => c.dataset.pitch === prev?.dataset?.pitch && c.dataset.step === prev?.dataset?.step)
@@ -3890,10 +4029,10 @@ async function action(a: string, b: HTMLElement) {
         t.automation ??= [];
         let lane = t.automation.find((l) => l.param === param);
         if (!lane) {
-          lane = { param, enabled: true, points: [] };
+          lane = { param, enabled: false, points: [] };
           t.automation.push(lane);
         } else {
-          lane.enabled = !lane.enabled;
+          lane.enabled = lane.enabled === false;
         }
       }, "Toggled automation lane");
       break;
@@ -3909,17 +4048,17 @@ async function action(a: string, b: HTMLElement) {
           lane = { param, enabled: true, points: [] };
           t.automation.push(lane);
         }
-        const val = param === "gainDb" ? t.gainDb : param === "pan" ? t.pan : param === "sendRoom" ? getTrackSendLevel(t, "room") : getTrackSendLevel(t, "delay");
-        lane.points = upsertAutomationPoint(lane.points, { tick: atTick, value: clampAutomationValue(param, val), curve: "linear" });
-        autoUi = { ...autoUi, param, selectedIndex: lane.points.findIndex((pt) => pt.tick === atTick) };
+        const val = trackFallbackValue(t, param);
+        lane.points = upsertAutomationPoint(lane.points, { tick: atTick, value: clampAutomationValue(param, val, t), curve: autoUi.curveMode });
+        autoUi = { ...autoUi, param, selectedIndex: lane.points.findLastIndex((pt) => pt.tick === atTick) };
       }, "Added automation point");
       break;
     }
     case "auto-delete-point": {
       const targetTid = b.dataset.autoTrack || trackId;
       const param = (b.dataset.autoParam as AutomationParam) || autoUi.param;
-      if (autoUi.selectedIndex < 0) break;
-      const idx = autoUi.selectedIndex;
+      const idx = Number(b.dataset.autoIndex ?? autoUi.selectedIndex);
+      if (idx < 0) break;
       editTrack(targetTid, (t) => {
         const lane = t.automation?.find((l) => l.param === param);
         if (lane && idx >= 0 && idx < lane.points.length) {
@@ -3949,10 +4088,12 @@ async function action(a: string, b: HTMLElement) {
       const copy = structuredClone(t);
       copy.name = t.name.slice(0, 190) + " copy";
       copy.id = makeId();
-      for (const device of copy.plugins ?? []) device.instanceId = makeId();
+      const budget = checkPluginBudget(project.tracks, copy.id, copy.plugins?.length ?? 0);
+      if (!budget.ok) { status(budget.message); break; }
       copy.solo = false;
       copy.mute = true;
       for (const c of copy.clips) c.id = makeId();
+      remapTrackPluginIdsForDuplicate(copy);
       change(
         (p) =>
           p.tracks.splice(p.tracks.findIndex((t) => t.id === tid) + 1, 0, copy),
@@ -3998,10 +4139,14 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "delete-track":
-      if (confirm("Delete this track and all its clips? You can undo."))
+      if (confirm("Delete this track and all its clips? You can undo.")) {
+        fxAbState.delete(tid);
+        rackAbMap.delete(tid);
+        focusedPluginId = null;
         change((p) => {
           p.tracks = p.tracks.filter((t) => t.id !== tid);
         }, "Deleted track");
+      }
       break;
     case "delete-clip": {
       const id = clipId;
@@ -5751,12 +5896,24 @@ async function action(a: string, b: HTMLElement) {
       stopAudition();
       const inst = b.dataset.instrument ?? "piano";
       const meta = getInstrumentMeta(inst);
-      const cur = track();
-      if (cur && cur.kind !== "audio" && (Boolean(meta.isDrum) === (cur.kind === "drum"))) {
+      const fromBrowser = Boolean(b.closest(".sound-browser"));
+      const cur = fromBrowser ? getDeviceBrowserTargetTrack() : track();
+      const isCompat = Boolean(cur && cur.kind !== "audio" && (Boolean(meta.isDrum) === (cur.kind === "drum")));
+      if (isCompat && cur) {
+        recordRecentSound(meta.id);
         change((p) => {
           const t = p.tracks.find((tr) => tr.id === cur.id);
           if (t) t.instrument = meta.id;
         }, "Set instrument to " + meta.label);
+        setSelection(cur.id);
+        smartSearchOpen = false;
+        renderSmartSearchHost();
+        switchView("studio");
+        status("Applied " + meta.label + " to " + cur.name);
+      } else if (fromBrowser) {
+        const entry = deviceCatalog.entries.find((e) => e.id === meta.id);
+        const compat = entry ? evaluateDeviceCompatibility(entry, cur?.kind ?? null, cur?.name) : null;
+        status(compat?.reason ?? "Selected track is incompatible — use + New track.");
       } else {
         const nt = makeTrack(meta.isDrum ? "drum" : "midi", project.tracks.length, undefined, {
           name: meta.label,
@@ -5764,11 +5921,11 @@ async function action(a: string, b: HTMLElement) {
         });
         change((p) => p.tracks.push(nt), "Added " + meta.label + " track");
         setSelection(nt.id);
+        smartSearchOpen = false;
+        renderSmartSearchHost();
+        switchView("studio");
+        status("Applied " + meta.label + " to " + (track()?.name ?? "track"));
       }
-      smartSearchOpen = false;
-      renderSmartSearchHost();
-      switchView("studio");
-      status("Applied " + meta.label + " to " + (track()?.name ?? "track"));
       break;
     }
     case "ss-add-instrument": {
@@ -5884,7 +6041,75 @@ async function action(a: string, b: HTMLElement) {
       window.scrollTo(0, 0);
       break;
     }
+    case "db-select": {
+      const id = b.dataset.deviceId ?? "";
+      if (!id) break;
+      if (soundBrowserState.selectedId !== id) {
+        soundBrowserState = { ...soundBrowserState, selectedId: id };
+        render();
+      }
+      break;
+    }
+    case "db-kind": {
+      stopAudition();
+      const nextKind = (b.dataset.kind ?? "all") as DeviceBrowserState["kind"];
+      soundBrowserState = {
+        ...soundBrowserState,
+        kind: nextKind,
+        category: "All",
+        favoritesOnly: false,
+        recentsOnly: false,
+      };
+      render();
+      break;
+    }
+    case "db-filter-compat": {
+      stopAudition();
+      soundBrowserState = {
+        ...soundBrowserState,
+        availability: soundBrowserState.availability === "compatible" ? "all" : "compatible",
+      };
+      render();
+      break;
+    }
+    case "db-reset-filters": {
+      stopAudition();
+      soundBrowserState = resetDeviceBrowserFilters(soundBrowserState);
+      render();
+      document.getElementById("sound-browser-search")?.focus({ preventScroll: true });
+      break;
+    }
+    case "db-preview": {
+      const id = b.dataset.deviceId ?? "";
+      const entry = deviceCatalog.entries.find((e) => e.id === id);
+      if (!entry) break;
+      await auditionDeviceEntry(entry);
+      render();
+      break;
+    }
+    case "db-stop-preview": {
+      stopAudition();
+      render();
+      break;
+    }
+    case "db-effect-mode": {
+      const mode = (b.dataset.mode ?? "dry-wet") as DeviceEffectPreviewMode;
+      soundBrowserState = { ...soundBrowserState, effectPreviewMode: mode };
+      render();
+      break;
+    }
+    case "db-add-effect":
+    case "db-apply-fx-preset": {
+      stopAudition();
+      const id = b.dataset.deviceId ?? "";
+      const entry = deviceCatalog.entries.find((e) => e.id === id);
+      if (!entry) break;
+      applyDeviceEntryToTrack(entry);
+      render();
+      break;
+    }
     case "sb-category": {
+      stopAudition();
       soundBrowserState = {
         ...soundBrowserState,
         category: b.dataset.category ?? "All",
@@ -5897,11 +6122,13 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "sb-style": {
+      stopAudition();
       soundBrowserState = { ...soundBrowserState, styleTag: b.dataset.style ?? "all" };
       render();
       break;
     }
     case "sb-filter-favs": {
+      stopAudition();
       soundBrowserState = {
         ...soundBrowserState,
         favoritesOnly: !soundBrowserState.favoritesOnly,
@@ -5911,6 +6138,7 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "sb-filter-recents": {
+      stopAudition();
       soundBrowserState = {
         ...soundBrowserState,
         recentsOnly: !soundBrowserState.recentsOnly,
@@ -5920,31 +6148,31 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "sb-favorite": {
-      const id = b.dataset.instrument ?? "";
+      const id = b.dataset.deviceId ?? b.dataset.instrument ?? "";
       if (!id) break;
-      const cur = soundBrowserState.favorites ?? [];
-      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      const next = toggleFavoriteDeviceId(soundBrowserState.favorites, id);
       soundBrowserState = { ...soundBrowserState, favorites: next };
-      saveSoundPrefs(next, soundBrowserState.recentIds ?? []);
+      saveSoundPrefs(next, soundBrowserState.recentIds);
       render();
       break;
     }
     case "sb-audition-prev":
     case "sb-audition-next": {
-      const items = filterSounds(INSTRUMENT_CATALOG, soundBrowserState);
+      const tgt = getDeviceBrowserTargetTrack();
+      const items = filterDeviceEntries(deviceCatalog.entries, soundBrowserState, tgt?.kind ?? null);
       if (!items.length) break;
-      const curIdx = items.findIndex((i) => i.id === (soundBrowserState.selectedId ?? track()?.instrument));
+      const curIdx = items.findIndex((i) => i.id === (soundBrowserState.selectedId ?? tgt?.instrument));
       const delta = a === "sb-audition-next" ? 1 : -1;
       const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + items.length) % items.length;
       const chosen = items[nextIdx];
-      await auditionInstrument(chosen.id, undefined, soundBrowserState.auditionPhrase ?? "arpeggio");
+      await auditionDeviceEntry(chosen);
       render();
       break;
     }
     case "sb-ab-start": {
       const cand = b.dataset.instrument ?? "";
       if (!cand) break;
-      const orig = track()?.instrument ?? "piano";
+      const orig = getDeviceBrowserTargetTrack()?.instrument ?? "piano";
       soundBrowserState = {
         ...soundBrowserState,
         abCompare: { originalId: orig, candidateId: cand, active: "B" },
@@ -5974,13 +6202,14 @@ async function action(a: string, b: HTMLElement) {
       const ab = soundBrowserState.abCompare;
       if (!ab) break;
       const meta = getInstrumentMeta(ab.candidateId);
-      const cur = track();
+      const cur = getDeviceBrowserTargetTrack();
       let msg = "";
       if (cur && cur.kind !== "audio" && Boolean(meta.isDrum) === (cur.kind === "drum")) {
         change((p) => {
           const t = p.tracks.find((tr) => tr.id === cur.id);
           if (t) t.instrument = meta.id;
         }, "Set instrument to " + meta.label);
+        setSelection(cur.id);
         msg = "Applied " + meta.label + " to " + cur.name + " after A/B compare";
       } else {
         const nt = makeTrack(meta.isDrum ? "drum" : "midi", project.tracks.length, undefined, {
@@ -5989,6 +6218,7 @@ async function action(a: string, b: HTMLElement) {
         });
         change((p) => p.tracks.push(nt), "Added " + meta.label + " track");
         setSelection(nt.id);
+        soundBrowserState.targetTrackId = nt.id;
         msg = "Created " + meta.label + " track after A/B compare";
       }
       soundBrowserState = { ...soundBrowserState, abCompare: null };
@@ -6651,6 +6881,24 @@ document.addEventListener("change", (e) => {
       render();
       return;
     }
+    if (x.id === "db-source-filter") {
+      stopAudition();
+      soundBrowserState = { ...soundBrowserState, source: x.value as DeviceBrowserState["source"] };
+      render();
+      return;
+    }
+    if (x.id === "db-mfg-filter") {
+      stopAudition();
+      soundBrowserState = { ...soundBrowserState, manufacturer: x.value || "all" };
+      render();
+      return;
+    }
+    if (x.id === "db-target-track") {
+      stopAudition();
+      soundBrowserState = { ...soundBrowserState, targetTrackId: x.value || null, abCompare: null };
+      render();
+      return;
+    }
     if (x.id === "mel-section") {
       const secs = listChordSectionsFromProject(project);
       const chosen = secs.find((sec) => sec.clipId === x.value);
@@ -6865,38 +7113,40 @@ document.addEventListener("change", (e) => {
     } else if (x.dataset.autoCurveSelect !== undefined) {
       const targetTid = x.dataset.autoTrack || trackId;
       const param = (x.dataset.autoParam as AutomationParam) || autoUi.param;
-      const idx = autoUi.selectedIndex;
+      const idx = Number(x.dataset.autoIndex ?? autoUi.selectedIndex);
+      autoUi = { param, selectedIndex: idx, curveMode: x.value === "hold" ? "hold" : "linear" };
       if (idx >= 0) {
         editTrack(targetTid, (t) => {
           const lane = t.automation?.find((l) => l.param === param);
-          if (lane && lane.points[idx]) lane.points[idx].curve = x.value === "hold" ? "hold" : "linear";
+          if (lane && lane.points[idx]) lane.points[idx].curve = autoUi.curveMode;
         }, "Changed automation curve");
       }
     } else if (x.dataset.autoNumTick !== undefined) {
       const targetTid = x.dataset.autoTrack || trackId;
       const param = (x.dataset.autoParam as AutomationParam) || autoUi.param;
-      const idx = autoUi.selectedIndex;
-      const beatVal = Math.max(0, Number(x.value));
-      if (idx >= 0 && Number.isFinite(beatVal)) {
-        const nextTick = Math.round(beatVal * PPQ);
+      const idx = Number(x.dataset.autoIndex ?? autoUi.selectedIndex);
+      const nextTick = Math.round(clamp(Number(x.value), 0, Number(x.getAttribute("max"))));
+      if (idx >= 0 && x.value !== "" && Number.isFinite(nextTick)) {
         editTrack(targetTid, (t) => {
           const lane = t.automation?.find((l) => l.param === param);
           if (lane && lane.points[idx]) {
-            lane.points[idx].tick = nextTick;
+            const moved = lane.points[idx];
+            moved.tick = nextTick;
             lane.points.sort((a, b) => a.tick - b.tick);
+            autoUi = { ...autoUi, param, selectedIndex: lane.points.indexOf(moved) };
           }
         }, "Moved automation point");
       }
     } else if (x.dataset.autoNumVal !== undefined) {
       const targetTid = x.dataset.autoTrack || trackId;
       const param = (x.dataset.autoParam as AutomationParam) || autoUi.param;
-      const idx = autoUi.selectedIndex;
+      const idx = Number(x.dataset.autoIndex ?? autoUi.selectedIndex);
       const numVal = Number(x.value);
-      if (idx >= 0 && Number.isFinite(numVal)) {
+      if (idx >= 0 && x.value !== "" && Number.isFinite(numVal)) {
         editTrack(targetTid, (t) => {
           const lane = t.automation?.find((l) => l.param === param);
           if (lane && lane.points[idx]) {
-            lane.points[idx].value = clampAutomationValue(param, numVal);
+            lane.points[idx].value = clampAutomationValue(param, numVal, t);
           }
         }, "Edited automation value");
       }
@@ -6964,7 +7214,55 @@ document.addEventListener("change", (e) => {
         x.dispatchEvent(new Event("input", { bubbles: true }));
         return;
       }
-      editTrack(tid, (t) => { setTrackDeviceParam(t, instId, paramId, val); }, "Adjusted insert device " + paramId);
+      const focusId = x.id ? `#${CSS.escape(x.id)}` : null;
+      if (tid && Number.isFinite(val)) {
+        editTrack(tid, (t) => { setTrackDeviceParam(t, instId, paramId, val); }, "Adjusted insert device " + paramId);
+        restoreFocusAfterRender(focusId);
+      }
+    } else if (x.dataset.devicePresetSelect) {
+      const instId = x.dataset.devicePresetSelect;
+      const tid = x.dataset.track ?? trackId;
+      const presetId = x.value;
+      const tr = project.tracks.find((t) => t.id === tid);
+      const inst = tr?.plugins?.find((p) => p.instanceId === instId);
+      if (tid && inst && presetId) {
+        const preset = listDevicePresets(inst.typeId).find((p) => p.id === presetId);
+        if (preset) {
+          editTrack(tid, (t) => { applyDeviceParamsToTrack(t, instId, preset.params); }, `Loaded preset ${preset.name}`);
+          status(`Loaded device preset "${preset.name}"`);
+        }
+      }
+    } else if (x.dataset.rackPresetSelect) {
+      const tid = x.dataset.rackPresetSelect || trackId;
+      const presetId = x.value;
+      if (tid && presetId) {
+        const preset = listRackPresets().find((p) => p.id === presetId);
+        if (preset) {
+          const currentCount = project.tracks.find((t) => t.id === tid)?.plugins?.length ?? 0;
+          const delta = Math.max(0, preset.slots.length - currentCount);
+          const budget = checkPluginBudget(project.tracks, tid, delta);
+          if (!budget.ok) {
+            status(budget.message);
+            x.value = "";
+            return;
+          }
+          const current = project.tracks.find(t => t.id === tid);
+          if ((current?.plugins?.some(d => !insertDefinition(d)) ||
+               current?.automation?.some(l => l.param.startsWith("plugin:"))) &&
+              !confirm("Replace the current rack, including any unavailable devices and insert automation? You can undo this change.")) {
+            x.value = "";
+            return;
+          }
+          const nextInsts = instantiateRackPreset(preset);
+          editTrack(tid, (t) => {
+            for (const ni of nextInsts) if (insertDefinition(ni)) disableConflictingLegacyFx(t, ni.typeId);
+            if (t.automation) t.automation = t.automation.filter(l => !l.param.startsWith("plugin:"));
+            t.plugins = nextInsts;
+          }, `Loaded rack preset ${preset.name}`);
+          restoreFocusAfterRender(`[data-rack-preset-select="${CSS.escape(tid)}"]`);
+          status(`Loaded rack preset "${preset.name}"`);
+        }
+      }
     } else if (x.id === "import-file") {
       const file = x.files?.[0];
       const before = project;
@@ -7374,6 +7672,75 @@ document.addEventListener("keydown", (e) => {
       }
     }
     return;
+  }
+  if (view === "studio" && dock === "Sounds" && (target.closest(".sound-browser") || target.id === "sound-browser-search")) {
+    const inSearchInput = target.id === "sound-browser-search";
+    const inSelect = target.tagName === "SELECT";
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (soundBrowserState.playingId) {
+        stopAudition();
+        render();
+      } else if (soundBrowserState.query.trim().length > 0) {
+        soundBrowserState = { ...soundBrowserState, query: "" };
+        render();
+        document.getElementById("sound-browser-search")?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !inSelect && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const tgt = getDeviceBrowserTargetTrack();
+      const items = filterDeviceEntries(deviceCatalog.entries, soundBrowserState, tgt?.kind ?? null);
+      if (items.length > 0) {
+        e.preventDefault();
+        const curIdx = items.findIndex((i) => i.id === soundBrowserState.selectedId);
+        const delta = e.key === "ArrowDown" ? 1 : -1;
+        const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + items.length) % items.length;
+        const nextEntry = items[nextIdx];
+        soundBrowserState = { ...soundBrowserState, selectedId: nextEntry.id };
+        render();
+        if (!inSearchInput) {
+          const cardEl = document.querySelector<HTMLElement>(`.sb-card[data-device-id="${CSS.escape(nextEntry.id)}"]`);
+          cardEl?.focus({ preventScroll: true });
+          cardEl?.scrollIntoView({ block: "nearest" });
+        } else {
+          document.getElementById("sound-browser-search")?.focus({ preventScroll: true });
+          document.querySelector<HTMLElement>(`.sb-card[data-device-id="${CSS.escape(nextEntry.id)}"]`)?.scrollIntoView({ block: "nearest" });
+        }
+      }
+      return;
+    }
+    if (!inSearchInput && !inSelect && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const tgt = getDeviceBrowserTargetTrack();
+      const items = filterDeviceEntries(deviceCatalog.entries, soundBrowserState, tgt?.kind ?? null);
+      const sel = items.find((i) => i.id === soundBrowserState.selectedId) ?? items[0];
+      if (e.key === " " && sel) {
+        e.preventDefault();
+        if (soundBrowserState.playingId === sel.id) {
+          stopAudition();
+          render();
+        } else {
+          void auditionDeviceEntry(sel).then(() => render());
+        }
+        return;
+      }
+      if (e.key === "Enter" && sel && target.classList.contains("sb-card")) {
+        e.preventDefault();
+        stopAudition();
+        applyDeviceEntryToTrack(sel);
+        render();
+        return;
+      }
+      if ((e.key === "f" || e.key === "F") && sel) {
+        e.preventDefault();
+        const nextFavs = toggleFavoriteDeviceId(soundBrowserState.favorites, sel.id);
+        soundBrowserState = { ...soundBrowserState, favorites: nextFavs };
+        saveSoundPrefs(nextFavs, soundBrowserState.recentIds);
+        render();
+        document.querySelector<HTMLElement>(`.sb-card[data-device-id="${CSS.escape(sel.id)}"]`)?.focus({ preventScroll: true });
+        return;
+      }
+    }
   }
   if (view === "melody" && e.key === "Escape") {
     if (melodyState.pendingModulationId) {
@@ -8216,7 +8583,235 @@ document.addEventListener("click", (e) => {
     const tid = pluginAddBtn.dataset.track || trackId;
     const typeId = pluginAddBtn.dataset.pluginType;
     if (tid && typeId) {
-      editTrack(tid, (t) => { addTrackDevice(t, typeId); }, "Added insert device");
+      const budget = checkPluginBudget(project.tracks, tid, 1);
+      if (!budget.ok) {
+        status(budget.message);
+        return;
+      }
+      let addedId = "";
+      editTrack(tid, (t) => { addedId = addTrackDevice(t, typeId).instanceId; }, "Added insert device");
+      if (addedId) restoreFocusAfterRender(`[data-plugin-bypass="${CSS.escape(addedId)}"]`);
+      if (budget.level === "warn") status(budget.message);
+    }
+    return;
+  }
+  const pluginOpenBrowserBtn = el?.closest<HTMLButtonElement>("[data-act='plugin-open-browser']");
+  if (pluginOpenBrowserBtn) {
+    soundBrowserState.targetTrackId = pluginOpenBrowserBtn.dataset.track ?? trackId;
+    dock = "Sounds";
+    sidebar = true;
+    render();
+    restoreFocusAfterRender("#sound-browser-search");
+    return;
+  }
+  const pluginFocusBtn = el?.closest<HTMLButtonElement>("[data-act='plugin-focus']");
+  if (pluginFocusBtn) {
+    const instId = pluginFocusBtn.dataset.pluginInstance;
+    if (instId) {
+      if (focusedPluginId === instId) {
+        focusedPluginId = null;
+        render();
+        restoreFocusAfterRender(focusedPluginOpenerSelector);
+      } else {
+        focusedPluginId = instId;
+        focusedPluginOpenerSelector = `[data-act="plugin-focus"][data-plugin-instance="${CSS.escape(instId)}"]`;
+        render();
+        restoreFocusAfterRender(`[data-focused-editor="${CSS.escape(instId)}"] input, [data-focused-editor="${CSS.escape(instId)}"] button`);
+      }
+    }
+    return;
+  }
+  const pluginFocusCloseBtn = el?.closest<HTMLButtonElement>("[data-act='plugin-focus-close']");
+  if (pluginFocusCloseBtn) {
+    focusedPluginId = null;
+    render();
+    restoreFocusAfterRender(focusedPluginOpenerSelector);
+    return;
+  }
+  const pluginAutomateBtn = el?.closest<HTMLButtonElement>("[data-act='plugin-automate']");
+  if (pluginAutomateBtn) {
+    const tid = pluginAutomateBtn.dataset.track || trackId;
+    const instId = pluginAutomateBtn.dataset.pluginInstance;
+    const paramId = pluginAutomateBtn.dataset.pluginParam;
+    if (tid && instId && paramId) {
+      const autoParam = makePluginAutomationParam(instId, paramId);
+      autoUi = { ...autoUi, param: autoParam, selectedIndex: -1 };
+      setSelection(tid);
+      dock = "Mixer";
+      sidebar = true;
+      mixerShowAutomation = true;
+      render();
+      restoreFocusAfterRender("[data-auto-lane-select]");
+    }
+    return;
+  }
+  const pluginMoveBtn = el?.closest<HTMLButtonElement>("[data-plugin-move]");
+  if (pluginMoveBtn) {
+    const tid = pluginMoveBtn.dataset.track || trackId;
+    const instId = pluginMoveBtn.dataset.pluginMove;
+    const dir = Number(pluginMoveBtn.dataset.dir) < 0 ? -1 : 1;
+    if (tid && instId) {
+      editTrack(tid, (t) => { moveTrackDeviceById(t, instId, dir); }, dir < 0 ? "Moved insert device earlier" : "Moved insert device later");
+      restoreFocusAfterRender(`[data-plugin-move="${CSS.escape(instId)}"][data-dir="${dir}"], [data-plugin-bypass="${CSS.escape(instId)}"]`);
+    }
+    return;
+  }
+  const pluginCollapseBtn = el?.closest<HTMLButtonElement>("[data-plugin-collapse]");
+  if (pluginCollapseBtn) {
+    const instId = pluginCollapseBtn.dataset.pluginCollapse;
+    if (instId) {
+      if (collapsedPluginIds.has(instId)) collapsedPluginIds.delete(instId);
+      else collapsedPluginIds.add(instId);
+      render();
+      restoreFocusAfterRender(`[data-plugin-collapse="${CSS.escape(instId)}"]`);
+    }
+    return;
+  }
+  const pluginDupBtn = el?.closest<HTMLButtonElement>("[data-plugin-duplicate]");
+  if (pluginDupBtn) {
+    const tid = pluginDupBtn.dataset.track || trackId;
+    const instId = pluginDupBtn.dataset.pluginDuplicate;
+    if (tid && instId) {
+      const budget = checkPluginBudget(project.tracks, tid, 1);
+      if (!budget.ok) {
+        status(budget.message);
+        return;
+      }
+      let newId = "";
+      editTrack(tid, (t) => { newId = duplicateTrackDevice(t, instId)?.instanceId ?? ""; }, "Duplicated insert device");
+      if (newId) restoreFocusAfterRender(`[data-plugin-bypass="${CSS.escape(newId)}"]`);
+    }
+    return;
+  }
+  const pluginCopyBtn = el?.closest<HTMLButtonElement>("[data-plugin-copy]");
+  if (pluginCopyBtn) {
+    const tid = pluginCopyBtn.dataset.track || trackId;
+    const instId = pluginCopyBtn.dataset.pluginCopy;
+    const tr = project.tracks.find((t) => t.id === tid);
+    const inst = tr?.plugins?.find((p) => p.instanceId === instId);
+    if (inst) {
+      deviceClipboard = {
+        typeId: inst.typeId,
+        stateVersion: inst.stateVersion,
+        params: { ...inst.params },
+        sourceName: inst.label ?? inst.typeId,
+      };
+      render();
+      status("Copied device settings.");
+      restoreFocusAfterRender(`[data-plugin-copy="${CSS.escape(instId!)}"]`);
+    }
+    return;
+  }
+  const pluginPasteBtn = el?.closest<HTMLButtonElement>("[data-plugin-paste]");
+  if (pluginPasteBtn) {
+    const tid = pluginPasteBtn.dataset.track || trackId;
+    const instId = pluginPasteBtn.dataset.pluginPaste;
+    if (tid && instId && deviceClipboard) {
+      const clipParams = { ...deviceClipboard.params };
+      editTrack(tid, (t) => { applyDeviceParamsToTrack(t, instId, clipParams); }, "Pasted device settings");
+      status("Pasted device settings.");
+      restoreFocusAfterRender(`[data-plugin-paste="${CSS.escape(instId)}"]`);
+    }
+    return;
+  }
+  const pluginAbBtn = el?.closest<HTMLButtonElement>("[data-plugin-ab]");
+  if (pluginAbBtn) {
+    const tid = pluginAbBtn.dataset.track || trackId;
+    const instId = pluginAbBtn.dataset.pluginAb;
+    const tr = project.tracks.find((t) => t.id === tid);
+    const inst = tr?.plugins?.find((p) => p.instanceId === instId);
+    if (tid && instId && inst) {
+      const existing = comparisonsFor(tid).get(instId);
+      if (!existing) {
+        const def = defaultPluginRegistry.get(inst.typeId);
+        const defaults = def?.defaultState ? { ...def.defaultState() } : { ...inst.params };
+        comparisonsFor(tid).set(instId, { activeB: true, slotA: { ...inst.params }, slotB: defaults });
+        editTrack(tid, (t) => { applyDeviceParamsToTrack(t, instId, defaults); }, "Switched device compare to B");
+      } else if (existing.activeB) {
+        existing.slotB = { ...inst.params };
+        existing.activeB = false;
+        editTrack(tid, (t) => { applyDeviceParamsToTrack(t, instId, existing.slotA); }, "Switched device compare to A");
+      } else {
+        existing.slotA = { ...inst.params };
+        existing.activeB = true;
+        editTrack(tid, (t) => { applyDeviceParamsToTrack(t, instId, existing.slotB); }, "Switched device compare to B");
+      }
+      restoreFocusAfterRender(`[data-plugin-ab="${CSS.escape(instId)}"]`);
+    }
+    return;
+  }
+  const rackAbBtn = el?.closest<HTMLButtonElement>("[data-act='rack-ab-toggle']");
+  if (rackAbBtn) {
+    const tid = rackAbBtn.dataset.track || trackId;
+    const tr = project.tracks.find((t) => t.id === tid);
+    if (tid && tr) {
+      const cur = (tr.plugins ?? []).map(clonePluginInstance);
+      const existing = rackAbMap.get(tid);
+      if (!existing) {
+        // Initialize B with reversed order when >= 2 devices so A/B compares signal order right away, or copy otherwise
+        const alt = cur.length >= 2 ? [...cur].reverse().map(clonePluginInstance) : cur.map(clonePluginInstance);
+        rackAbMap.set(tid, { activeB: true, slotA: cur, slotB: alt });
+        editTrack(tid, (t) => { t.plugins = alt.length ? alt : undefined; }, "Switched rack compare to B");
+      } else if (existing.activeB) {
+        existing.slotB = cur;
+        existing.activeB = false;
+        const nextA = existing.slotA.map(clonePluginInstance);
+        editTrack(tid, (t) => { t.plugins = nextA.length ? nextA : undefined; }, "Switched rack compare to A");
+      } else {
+        existing.slotA = cur;
+        existing.activeB = true;
+        const nextB = existing.slotB.map(clonePluginInstance);
+        editTrack(tid, (t) => { t.plugins = nextB.length ? nextB : undefined; }, "Switched rack compare to B");
+      }
+      restoreFocusAfterRender(`[data-act="rack-ab-toggle"][data-track="${CSS.escape(tid)}"]`);
+    }
+    return;
+  }
+  const devPresetSaveBtn = el?.closest<HTMLButtonElement>("[data-plugin-preset-save]");
+  if (devPresetSaveBtn) {
+    const tid = devPresetSaveBtn.dataset.track || trackId;
+    const instId = devPresetSaveBtn.dataset.pluginPresetSave;
+    const tr = project.tracks.find((t) => t.id === tid);
+    const inst = tr?.plugins?.find((p) => p.instanceId === instId);
+    if (inst) {
+      const name = prompt("Save device preset as:", inst.label ?? "My Device Preset");
+      if (name && name.trim()) {
+        try {
+          const saved = saveDevicePreset(name.trim(), inst);
+          render();
+          status(`Saved device preset "${saved.name}".`);
+        } catch (err) { status(err instanceof Error ? err.message : "Could not save preset"); }
+      }
+    }
+    return;
+  }
+  const rackPresetSaveBtn = el?.closest<HTMLButtonElement>("[data-act='rack-preset-save']");
+  if (rackPresetSaveBtn) {
+    const tid = rackPresetSaveBtn.dataset.track || trackId;
+    const tr = project.tracks.find((t) => t.id === tid);
+    if (tr?.plugins?.length) {
+      const name = prompt("Save rack chain preset as:", `${tr.name} Chain`);
+      if (name && name.trim()) {
+        try {
+          const saved = saveRackPreset(name.trim(), tr.plugins);
+          render();
+          status(`Saved rack preset "${saved.name}".`);
+        } catch (err) { status(err instanceof Error ? err.message : "Could not save preset"); }
+      }
+    }
+    return;
+  }
+  const rackPresetImportBtn = el?.closest<HTMLButtonElement>("[data-act='rack-preset-import']");
+  if (rackPresetImportBtn) {
+    const raw = prompt("Paste device or rack preset JSON:");
+    if (raw !== null) {
+      const res = importPresetJson(raw);
+      if (!res.ok) {
+        status(`Preset import failed: ${res.error ?? "Invalid preset format."}`);
+      } else {
+        render();
+        status(`Imported ${res.kind} preset "${res.preset?.name ?? ""}".`);
+      }
     }
     return;
   }
@@ -8226,6 +8821,7 @@ document.addEventListener("click", (e) => {
     const instId = pluginBypassBtn.dataset.pluginBypass;
     if (tid && instId) {
       editTrack(tid, (t) => { toggleTrackDeviceBypass(t, instId); }, "Toggled insert device bypass");
+      restoreFocusAfterRender(`[data-plugin-bypass="${CSS.escape(instId)}"]`);
     }
     return;
   }
@@ -8235,6 +8831,7 @@ document.addEventListener("click", (e) => {
     const instId = pluginResetBtn.dataset.pluginReset;
     if (tid && instId) {
       editTrack(tid, (t) => { resetTrackDevice(t, instId); }, "Reset insert device");
+      restoreFocusAfterRender(`[data-plugin-reset="${CSS.escape(instId)}"]`);
     }
     return;
   }
@@ -8243,7 +8840,19 @@ document.addEventListener("click", (e) => {
     const tid = pluginRemoveBtn.dataset.track || trackId;
     const instId = pluginRemoveBtn.dataset.pluginRemove;
     if (tid && instId) {
+      const tr = project.tracks.find((t) => t.id === tid);
+      const list = tr?.plugins ?? [];
+      const idx = list.findIndex((p) => p.instanceId === instId);
+      const neighbor = list[idx + 1]?.instanceId ?? list[idx - 1]?.instanceId ?? null;
+      if (focusedPluginId === instId) focusedPluginId = null;
+      comparisonsFor(tid).delete(instId);
+      collapsedPluginIds.delete(instId);
       editTrack(tid, (t) => { removeTrackDevice(t, instId); }, "Removed insert device");
+      restoreFocusAfterRender(
+        neighbor
+          ? `[data-plugin-bypass="${CSS.escape(neighbor)}"]`
+          : `[data-act="plugin-add"][data-track="${CSS.escape(tid)}"]`,
+      );
     }
     return;
   }
@@ -8278,11 +8887,14 @@ document.addEventListener("click", (e) => {
     const maxVal = Number(svg.dataset.max);
     const rect = svg.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const nx = clamp((e.clientX - rect.left) / rect.width, 0, 1);
-    const ny = clamp((e.clientY - rect.top) / rect.height, 0, 1);
-    const rawTick = Math.round((nx * maxTick) / (PPQ / 2)) * (PPQ / 2);
+    const { width, height } = svg.viewBox.baseVal;
+    const padX = Number(svg.dataset.padX);
+    const padY = Number(svg.dataset.padY);
+    const nx = clamp(((e.clientX - rect.left) * width / rect.width - padX) / (width - padX * 2), 0, 1);
+    const ny = clamp(((e.clientY - rect.top) * height / rect.height - padY) / (height - padY * 2), 0, 1);
+    const rawTick = Math.min(maxTick, Math.round((nx * maxTick) / (PPQ / 2)) * (PPQ / 2));
     const rawVal = maxVal - ny * (maxVal - minVal);
-    const clampedVal = clampAutomationValue(param, Math.round(rawVal * 100) / 100);
+    const clampedVal = clampAutomationValue(param, Math.round(rawVal * 100) / 100, project.tracks.find((tr) => tr.id === targetTid));
     editTrack(targetTid, (t) => {
       t.automation ??= [];
       let lane = t.automation.find((l) => l.param === param);
@@ -8290,8 +8902,8 @@ document.addEventListener("click", (e) => {
         lane = { param, enabled: true, points: [] };
         t.automation.push(lane);
       }
-      lane.points = upsertAutomationPoint(lane.points, { tick: rawTick, value: clampedVal, curve: "linear" });
-      autoUi = { ...autoUi, param, selectedIndex: lane.points.findIndex((pt) => pt.tick === rawTick) };
+      lane.points = upsertAutomationPoint(lane.points, { tick: rawTick, value: clampedVal, curve: autoUi.curveMode });
+      autoUi = { ...autoUi, param, selectedIndex: lane.points.findLastIndex((pt) => pt.tick === rawTick) };
     }, "Drew automation point");
   }
 });
@@ -8506,4 +9118,130 @@ document.addEventListener("keydown", (e) => {
     seqFocusStep = ns;
     nextPad.focus();
   }
+});
+
+// --- Plugin Wave 02: Device Browser drag-and-drop onto compatible tracks ---
+let draggingDeviceId: string | null = null;
+function clearDeviceDropClasses() {
+  document.querySelectorAll(".drop-ok, .drop-invalid").forEach((el) => {
+    el.classList.remove("drop-ok", "drop-invalid");
+  });
+}
+document.addEventListener("dragstart", (e) => {
+  const card = (e.target as HTMLElement | null)?.closest<HTMLElement>(".sb-card[data-device-id]");
+  if (!card || !e.dataTransfer) return;
+  const id = card.dataset.deviceId ?? "";
+  const entry = deviceCatalog.entries.find((item) => item.id === id);
+  if (!entry || entry.availability !== "installed") {
+    e.preventDefault();
+    return;
+  }
+  draggingDeviceId = entry.id;
+  e.dataTransfer.effectAllowed = entry.kind === "effect" ? "copy" : "copyMove";
+  e.dataTransfer.setData("application/x-pocket-device", JSON.stringify({ id: entry.id, kind: entry.kind }));
+  e.dataTransfer.setData("text/plain", entry.id);
+  card.classList.add("is-dragging");
+});
+document.addEventListener("dragover", (e) => {
+  if (!draggingDeviceId) return;
+  const targetEl = (e.target as HTMLElement | null)?.closest<HTMLElement>(".track-head[data-track], .lane[data-track], .mixer-strip[data-track]");
+  clearDeviceDropClasses();
+  if (!targetEl) return;
+  const tid = targetEl.dataset.track ?? "";
+  const tr = project.tracks.find((t) => t.id === tid);
+  const entry = deviceCatalog.entries.find((item) => item.id === draggingDeviceId);
+  if (!tr || !entry) return;
+  const compat = evaluateDeviceCompatibility(entry, tr.kind, tr.name);
+  e.preventDefault();
+  if (e.dataTransfer) {
+    e.dataTransfer.dropEffect = compat.compatible ? (entry.kind === "effect" ? "copy" : "move") : "none";
+  }
+  targetEl.classList.add(compat.compatible ? "drop-ok" : "drop-invalid");
+});
+document.addEventListener("drop", (e) => {
+  if (!draggingDeviceId) return;
+  const targetEl = (e.target as HTMLElement | null)?.closest<HTMLElement>(".track-head[data-track], .lane[data-track], .mixer-strip[data-track]");
+  const id = draggingDeviceId;
+  draggingDeviceId = null;
+  clearDeviceDropClasses();
+  if (!targetEl) return;
+  e.preventDefault();
+  const tid = targetEl.dataset.track ?? "";
+  const entry = deviceCatalog.entries.find((item) => item.id === id);
+  if (!entry) return;
+  stopAudition();
+  applyDeviceEntryToTrack(entry, tid);
+  render();
+});
+document.addEventListener("dragend", () => {
+  draggingDeviceId = null;
+  clearDeviceDropClasses();
+  document.querySelectorAll(".sb-card.is-dragging").forEach((el) => el.classList.remove("is-dragging"));
+});
+
+// --- Wave 03: Escape closes focused FX editor & restores focus; Drag-and-drop chain reorder ---
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && focusedPluginId) {
+    e.preventDefault();
+    e.stopPropagation();
+    focusedPluginId = null;
+    render();
+    restoreFocusAfterRender(focusedPluginOpenerSelector);
+  }
+}, true);
+
+document.addEventListener("dragstart", (e) => {
+  const card = (e.target as Element | null)?.closest<HTMLElement>(".device-card[data-plugin-index]");
+  if (!card) return;
+  const section = card.closest<HTMLElement>("[data-device-chain]");
+  const tid = section?.dataset.deviceChain;
+  const fromIndex = Number(card.dataset.pluginIndex);
+  if (!tid || !Number.isInteger(fromIndex)) return;
+  dragPluginContext = { trackId: tid, fromIndex };
+  card.classList.add("is-dragging");
+  try {
+    e.dataTransfer?.setData("text/plain", `plugin:${tid}:${fromIndex}`);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+  } catch {
+    // ignore in restricted environments
+  }
+});
+
+document.addEventListener("dragover", (e) => {
+  if (!dragPluginContext) return;
+  const card = (e.target as Element | null)?.closest<HTMLElement>(".device-card[data-plugin-index]");
+  if (!card) return;
+  const section = card.closest<HTMLElement>("[data-device-chain]");
+  if (section?.dataset.deviceChain !== dragPluginContext.trackId) return;
+  e.preventDefault();
+  card.classList.add("is-drop-target");
+});
+
+document.addEventListener("dragleave", (e) => {
+  const card = (e.target as Element | null)?.closest<HTMLElement>(".device-card[data-plugin-index]");
+  if (card) card.classList.remove("is-drop-target");
+});
+
+document.addEventListener("drop", (e) => {
+  if (!dragPluginContext) return;
+  const card = (e.target as Element | null)?.closest<HTMLElement>(".device-card[data-plugin-index]");
+  const ctx = dragPluginContext;
+  dragPluginContext = null;
+  document.querySelectorAll(".device-card.is-dragging, .device-card.is-drop-target").forEach((n) => {
+    n.classList.remove("is-dragging", "is-drop-target");
+  });
+  if (!card) return;
+  const section = card.closest<HTMLElement>("[data-device-chain]");
+  if (section?.dataset.deviceChain !== ctx.trackId) return;
+  const toIndex = Number(card.dataset.pluginIndex);
+  if (!Number.isInteger(toIndex) || toIndex === ctx.fromIndex) return;
+  e.preventDefault();
+  editTrack(ctx.trackId, (t) => { reorderTrackDevices(t, ctx.fromIndex, toIndex); }, "Reordered insert devices");
+});
+
+document.addEventListener("dragend", () => {
+  dragPluginContext = null;
+  document.querySelectorAll(".device-card.is-dragging, .device-card.is-drop-target").forEach((n) => {
+    n.classList.remove("is-dragging", "is-drop-target");
+  });
 });

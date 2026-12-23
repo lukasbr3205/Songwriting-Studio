@@ -217,7 +217,9 @@ export function countActivePlugins(track: Track): number {
   for (const key of FX_KEYS) {
     if (getFxValue(fx, key) !== FX_META[key].defaultValue) active++;
   }
-  return Math.max(active, countActiveProFx({...track.fx}));
+  const legacyCount = Math.max(active, countActiveProFx({...track.fx}));
+  const deviceCount = (track.plugins ?? []).filter((p) => !p.bypass).length;
+  return legacyCount + deviceCount;
 }
 
 /** Detect which preset matches the track's current FX values, falling back to "flat". */

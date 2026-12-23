@@ -1,5 +1,6 @@
 /**
- * Reference internal device (Wave 01): Utility Gain ("pocket.utility.gain").
+ * Reference internal device (Wave 01, extended Wave 03 for TempoMap automation):
+ * Utility Gain ("pocket.utility.gain").
  *
  * Synchronous Web Audio fast path using a single GainNode:
  *  - gainDb range: -36 dB .. +12 dB (default 0 dB, step 0.1 dB)
@@ -9,8 +10,10 @@
  *  - Realtime: smoothed setTargetAtTime (12 ms time constant, click-free)
  */
 
+import { scheduleDeviceParam } from "./paramSchedule.ts";
 import {
   clonePluginInstance,
+  type DeviceAutomationKeyframe,
   type DeviceDefinition,
   type DeviceHostContext,
   type DeviceProcessor,
@@ -42,12 +45,22 @@ export function formatGainDb(value: PluginParamValue): string {
   return `${sign}${rounded.toFixed(1)} dB`;
 }
 
-export function parseGainDb(text: string): number | null {
+function parseDb(text: string): number | null {
   const cleaned = text.trim().replace(/\s*db$/i, "");
   if (!cleaned) return null;
   const n = Number(cleaned);
   if (!Number.isFinite(n)) return null;
-  return clampGainDb(n);
+  return n;
+}
+
+export function parseGainDb(text: string): number | null {
+  const n = parseDb(text);
+  return n === null ? null : clampGainDb(n);
+}
+
+export function parseTrimDb(text: string): number | null {
+  const n = parseDb(text);
+  return n === null ? null : Math.min(18, Math.max(-18, n));
 }
 
 export const GAIN_DEVICE_PARAMETERS: readonly ParameterDescriptor[] = [
@@ -82,7 +95,15 @@ function applyGainTarget(
     param.setValueAtTime(linearValue, t);
     return;
   }
-  if (typeof param.cancelScheduledValues === "function") {
+  const holdFn = (param as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam })
+    .cancelAndHoldAtTime;
+  if (typeof holdFn === "function") {
+    try {
+      holdFn.call(param, t);
+    } catch {
+      param.cancelScheduledValues?.(t);
+    }
+  } else if (typeof param.cancelScheduledValues === "function") {
     param.cancelScheduledValues(t);
   }
   if (typeof param.setTargetAtTime === "function") {
@@ -119,6 +140,16 @@ export function createGainProcessor(
       if (!bypass) {
         applyGainTarget(gainNode.gain, host.context, host.isOffline, dbToLinearGain(gainDb), atTime);
       }
+    },
+    scheduleAutomation(
+      paramId: string,
+      keyframes: readonly DeviceAutomationKeyframe[],
+      windowStartSeconds?: number,
+    ): void {
+      if (disposed || paramId !== "gainDb" || keyframes.length === 0) return;
+      if (bypass) return;
+      const t0 = Math.max(0, windowStartSeconds ?? keyframes[0]!.time);
+      scheduleDeviceParam(gainNode.gain, keyframes, t0, (v) => dbToLinearGain(clampGainDb(v)), true);
     },
     setBypass(nextBypass: boolean, atTime?: number): void {
       if (disposed) return;

@@ -6,7 +6,7 @@ import {
 } from "../audio/ampRack.ts";
 import { computeEqResponseCurve } from "../audio/plugins.ts";
 import type { PluginInstance } from "../audio/plugin/index.ts";
-import { insertDefinition, renderDeviceChainSection } from "./deviceChainUi.ts";
+import { insertDefinition, renderDeviceChainSection, type DeviceChainUiOptions } from "./deviceChainUi.ts";
 import type { DelayDivision, Effects } from "../storage/project.ts";
 // Pure, XSS-safe UI renderer for the Pro Amp & Studio FX Strip.
 // Zero DOM dependencies — designed to sit cleanly inside the track inspector or Mixer/FX drawer.
@@ -987,7 +987,7 @@ export function renderProFxRack(
   canAudition = false,
   abActive = false,
   plugins?: readonly PluginInstance[],
-  stripBypassed = false,
+  chainOptions?: DeviceChainUiOptions | boolean,
 ): string {
   const safeFx: Record<string, unknown> =
     fx && typeof fx === "object" ? fx : {};
@@ -995,6 +995,7 @@ export function renderProFxRack(
   const safeTrackName = escapeHtml(trackName);
   const domPrefix = `profx-${sanitizeDomId(trackId)}`;
 
+  const stripBypassed = typeof chainOptions === "boolean" ? chainOptions : chainOptions?.stripBypassed;
   const activeModules = countActiveProFx(safeFx);
   const currentPreset = detectProFxPreset(safeFx);
 
@@ -1069,7 +1070,7 @@ export function renderProFxRack(
     `</div>` +
     `</header>` +
     // Rack Modules Grid
-    renderDeviceChainSection(trackId, plugins ?? [], stripBypassed) +
+    renderDeviceChainSection(trackId, plugins ?? [], chainOptions) +
     `<div class="pro-fx-grid">` +
     // 1. Amp & Cabinet Simulator
     `<fieldset class="pro-fx-module pro-fx-module--amp${bypassAmp ? " is-bypassed" : ampActive ? " is-active" : " is-flat"}" data-pro-fx-section="amp">` +
