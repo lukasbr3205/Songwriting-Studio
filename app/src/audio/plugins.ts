@@ -179,6 +179,8 @@ export const FX_PRESET_LABELS: Record<FxPresetId, string> = {
 };
 
 export interface PluginChainHandle {
+  /** Returns true when the amp input stage is clipping (>= -0.5 dBFS). */
+  isAmpClipping?: () => boolean;
   disconnect(): void;
   getGainReductionDb?: () => number;
   nodeCount?: number;
@@ -254,6 +256,7 @@ export function buildPluginChain(
   fx: Record<string, number | string | boolean | undefined>,
   makeImpulse: (ctx: BaseAudioContext) => AudioBuffer,
   bpm = 120,
+  options?: { irBuffers?: ReadonlyMap<string, AudioBuffer> },
 ): PluginChainHandle {
   const nodes: AudioNode[] = [];
   const oscillators: OscillatorNode[] = [];
@@ -405,16 +408,17 @@ export function buildPluginChain(
   // Placed BEFORE per-track parallel delay/reverb sends so amped & compressed tone feeds space tails.
   const hasExtended = Boolean(
     (typeof fx.amp === "string" && fx.amp !== "off" && !bypassAmp) ||
+    (typeof fx.cabModel === "string" && fx.cabModel !== "auto" && fx.cabModel !== "off" && !fx.cabBypass && !bypassAmp) ||
     (proComp && fx.compression !== 0 && !bypassComp) ||
     (typeof fx.tape === "number" && fx.tape > 0 && !bypassAmp) ||
     (typeof fx.phaser === "number" && fx.phaser > 0 && !bypassMod) ||
     (typeof fx.delayMix === "number" && fx.delayMix > 0 && !bypassSpace) ||
     (typeof fx.lpf === "number" && fx.lpf < 20000 && !bypassEq),
   );
-  let extChain: { disconnect: () => void; getGainReductionDb: () => number; nodeCount: number } | undefined;
+  let extChain: { disconnect: () => void; getGainReductionDb: () => number; isAmpClipping?: () => boolean; nodeCount: number } | undefined;
   if (hasExtended) {
     const postExt = track(ctx.createGain());
-    extChain = applyExtendedStudioChain(ctx, last, postExt, { ...fx, limiter: false } as ExtendedStudioFx, bpm);
+    extChain = applyExtendedStudioChain(ctx, last, postExt, { ...fx, limiter: false } as ExtendedStudioFx, bpm, options);
     last = postExt;
   }
 
@@ -468,6 +472,10 @@ export function buildPluginChain(
       const legGr = legacyComp && typeof legacyComp.reduction === "number" && Number.isFinite(legacyComp.reduction)
         ? legacyComp.reduction : 0;
       return Math.min(0, extGr, legGr);
+    },
+    isAmpClipping() {
+      if (disconnected) return false;
+      return extChain?.isAmpClipping?.() ?? false;
     },
     disconnect() {
       if (disconnected) return;

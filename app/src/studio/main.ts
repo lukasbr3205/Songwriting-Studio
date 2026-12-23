@@ -1,3 +1,4 @@
+import { MAX_IR_BYTES, parseWavIr, cabinetIrRawBytes, bumpCabinetIrCacheVersion } from "../audio/cabinetIr.ts";
 import { chordDisplay, chordKeyboard, chordWheel } from "./chordDisplay.ts";
 import { keyPrefersFlats } from "../theory/chords.ts";
 import { encodeWav, mixdown, renderMixdownDetailed, decodeWav } from "../audio/wav.ts";
@@ -105,6 +106,12 @@ function ensureMixer(p: Project) {
 const fxAbState = new Map<string, { activeB: boolean; savedGainDb: number; savedBypass: boolean }>();
 const collapsedPluginIds = new Set<string>();
 let focusedPluginId: string | null = null;
+let fxViewMode: "rack" | "pedalboard" = "rack";
+let pedalTunerOpen = false;
+let pedalTunerMuted = false;
+const pedalTools = new TrackTools();
+const trackClipMemory = new ClipMemory();
+const liveRackMeters = new LiveRackMeters(trackClipMemory);
 let focusedPluginOpenerSelector: string | null = null;
 type DeviceCompare = { activeB: boolean; slotA: Record<string, PluginParamValue>; slotB: Record<string, PluginParamValue> };
 const deviceComparisons = new Map<string, Map<string, DeviceCompare>>();
@@ -244,6 +251,10 @@ import {
 import { renderDeviceBrowser, type DeviceTrackTarget } from "./deviceBrowserUi.ts";
 import { DevicePreviewEngine } from "../audio/devicePreview.ts";
 import { defaultPluginRegistry } from "../audio/plugin/index.ts";
+import { TrackTools } from "../audio/trackTools.ts";
+import { LiveRackMeters } from "./liveRackMeters.ts";
+import { ClipMemory } from "../audio/metering.ts";
+import { pointerToEq8FreqGain } from "./mixingSuiteUi.ts";
 import {
   createInitialMelodyState,
   extractChordBlocksFromProject,
@@ -337,7 +348,7 @@ import {
   buildDiagnosticsReport,
   type SanitizedDiagnosticsReport,
 } from "./sessionManager.ts";
-import { TempoMap, MeterMap } from "../audio/tempo.ts";
+import { TempoMap } from "../audio/tempo.ts";
 import { Transport } from "../audio/transport.ts";
 import { WebAudioSink, samples } from "../audio/webAudioSink.ts";
 import { projectEventProvider, projectEndTick } from "../audio/events.ts";
@@ -550,6 +561,26 @@ function getDeviceTrackTargets(): DeviceTrackTarget[] {
     instrument: t.instrument,
   }));
 }
+function applyRackPreset(tid: string, preset: Parameters<typeof instantiateRackPreset>[0]): boolean {
+  const current = project.tracks.find(t => t.id === tid);
+  if (!current) return false;
+  const budget = checkPluginBudget(project.tracks, tid, preset.slots.length - (current.plugins?.length ?? 0));
+  if (!budget.ok || preset.slots.length > budget.trackMax) {
+    status(!budget.ok ? budget.message : "Preset exceeds the track insert limit.");
+    return false;
+  }
+  if ((current.plugins?.some(d => !insertDefinition(d)) ||
+       current.automation?.some(l => l.param.startsWith("plugin:"))) &&
+      !confirm("Replace the current rack, including any unavailable devices and insert automation? You can undo this change.")) return false;
+  const next = instantiateRackPreset(preset);
+  editTrack(tid, t => {
+    for (const d of next) if (insertDefinition(d)) disableConflictingLegacyFx(t, d.typeId);
+    if (t.automation) t.automation = t.automation.filter(l => !l.param.startsWith("plugin:"));
+    t.plugins = next;
+  }, `Loaded rack preset ${preset.name}`);
+  return true;
+}
+
 function applyDeviceEntryToTrack(entry: DeviceBrowserEntry, targetId?: string | null): boolean {
   const target = (targetId ? project.tracks.find((t) => t.id === targetId) : getDeviceBrowserTargetTrack()) ?? null;
   const compat = evaluateDeviceCompatibility(entry, target?.kind ?? null, target?.name);
@@ -1129,6 +1160,10 @@ function editClip(fn: (c: Clip) => Clip, message: string) {
 function load(p: Project, existing = true) {
   const checked = parseProject(p);
   clearRackSession();
+  liveRackMeters.stop();
+  trackClipMemory.resetAll();
+  pedalTools.reset();
+  pedalTunerOpen = pedalTunerMuted = false;
   deviceClipboard = null;
   soundBrowserState = { ...soundBrowserState, targetTrackId: null, abCompare: null };
   sessionEpoch++;
@@ -1167,10 +1202,12 @@ function load(p: Project, existing = true) {
   sync();
   render();
   status("Opened " + project.name);
-  if (checked.tracks.some((t) => t.kind === "audio"))
+  if (checked.tracks.some(t => t.kind === "audio" || t.fx?.cabIrAssetId) ||
+      [checked.mixer?.group, checked.mixer?.room, checked.mixer?.delay, checked.mixer?.master].some(bus => bus?.fx?.cabIrAssetId))
     void prepareAudio(project, db)
       .then(() => {
         if (project.id === checked.id) {
+          sink?.syncProject(project);
           checkMissingAudio(project);
           render();
         }
@@ -2585,6 +2622,20 @@ function renderStudio() {
                   rackAbActive: Boolean(rackAbMap.get(track()!.id)?.activeB),
                   clipboard: deviceClipboard,
                   budget: checkPluginBudget(project.tracks, track()!.id, 0),
+                  viewMode: fxViewMode,
+                  tunerOpen: pedalTunerOpen,
+                  tunerMuted: pedalTunerMuted,
+                  looper: pedalTools.looper.getMetrics(new TempoMap(project.tempoMap).bpmAt(0)),
+                  sampleRate: sink?.sampleRate ?? 48000,
+                  meterStrip: (() => {
+                    const tid = track()!.id;
+                    const frame = {
+                      peakL: 0, peakR: 0, peakDbL: -120, peakDbR: -120,
+                      rmsL: 0, rmsR: 0, rmsDbL: -120, rmsDbR: -120,
+                      clippedL: false, clippedR: false, gainReductionDb: 0, correlation: 0,
+                    };
+                    return { frame, clipMemory: trackClipMemory.get(tid), loudness: null };
+                  })(),
                 }) : '<section class="panel"><p>Select a track to open its Pro Amp &amp; FX Rack.</p></section>')
               : dock === "Takes"
                 ? renderTakeCompPanel(track(), starredTakes, clipId, project)
@@ -2935,6 +2986,9 @@ function render() {
         : view === "ear"
           ? renderEarLabPanel(earLab, renderFunctionalEarPanel(fetState, { history: fetHistory, singBackActive: fetSingBackActive, singBackStatus: fetSingBackStatus }))
           : renderJournal();
+  const tunerVisible = Boolean(document.querySelector("[data-pedal-tuner-readout]"));
+  if (!tunerVisible) pedalTunerOpen = pedalTunerMuted = false;
+  pedalTools.tuner(pedalTunerOpen && tunerVisible ? ensureSink() : undefined, track(), pedalTunerMuted);
   for (const input of $("main").querySelectorAll<HTMLInputElement>("[data-fx-key], [data-fx]")) {
     const key = input.dataset.fxKey ?? input.dataset.fx;
     const type = key === "drive" ? DRIVE_DEVICE_TYPE_ID :
@@ -3599,6 +3653,8 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "stop":
+      pedalTools.stop();
+      if (document.querySelector("[data-pedal-looper]")) render();
       stopAudition();
       transport?.stop();
       seekTick = 0;
@@ -6838,7 +6894,7 @@ document.addEventListener("input", (e) => {
       const tid = x.dataset.track ?? trackId;
       const typeId = x.dataset.pluginType ?? "";
       if (tid) sink?.setLivePluginParam(tid, pluginInst, pluginParam, val);
-      const row = x.closest(".device-param-row");
+      const row = x.closest(".device-param-row, .pedal-param-row");
       const out = row?.querySelector<HTMLElement>("[data-plugin-output]");
       if (out) out.textContent = formatPluginParamReadout(typeId, pluginParam, val);
       const peer = x.dataset.pluginParam
@@ -7180,7 +7236,14 @@ document.addEventListener("change", (e) => {
         editTrack(tid, t => { delete t.fx; }, "Reset track effects");
       } else if (preset && tid) {
         editTrack(tid, (t) => {
-          t.fx = { ...preset.values };
+          const prev = t.fx;
+          const next: Track["fx"] = { ...preset.values };
+          if (prev?.cabIrAssetId) {
+            next.cabIrAssetId = prev.cabIrAssetId;
+            if (prev.cabIrName) next.cabIrName = prev.cabIrName;
+            if (prev.cabIrNormalize !== undefined) next.cabIrNormalize = prev.cabIrNormalize;
+          }
+          t.fx = next;
         }, "Applied FX preset: " + preset.label);
         status("Applied " + preset.label + " · Unsaved");
       }
@@ -7192,7 +7255,7 @@ document.addEventListener("change", (e) => {
         editTrack(tid, (t) => {
           const next = { ...(t.fx ?? {}) } as Record<string, unknown>;
           if (x.type === "checkbox") next[key] = x.checked;
-          else if (key === "amp" || key === "compModel" || key === "delayDivision") next[key] = x.value;
+          else if (key === "amp" || key === "cabModel" || key === "compModel" || key === "delayDivision") next[key] = x.value;
           else next[key] = Number(x.value);
           if (key.startsWith("comp")) {
             next.compModel ??= "vca";
@@ -7201,6 +7264,48 @@ document.addEventListener("change", (e) => {
           t.fx = next as Track["fx"];
         }, "Adjusted " + key);
       }
+    } else if (x.dataset.cabIrUpload) {
+      const tid = x.dataset.cabIrUpload;
+      const file = (x as HTMLInputElement).files?.[0];
+      if (!tid || !file) return;
+      const epoch = sessionEpoch;
+      const revision = projectRevision;
+      const store = db;
+      if (!store) { status("Local audio storage is unavailable."); return; }
+      if (file.size > MAX_IR_BYTES) { status("Cabinet IR must be 2 MB or smaller."); return; }
+      (async () => {
+        try {
+          const buf = await file.arrayBuffer();
+          const parsed = parseWavIr(buf);
+          if (!parsed.ok) {
+            status("Cabinet IR rejected: " + parsed.error);
+            return;
+          }
+          const assetId = "ir_" + crypto.randomUUID().slice(0, 12);
+          if (epoch !== sessionEpoch) return;
+          await store.putAudio(assetId, buf, "audio/wav");
+          if (epoch !== sessionEpoch || revision !== projectRevision) {
+            await store.deleteAudioIfUnreferenced(assetId).catch(() => {});
+            if (epoch === sessionEpoch) status("Project changed. Please import the IR again.");
+            return;
+          }
+          cabinetIrRawBytes.set(assetId, buf.slice(0));
+          bumpCabinetIrCacheVersion();
+          editTrack(tid, (t) => {
+            t.fx = {
+              ...(t.fx ?? {}),
+              cabModel: "custom-ir",
+              cabBypass: false,
+              cabIrAssetId: assetId,
+              cabIrName: file.name.slice(0, 64),
+              cabIrNormalize: t.fx?.cabIrNormalize ?? true,
+            };
+          }, "Imported cabinet IR: " + file.name);
+          status("Loaded cabinet IR: " + file.name);
+        } catch (err) {
+          status("Could not import cabinet IR: " + (err instanceof Error ? err.message : String(err)));
+        }
+      })();
     } else if ((x.dataset.pluginParam || x.dataset.pluginParamNum) && x.dataset.pluginInstance) {
       const paramId = (x.dataset.pluginParam ?? x.dataset.pluginParamNum)!;
       const instId = x.dataset.pluginInstance;
@@ -7218,6 +7323,24 @@ document.addEventListener("change", (e) => {
       if (tid && Number.isFinite(val)) {
         editTrack(tid, (t) => { setTrackDeviceParam(t, instId, paramId, val); }, "Adjusted insert device " + paramId);
         restoreFocusAfterRender(focusId);
+      }
+    } else if (x.dataset.pluginParamBool && x.dataset.pluginInstance) {
+      const paramId = x.dataset.pluginParamBool;
+      const instId = x.dataset.pluginInstance;
+      const tid = x.dataset.track ?? trackId;
+      const checked = Boolean(x.checked);
+      if (tid) {
+        sink?.setLivePluginParam(tid, instId, paramId, checked);
+        editTrack(tid, (t) => { setTrackDeviceParam(t, instId, paramId, checked); }, "Toggled insert device " + paramId);
+      }
+    } else if (x.dataset.pluginParamEnum && x.dataset.pluginInstance) {
+      const paramId = x.dataset.pluginParamEnum;
+      const instId = x.dataset.pluginInstance;
+      const tid = x.dataset.track ?? trackId;
+      const val = x.value;
+      if (tid) {
+        sink?.setLivePluginParam(tid, instId, paramId, val);
+        editTrack(tid, (t) => { setTrackDeviceParam(t, instId, paramId, val); }, "Changed insert device " + paramId);
       }
     } else if (x.dataset.devicePresetSelect) {
       const instId = x.dataset.devicePresetSelect;
@@ -7238,27 +7361,7 @@ document.addEventListener("change", (e) => {
       if (tid && presetId) {
         const preset = listRackPresets().find((p) => p.id === presetId);
         if (preset) {
-          const currentCount = project.tracks.find((t) => t.id === tid)?.plugins?.length ?? 0;
-          const delta = Math.max(0, preset.slots.length - currentCount);
-          const budget = checkPluginBudget(project.tracks, tid, delta);
-          if (!budget.ok) {
-            status(budget.message);
-            x.value = "";
-            return;
-          }
-          const current = project.tracks.find(t => t.id === tid);
-          if ((current?.plugins?.some(d => !insertDefinition(d)) ||
-               current?.automation?.some(l => l.param.startsWith("plugin:"))) &&
-              !confirm("Replace the current rack, including any unavailable devices and insert automation? You can undo this change.")) {
-            x.value = "";
-            return;
-          }
-          const nextInsts = instantiateRackPreset(preset);
-          editTrack(tid, (t) => {
-            for (const ni of nextInsts) if (insertDefinition(ni)) disableConflictingLegacyFx(t, ni.typeId);
-            if (t.automation) t.automation = t.automation.filter(l => !l.param.startsWith("plugin:"));
-            t.plugins = nextInsts;
-          }, `Loaded rack preset ${preset.name}`);
+          if (!applyRackPreset(tid, preset)) { x.value = ""; return; }
           restoreFocusAfterRender(`[data-rack-preset-select="${CSS.escape(tid)}"]`);
           status(`Loaded rack preset "${preset.name}"`);
         }
@@ -8067,9 +8170,13 @@ document.addEventListener("keydown", (e) => {
 setInterval(renderTimer, 1000);
 const frame = () => {
   if (transport?.state === "playing") renderTransport();
+  liveRackMeters.update(view === "studio" && dock === "FX Rack" && transport?.state === "playing" ? sink?.graph : undefined, trackId);
   requestAnimationFrame(frame);
 };
 window.addEventListener("pagehide", () => {
+  liveRackMeters.stop();
+  pedalTools.stop();
+  pedalTools.tuner(undefined, undefined, false);
   cancelPitchRequest();
   void writeQueue?.flushRecovery();
   localSet("pr-session-clean-exit", "1");
@@ -8815,6 +8922,116 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
+  const ampReset = el?.closest<HTMLButtonElement>("[data-amp-reset]");
+  const clearIr = el?.closest<HTMLButtonElement>("[data-cab-ir-clear]");
+  if (ampReset || clearIr) {
+    const tid = ampReset?.dataset.ampReset ?? clearIr?.dataset.cabIrClear;
+    if (!tid) return;
+    editTrack(tid, t => {
+      if (!t.fx) return;
+      const fx = { ...t.fx };
+      if (ampReset) {
+        for (const key of ["amp","bypassAmp","ampGain","ampInputTrimDb","ampMaster","ampOutputDb",
+          "ampBass","ampMid","ampTreble","cabMicPos","cabBypass","cabModel"] as const) delete fx[key];
+      } else {
+        delete fx.cabIrAssetId;
+        delete fx.cabIrName;
+        delete fx.cabIrNormalize;
+        if (fx.cabModel === "custom-ir") delete fx.cabModel;
+      }
+      t.fx = fx;
+    }, ampReset ? "Reset amp and cabinet" : "Removed custom cabinet IR");
+    return;
+  }
+  const meterResetBtn = el?.closest<HTMLButtonElement>("[data-act='meter-clip-reset']");
+  if (meterResetBtn) {
+    const mid = meterResetBtn.dataset.meterId || trackId;
+    if (mid) {
+      trackClipMemory.reset(mid);
+      status("Clip memory reset");
+      render();
+    }
+    return;
+  }
+  const fxViewBtn = el?.closest<HTMLButtonElement>("[data-act='fx-view-mode']");
+  if (fxViewBtn) {
+    const nextView = fxViewBtn.dataset.fxView === "pedalboard" ? "pedalboard" : "rack";
+    if (fxViewMode !== nextView) {
+      fxViewMode = nextView;
+      render();
+    }
+    return;
+  }
+  const pedalAddBtn = el?.closest<HTMLButtonElement>("[data-act='pedal-add']");
+  if (pedalAddBtn) {
+    const tid = pedalAddBtn.dataset.track || trackId;
+    const sel = document.querySelector<HTMLSelectElement>(`[data-pedal-add-select="${CSS.escape(tid)}"]`);
+    const typeId = sel?.value;
+    if (tid && typeId) {
+      const budget = checkPluginBudget(project.tracks, tid, 1);
+      if (!budget.ok) {
+        status(budget.message);
+        return;
+      }
+      let addedId = "";
+      editTrack(tid, (t) => { addedId = addTrackDevice(t, typeId).instanceId; }, "Added pedal");
+      if (addedId) restoreFocusAfterRender(`[data-plugin-bypass="${CSS.escape(addedId)}"]`);
+      if (budget.level === "warn") status(budget.message);
+    }
+    return;
+  }
+  const pedalStarterBtn = el?.closest<HTMLButtonElement>("[data-act='pedal-chain-starter']");
+  if (pedalStarterBtn) {
+    const tid = pedalStarterBtn.dataset.track || trackId;
+    const chainId = pedalStarterBtn.dataset.chainId;
+    const preset = chainId ? listRackPresets().find((p) => p.id === chainId) : undefined;
+    if (tid && preset) {
+      if (!applyRackPreset(tid, preset)) return;
+      status(`Loaded pedal chain "${preset.name}"`);
+    }
+    return;
+  }
+  const tunerToggleBtn = el?.closest<HTMLButtonElement>("[data-act='pedal-tuner-toggle']");
+  if (tunerToggleBtn) {
+    pedalTunerOpen = !pedalTunerOpen;
+    if (!pedalTunerOpen) pedalTunerMuted = false;
+    render();
+    return;
+  }
+  const tunerMuteBtn = el?.closest<HTMLButtonElement>("[data-act='pedal-tuner-mute']");
+  if (tunerMuteBtn) {
+    pedalTunerMuted = !pedalTunerMuted;
+    render();
+    return;
+  }
+  const looperBtn = el?.closest<HTMLButtonElement>("[data-act^='looper-']");
+  if (looperBtn) {
+    const act = looperBtn.dataset.act ?? "";
+    const epoch = sessionEpoch;
+    if (act === "looper-place") {
+      const result = pedalTools.looper.placeInArrangement({ clipId: makeId(), audioId: makeId() });
+      if (!result) { status("Capture a loop first."); return; }
+      pedalTools.stop();
+      looperBtn.disabled = true;
+      void addTake({
+        project: () => project, db, tick, click: () => click, seek,
+        stop: () => transport?.stop(), change, select: setSelection,
+        selectedTrack: track, render, status, sink: () => sink,
+      }, project, result.clip.startTick, result.wav, "audio/wav", "Pedal loop", { forceNewTrack: true })
+        .catch(err => { if (epoch === sessionEpoch) { render(); fail(err); } });
+      return;
+    }
+    if ((act === "looper-clear" || act === "looper-rec") &&
+        pedalTools.looper.getMetrics(new TempoMap(project.tempoMap).bpmAt(tick())).layerCount &&
+        !confirm("Discard the current pedal loop and all its layers?")) return;
+    void pedalTools.action(act, ensureSink(), project, trackId, tick(), p => prepareAudio(p, db, true))
+      .then(message => {
+        if (sessionEpoch === epoch) { render(); status(message); }
+      }).catch(err => {
+        if (sessionEpoch === epoch) { render(); status(String(err)); }
+      });
+    return;
+  }
   const pluginBypassBtn = el?.closest<HTMLButtonElement>("[data-plugin-bypass]");
   if (pluginBypassBtn) {
     const tid = pluginBypassBtn.dataset.track || trackId;
@@ -9244,4 +9461,92 @@ document.addEventListener("dragend", () => {
   document.querySelectorAll(".device-card.is-dragging, .device-card.is-drop-target").forEach((n) => {
     n.classList.remove("is-dragging", "is-drop-target");
   });
+});
+
+// Wave 06: Interactive EQ-8 node keyboard & pointer drag handlers
+document.addEventListener("keydown", (e) => {
+  const target = e.target as Element | null;
+  const nodeEl = target?.closest<SVGGElement>("[data-eq8-node]");
+  if (!nodeEl) return;
+  const key = e.key;
+  if (key !== "ArrowLeft" && key !== "ArrowRight" && key !== "ArrowUp" && key !== "ArrowDown") return;
+  e.preventDefault();
+  const bandNum = Number(nodeEl.dataset.eq8Node);
+  const instId = nodeEl.dataset.eq8Instance;
+  const tid = nodeEl.dataset.track || trackId;
+  if (!bandNum || !instId || !tid) return;
+  const cut = ["lowpass", "highpass"].includes(nodeEl.dataset.bandType ?? "");
+  if (cut && (key === "ArrowUp" || key === "ArrowDown")) return;
+  const fine = e.shiftKey;
+  const curFreq = Number(nodeEl.dataset.bandFreq) || 1000;
+  const curGain = Number(nodeEl.dataset.bandGain) || 0;
+  let nextFreq = curFreq;
+  let nextGain = curGain;
+  if (key === "ArrowRight") nextFreq = Math.min(20000, Math.round(curFreq * (fine ? 1.02 : 1.08)));
+  if (key === "ArrowLeft") nextFreq = Math.max(20, Math.round(curFreq / (fine ? 1.02 : 1.08)));
+  if (key === "ArrowUp") nextGain = Math.min(18, Math.round((curGain + (fine ? 0.2 : 1.0)) * 10) / 10);
+  if (key === "ArrowDown") nextGain = Math.max(-18, Math.round((curGain - (fine ? 0.2 : 1.0)) * 10) / 10);
+  editTrack(tid, (t) => {
+    setTrackDeviceParam(t, instId, `b${bandNum}Freq`, nextFreq);
+    if (!cut) setTrackDeviceParam(t, instId, `b${bandNum}Gain`, nextGain);
+  }, `Adjusted EQ-8 band ${bandNum}`);
+  restoreFocusAfterRender(`[data-eq8-node="${bandNum}"][data-eq8-instance="${CSS.escape(instId)}"]`);
+});
+
+document.addEventListener("pointerdown", (e) => {
+  const target = e.target as Element | null;
+  const nodeEl = target?.closest<SVGGElement>("[data-eq8-node]");
+  if (!nodeEl) return;
+  const svg = nodeEl.closest<SVGSVGElement>("[data-eq8-svg]");
+  if (!svg) return;
+  const bandNum = Number(nodeEl.dataset.eq8Node);
+  const instId = nodeEl.dataset.eq8Instance;
+  const tid = nodeEl.dataset.track || trackId;
+  if (!bandNum || !instId || !tid) return;
+  e.preventDefault();
+  const plotW = Number(svg.dataset.plotW) || 504;
+  const plotH = Number(svg.dataset.plotH) || 158;
+  const padX = Number(svg.dataset.padX) || 28;
+  const padY = Number(svg.dataset.padY) || 16;
+
+  if (!e.isPrimary || e.button !== 0) return;
+  const before = project;
+  const cut = ["lowpass", "highpass"].includes(nodeEl.dataset.bandType ?? "");
+  const original = {freq: Number(nodeEl.dataset.bandFreq), gain: Number(nodeEl.dataset.bandGain)};
+  let next = original;
+  const preview = ({freq, gain}: typeof original) => {
+    sink?.setLivePluginParam(tid, instId, `b${bandNum}Freq`, freq);
+    if (!cut) sink?.setLivePluginParam(tid, instId, `b${bandNum}Gain`, gain);
+  };
+  const onMove = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId || project !== before) return;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return;
+    const point = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(matrix.inverse());
+    const x = clamp(point.x, padX, padX + plotW);
+    const y = cut ? padY + plotH / 2 : clamp(point.y, padY, padY + plotH);
+    next = pointerToEq8FreqGain(x, y, plotW, plotH, padX, padY);
+    preview(next);
+    const circle = nodeEl.querySelector("circle")!;
+    nodeEl.setAttribute("transform", `translate(${x - Number(circle.getAttribute("cx"))} ${y - Number(circle.getAttribute("cy"))})`);
+  };
+  const finish = (ev: PointerEvent | Event) => {
+    if (ev instanceof PointerEvent && ev.pointerId !== e.pointerId) return;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", finish);
+    window.removeEventListener("pointercancel", finish);
+    window.removeEventListener("blur", finish);
+    nodeEl.removeAttribute("transform");
+    if (project !== before) return;
+    if (ev.type !== "pointerup" || !nodeEl.isConnected) { preview(original); return; }
+    if (next.freq === original.freq && (cut || next.gain === original.gain)) return;
+    editTrack(tid, t => {
+      setTrackDeviceParam(t, instId, `b${bandNum}Freq`, next.freq);
+      if (!cut) setTrackDeviceParam(t, instId, `b${bandNum}Gain`, next.gain);
+    }, `Dragged EQ-8 band ${bandNum}`);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", finish);
+  window.addEventListener("pointercancel", finish);
+  window.addEventListener("blur", finish);
 });

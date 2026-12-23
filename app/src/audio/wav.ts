@@ -14,6 +14,8 @@ export interface MixdownOptions {
   /** When false, mutes shared Room and Delay return buses. */
   includeReturns?: boolean;
   signal?: AbortSignal;
+  /** Optional custom cabinet IR AudioBuffers keyed by asset ID. */
+  irBuffers?: ReadonlyMap<string, AudioBuffer>;
 }
 
 export interface MixdownResult {
@@ -141,6 +143,7 @@ export async function renderMixdownDetailed(
     bypassMasterNonlinear: options.bypassMasterNonlinear,
     includeReturns: options.includeReturns,
     bpm: p.tempoMap[0]?.bpm ?? 120,
+    irBuffers: options.irBuffers,
   });
 
   let buffer: AudioBuffer;

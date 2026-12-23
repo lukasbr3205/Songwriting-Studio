@@ -1,3 +1,4 @@
+import { cabinetIrRawBytes } from "../audio/cabinetIr.ts";
 import {
   AMP_MODELS as amps,
   COMP_MODELS as compressors,
@@ -7,6 +8,8 @@ import {
 import { computeEqResponseCurve } from "../audio/plugins.ts";
 import type { PluginInstance } from "../audio/plugin/index.ts";
 import { insertDefinition, renderDeviceChainSection, type DeviceChainUiOptions } from "./deviceChainUi.ts";
+import { renderPedalboardSection } from "./pedalboardUi.ts";
+import { renderTrustworthyMeterStrip } from "./mixingSuiteUi.ts";
 import type { DelayDivision, Effects } from "../storage/project.ts";
 // Pure, XSS-safe UI renderer for the Pro Amp & Studio FX Strip.
 // Zero DOM dependencies — designed to sit cleanly inside the track inspector or Mixer/FX drawer.
@@ -14,10 +17,22 @@ import type { DelayDivision, Effects } from "../storage/project.ts";
 export type AmpModelId =
   | "off"
   | "clean-twin"
+  | "blues-breakup"
   | "tweed-crunch"
   | "brit-stack"
+  | "modern-high-gain"
   | "acoustic-preamp"
   | "bass-svt";
+
+export type CabModelId =
+  | "auto"
+  | "off"
+  | "1x12-open"
+  | "2x12-open"
+  | "4x12-closed"
+  | "8x10-bass"
+  | "acoustic-di"
+  | "custom-ir";
 
 export type CompModelId = "vca" | "opto" | "fet";
 
@@ -29,6 +44,13 @@ export type ProFxSliderKey =
   | "compMakeup"
   | "delayFeedback"
   | "ampGain"
+  | "ampInputTrimDb"
+  | "ampBass"
+  | "ampMid"
+  | "ampTreble"
+  | "ampMaster"
+  | "ampOutputDb"
+  | "cabMicPos"
   | "compression"
   | "compThreshold"
   | "compRatio"
@@ -49,6 +71,9 @@ export type ProFxSliderKey =
 export type ProFxKey =
   | ProFxSliderKey
   | "amp"
+  | "cabModel"
+  | "cabBypass"
+  | "cabIrNormalize"
   | "compModel"
   | "limiter"
   | "delaySync"
@@ -85,23 +110,24 @@ export interface ProFxPreset {
 
 export const AMP_MODELS: readonly SelectOption<AmpModelId>[] = [
   { value: "off", label: "Off", hint: "Direct / Bypass" },
-  {
-    value: "clean-twin",
-    label: "Clean Twin",
-    hint: "Glassy 2x12 American clean",
-  },
-  {
-    value: "tweed-crunch",
-    label: "Tweed Crunch",
-    hint: "Warm edge-of-breakup combo",
-  },
-  { value: "brit-stack", label: "Brit Stack", hint: "Mid-forward 4x12 crunch" },
-  {
-    value: "acoustic-preamp",
-    label: "Acoustic Preamp",
-    hint: "Airy piezo/mic body",
-  },
-  { value: "bass-svt", label: "Bass SVT", hint: "Punchy tube bass head" },
+  { value: "clean-twin", label: "Clean American", hint: "Glassy 2x12 headroom clean" },
+  { value: "blues-breakup", label: "Blues Breakup", hint: "Touch-sensitive edge of breakup" },
+  { value: "tweed-crunch", label: "Tweed Crunch", hint: "Warm vintage combo crunch" },
+  { value: "brit-stack", label: "British Crunch", hint: "Mid-forward 4x12 British stack" },
+  { value: "modern-high-gain", label: "Modern High-Gain", hint: "Tight dual-stage modern lead" },
+  { value: "acoustic-preamp", label: "Acoustic Preamp", hint: "Airy acoustic DI & mic body" },
+  { value: "bass-svt", label: "Bass Rig", hint: "Punchy tube bass head" },
+] as const;
+
+export const CAB_MODELS: readonly SelectOption<CabModelId>[] = [
+  { value: "auto", label: "Matched Cab (Auto)", hint: "Default speaker for selected amp" },
+  { value: "off", label: "Direct / No Cab", hint: "Bypass speaker filtering" },
+  { value: "1x12-open", label: "1x12 Open Back", hint: "Focused combo midrange" },
+  { value: "2x12-open", label: "2x12 Open Back", hint: "Sparkling American chime" },
+  { value: "4x12-closed", label: "4x12 Closed Back", hint: "Tight rock & high-gain punch" },
+  { value: "8x10-bass", label: "8x10 Bass Cab", hint: "Deep controlled low end" },
+  { value: "acoustic-di", label: "Acoustic Body DI", hint: "Natural acoustic resonance" },
+  { value: "custom-ir", label: "Custom WAV IR", hint: "Local impulse response file" },
 ] as const;
 
 export const COMP_MODELS: readonly SelectOption<CompModelId>[] = [
@@ -176,11 +202,74 @@ export const PRO_FX_SLIDERS: Readonly<Record<ProFxSliderKey, SliderParamMeta>> =
     },
     ampGain: {
       key: "ampGain",
-      label: "Drive",
+      label: "Preamp Gain",
       min: 0,
       max: 100,
       step: 1,
       defaultValue: 0,
+      unit: "pct",
+    },
+    ampInputTrimDb: {
+      key: "ampInputTrimDb",
+      label: "Input Trim",
+      min: -18,
+      max: 18,
+      step: 0.5,
+      defaultValue: 0,
+      unit: "signed-db",
+    },
+    ampBass: {
+      key: "ampBass",
+      label: "Bass",
+      min: -12,
+      max: 12,
+      step: 0.5,
+      defaultValue: 0,
+      unit: "signed-db",
+    },
+    ampMid: {
+      key: "ampMid",
+      label: "Mid",
+      min: -12,
+      max: 12,
+      step: 0.5,
+      defaultValue: 0,
+      unit: "signed-db",
+    },
+    ampTreble: {
+      key: "ampTreble",
+      label: "Treble",
+      min: -12,
+      max: 12,
+      step: 0.5,
+      defaultValue: 0,
+      unit: "signed-db",
+    },
+    ampMaster: {
+      key: "ampMaster",
+      label: "Master",
+      min: 0,
+      max: 100,
+      step: 1,
+      defaultValue: 70,
+      unit: "pct",
+    },
+    ampOutputDb: {
+      key: "ampOutputDb",
+      label: "Output",
+      min: -18,
+      max: 18,
+      step: 0.5,
+      defaultValue: 0,
+      unit: "signed-db",
+    },
+    cabMicPos: {
+      key: "cabMicPos",
+      label: "Mic Position (Approx)",
+      min: 0,
+      max: 100,
+      step: 1,
+      defaultValue: 25,
       unit: "pct",
     },
     compression: {
@@ -330,6 +419,125 @@ export const PRO_FX_SLIDERS: Readonly<Record<ProFxSliderKey, SliderParamMeta>> =
   } as const;
 
 export const PRO_FX_PRESETS: readonly ProFxPreset[] = [
+  {
+    id: "warm-fingerstyle",
+    label: "Warm Fingerstyle",
+    category: "Guitar & Bass",
+    values: {
+      amp: "clean-twin",
+      ampInputTrimDb: 0,
+      ampGain: 18,
+      ampBass: 2,
+      ampMid: 1.5,
+      ampTreble: -1,
+      ampMaster: 68,
+      ampOutputDb: 0,
+      cabModel: "1x12-open",
+      cabMicPos: 55,
+      compression: 30,
+      compModel: "opto",
+      reverb: 22,
+    },
+  },
+  {
+    id: "glassy-clean",
+    label: "Glassy Clean",
+    category: "Guitar & Bass",
+    values: {
+      amp: "clean-twin",
+      ampInputTrimDb: 0,
+      ampGain: 22,
+      ampBass: 0.5,
+      ampMid: -1.5,
+      ampTreble: 3,
+      ampMaster: 72,
+      ampOutputDb: 0,
+      cabModel: "2x12-open",
+      cabMicPos: 20,
+      presence: 2,
+      chorus: 14,
+      reverb: 24,
+    },
+  },
+  {
+    id: "dynamic-blues",
+    label: "Dynamic Blues",
+    category: "Guitar & Bass",
+    values: {
+      amp: "blues-breakup",
+      ampInputTrimDb: 2,
+      ampGain: 48,
+      ampBass: 1.5,
+      ampMid: 2.5,
+      ampTreble: 1,
+      ampMaster: 78,
+      ampOutputDb: 0,
+      cabModel: "1x12-open",
+      cabMicPos: 35,
+      reverb: 18,
+    },
+  },
+  {
+    id: "bright-indie-rhythm",
+    label: "Bright Indie Rhythm",
+    category: "Guitar & Bass",
+    values: {
+      amp: "brit-stack",
+      ampInputTrimDb: 0,
+      ampGain: 40,
+      ampBass: -1,
+      ampMid: 2,
+      ampTreble: 3.5,
+      ampMaster: 70,
+      ampOutputDb: 0,
+      cabModel: "2x12-open",
+      cabMicPos: 15,
+      presence: 2.5,
+      delayMix: 18,
+      delaySync: true,
+      delayDivision: "1/8d",
+    },
+  },
+  {
+    id: "tight-high-gain",
+    label: "Tight High Gain",
+    category: "Guitar & Bass",
+    values: {
+      amp: "modern-high-gain",
+      ampInputTrimDb: 3,
+      ampGain: 78,
+      ampBass: 1,
+      ampMid: 1.5,
+      ampTreble: 2.5,
+      ampMaster: 76,
+      ampOutputDb: -1,
+      cabModel: "4x12-closed",
+      cabMicPos: 22,
+      hpf: 90,
+      presence: 2,
+    },
+  },
+  {
+    id: "natural-acoustic",
+    label: "Natural Acoustic",
+    category: "Guitar & Bass",
+    values: {
+      amp: "acoustic-preamp",
+      ampInputTrimDb: 0,
+      ampGain: 15,
+      ampBass: 1,
+      ampMid: -1,
+      ampTreble: 2,
+      ampMaster: 70,
+      ampOutputDb: 0,
+      cabModel: "acoustic-di",
+      cabMicPos: 30,
+      hpf: 75,
+      compression: 28,
+      compModel: "opto",
+      reverb: 20,
+    },
+  },
   {
     id: "clean-twin-studio",
     label: "Clean Twin Studio",
@@ -660,6 +868,15 @@ function readAmpModel(fx: Record<string, unknown>): AmpModelId {
   return "off";
 }
 
+function readCabModel(fx: Record<string, unknown>): CabModelId {
+  const raw = fx.cabModel;
+  if (typeof raw === "string") {
+    const match = CAB_MODELS.find((m) => m.value === raw);
+    if (match) return match.value;
+  }
+  return "auto";
+}
+
 function readCompModel(fx: Record<string, unknown>): CompModelId {
   const raw = fx.compModel;
   if (typeof raw === "string") {
@@ -913,7 +1130,7 @@ function renderSelectControl<T extends string>(
   trackId: string,
   trackName: string,
   domPrefix: string,
-  key: "amp" | "compModel" | "delayDivision",
+  key: "amp" | "cabModel" | "compModel" | "delayDivision",
   label: string,
   currentValue: T,
   options: readonly SelectOption<T>[],
@@ -1006,7 +1223,12 @@ export function renderProFxRack(
   const bypassSpace = readBool(safeFx, "bypassSpace");
   const delaySync = readBool(safeFx, "delaySync");
   const delayDivision = readDelayDivision(safeFx);
-  const ampActive = ampModel !== "off" && !bypassAmp;
+  const cabModel = readCabModel(safeFx);
+  const cabBypass = readBool(safeFx, "cabBypass");
+  const cabIrName = typeof safeFx.cabIrName === "string" ? safeFx.cabIrName : "";
+  const cabIrAssetId = typeof safeFx.cabIrAssetId === "string" ? safeFx.cabIrAssetId : "";
+  const cabIrNormalize = safeFx.cabIrNormalize !== false;
+  const ampActive = (ampModel !== "off" || (cabModel !== "auto" && cabModel !== "off" && !cabBypass)) && !bypassAmp;
 
   const compModel = readCompModel(safeFx);
   const compAmt = readSliderValue(safeFx, "compression");
@@ -1070,32 +1292,75 @@ export function renderProFxRack(
     `</div>` +
     `</header>` +
     // Rack Modules Grid
-    renderDeviceChainSection(trackId, plugins ?? [], chainOptions) +
+    renderTrustworthyMeterStrip({
+      stripId: trackId,
+      frame: (typeof chainOptions === "object" && chainOptions?.meterStrip?.frame) || {
+        peakL: 0, peakR: 0, peakDbL: -120, peakDbR: -120,
+        rmsL: 0, rmsR: 0, rmsDbL: -120, rmsDbR: -120,
+        clippedL: false, clippedR: false, gainReductionDb: 0, correlation: 0,
+      },
+      clipMemory: (typeof chainOptions === "object" && chainOptions?.meterStrip?.clipMemory) || {
+        clippedL: false, clippedR: false, maxPeakDbL: -120, maxPeakDbR: -120,
+      },
+      loudness: (typeof chainOptions === "object" && chainOptions?.meterStrip?.loudness) || null,
+    }) +
+    `<div class="fx-view-switch" role="tablist" aria-label="Signal chain view">` +
+    `<button type="button" role="tab" class="fx-view-tab${(typeof chainOptions === "object" && chainOptions?.viewMode === "pedalboard") ? "" : " is-active"}" data-act="fx-view-mode" data-fx-view="rack" aria-selected="${(typeof chainOptions === "object" && chainOptions?.viewMode === "pedalboard") ? "false" : "true"}">FX Rack</button>` +
+    `<button type="button" role="tab" class="fx-view-tab${(typeof chainOptions === "object" && chainOptions?.viewMode === "pedalboard") ? " is-active" : ""}" data-act="fx-view-mode" data-fx-view="pedalboard" aria-selected="${(typeof chainOptions === "object" && chainOptions?.viewMode === "pedalboard") ? "true" : "false"}">Pedalboard</button>` +
+    `</div>` +
+    ((typeof chainOptions === "object" && chainOptions?.viewMode === "pedalboard")
+      ? renderPedalboardSection(trackId, plugins ?? [], chainOptions)
+      : renderDeviceChainSection(trackId, plugins ?? [], chainOptions)) +
     `<div class="pro-fx-grid">` +
-    // 1. Amp & Cabinet Simulator
+    // 1. Amp & Cabinet Studio
     `<fieldset class="pro-fx-module pro-fx-module--amp${bypassAmp ? " is-bypassed" : ampActive ? " is-active" : " is-flat"}" data-pro-fx-section="amp">` +
-    `<legend class="sr-only">Amp and Cabinet Simulator</legend>` +
+    `<legend class="sr-only">Amp and Cabinet Studio</legend>` +
     `<div class="pro-fx-module-head">` +
     `<span class="pro-fx-led" aria-hidden="true"></span>` +
-    `<span class="pro-fx-module-title">Amp &amp; Cab Sim</span>` +
+    `<span class="pro-fx-module-title">Amp &amp; Cab Studio</span>` +
+    `<span class="amp-clip-pill" data-amp-clip-led="${safeTrackId}" title="Track input peak after trim">IN</span>` +
+    `<button type="button" class="amp-reset-btn" data-amp-reset="${safeTrackId}" title="Reset amp and cabinet controls">Reset</button>` +
     renderBypassBtn(trackId, "bypassAmp", "Amp & Cab", bypassAmp) +
-    renderHelpLink("./guide.html#amps", "Amp and Cabinet Simulator guide") +
+    renderHelpLink("./guide.html#amps", "Amp and Cabinet Studio guide") +
     `</div>` +
     `<div class="pro-fx-controls">` +
-    renderSelectControl(
-      trackId,
-      trackName,
-      domPrefix,
-      "amp",
-      "Amp Model",
-      ampModel,
-      AMP_MODELS,
-    ) +
+    renderSelectControl(trackId, trackName, domPrefix, "amp", "Amp Model", ampModel, AMP_MODELS) +
+    `<div class="pro-fx-control-pair">` +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "ampInputTrimDb") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "ampGain") +
+    `</div>` +
+    `<div class="pro-fx-control-pair amp-tone-stack">` +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "ampBass") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "ampMid") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "ampTreble") +
+    `</div>` +
+    `<div class="pro-fx-control-pair">` +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "ampMaster") +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "ampOutputDb") +
+    `</div>` +
+    `<div class="amp-cab-block" data-amp-cab-block>` +
+    `<div class="amp-cab-head">` +
+    renderSelectControl(trackId, trackName, domPrefix, "cabModel", "Cabinet", cabModel, CAB_MODELS) +
+    `<label class="amp-cab-toggle"><input type="checkbox" data-fx-key="cabBypass" data-track="${safeTrackId}"${cabBypass ? " checked" : ""} /> Bypass Cab</label>` +
+    `</div>` +
+    renderSliderControl(trackId, trackName, domPrefix, safeFx, "cabMicPos") +
+    `<div class="amp-ir-row">` +
+    `<label class="amp-ir-upload-btn" title="Import a local WAV cabinet impulse response (up to 2 MB, 1.0 s)">` +
+    `Import WAV IR<input type="file" accept=".wav,audio/wav,audio/x-wav" data-cab-ir-upload="${safeTrackId}" class="sr-only" />` +
+    `</label>` +
+    `<label class="amp-cab-toggle" title="Normalize impulse response energy to match built-in cabinets"><input type="checkbox" data-fx-key="cabIrNormalize" data-track="${safeTrackId}"${cabIrNormalize ? " checked" : ""} /> Normalize IR</label>` +
+    (cabIrAssetId
+      ? `<span class="amp-ir-name" data-cab-ir-name="${safeTrackId}">${escapeHtml(cabIrName || "Custom IR")}</span>` +
+        `<button type="button" class="amp-reset-btn" data-cab-ir-clear="${safeTrackId}" title="Remove custom IR">Clear IR</button>`
+      : `<span class="amp-ir-hint" data-cab-ir-name="${safeTrackId}">No custom IR loaded</span>`) +
+    (cabModel === "custom-ir" && !cabinetIrRawBytes.has(cabIrAssetId)
+      ? '<span class="amp-ir-hint" role="status">Custom IR unavailable. Import the WAV to restore it.</span>' : "") +
+    `</div>` +
+    `</div>` +
     `<details class="pro-fx-advanced"><summary>Signal chain &amp; amp notes</summary>` +
-    `<p class="rack-tip">${escapeHtml(amps.find((a) => a.id === ampModel)!.description)}</p>` +
-    `<p class="rack-tip">Set compressor Amount above zero to use the selected model. Compare at the same volume with makeup gain.</p>` +
-    `<a href="./guide.html#signal-chain" target="_blank" rel="noopener">Explore the signal chain ↗</a>` +
+    `<p class="rack-tip">${escapeHtml((amps.find((a) => a.id === ampModel) ?? amps[0]).description)}</p>` +
+    `<p class="rack-tip">Preamp Gain shapes saturation; Master drives power-stage warmth above 78%. Mic Position is a filter approximation (0% on-axis bright, 100% off-axis warm).</p>` +
+    `<a href="./guide.html#amps" target="_blank" rel="noopener">Amp, Cabinet &amp; Feedback Guide ↗</a>` +
     `</details>` +
     `</div>` +
     `</fieldset>` +

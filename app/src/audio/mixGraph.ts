@@ -45,6 +45,8 @@ import type {
 import { defaultProjectMixer, parsePluginAutomationParam } from "../storage/project.ts";
 import { impulse } from "./mix.ts";
 import { buildPluginChain, type PluginChainHandle } from "./plugins.ts";
+import { getCabinetIrCacheVersion } from "./cabinetIr.ts";
+import { computePhaseCorrelation } from "./metering.ts";
 import { DeviceChainHost, type PluginInstance, type PluginParamValue } from "./plugin/index.ts";
 import {
   buildAutomationKeyframes,
@@ -90,12 +92,13 @@ export interface StereoMeterReading {
   clippedL: boolean;
   clippedR: boolean;
   gainReductionDb: number;
+  correlation: number;
 }
 
 export const SILENT_METER: StereoMeterReading = {
   peakL: 0, peakR: 0, peakDbL: -120, peakDbR: -120,
   rmsL: 0, rmsR: 0, rmsDbL: -120, rmsDbR: -120,
-  clippedL: false, clippedR: false, gainReductionDb: 0,
+  clippedL: false, clippedR: false, gainReductionDb: 0, correlation: 0,
 };
 
 export interface ResolvedAudibility {
@@ -201,6 +204,7 @@ class StereoMeterTap {
       clippedL: peakL >= 0.999,
       clippedR: peakR >= 0.999,
       gainReductionDb,
+      correlation: computePhaseCorrelation(this.bufL, this.bufR),
     };
   }
 
@@ -231,7 +235,8 @@ function setParamSmooth(param: AudioParam, value: number, now: number, isOffline
 function fxTopologySignature(fx: Effects | undefined, bpm: number): string {
   if (!fx) return "empty";
   const roundedBpm = fx.delaySync ? Math.round(bpm * 10) : 0;
-  return JSON.stringify({ ...fx, _bpm: roundedBpm });
+  const irVer = fx.cabModel === "custom-ir" && fx.cabIrAssetId ? getCabinetIrCacheVersion() : 0;
+  return JSON.stringify({ ...fx, _bpm: roundedBpm, _irVer: irVer });
 }
 
 export class TrackMixChannel {
@@ -263,6 +268,7 @@ export class TrackMixChannel {
   private readonly isOffline: boolean;
   private readonly masterInput: AudioNode;
   private readonly groupInput: AudioNode;
+  private readonly irBuffers?: ReadonlyMap<string, AudioBuffer>;
   private disconnected = false;
 
   constructor(
@@ -284,12 +290,14 @@ export class TrackMixChannel {
       audible?: boolean;
       returnSoloOnly?: boolean;
       bpm?: number;
+      irBuffers?: ReadonlyMap<string, AudioBuffer>;
     } = {},
   ) {
     this.ctx = ctx;
     this.trackId = trackId;
     this.masterInput = masterInput;
     this.groupInput = groupInput;
+    this.irBuffers = initial.irBuffers;
     this.isOffline = typeof OfflineAudioContext !== "undefined" && ctx instanceof OfflineAudioContext;
 
     this.input = ctx.createGain();
@@ -317,7 +325,7 @@ export class TrackMixChannel {
 
     const bpm = initial.bpm ?? 120;
     this.fxSig = fxTopologySignature(initial.fx, bpm);
-    this.chain = buildPluginChain(ctx, this.inputTrim, this.wetBus, (initial.fx ?? {}) as Record<string, number | string | boolean | undefined>, impulse, bpm);
+    this.chain = buildPluginChain(ctx, this.inputTrim, this.wetBus, (initial.fx ?? {}) as Record<string, number | string | boolean | undefined>, impulse, bpm, { irBuffers: this.irBuffers });
     try {
       this.deviceChain = new DeviceChainHost(ctx, this.wetBus, this.wetGain, { bpm, initial: initial.plugins });
     } catch (error) {
@@ -559,6 +567,11 @@ export class TrackMixChannel {
     return this.meter.read(this.chain.getGainReductionDb?.() ?? 0);
   }
 
+  isAmpClipping(): boolean {
+    if (this.disconnected) return false;
+    return this.chain.isAmpClipping?.() ?? false;
+  }
+
   peak(): number {
     const m = this.readMeter();
     return Math.max(m.peakL, m.peakR);
@@ -589,11 +602,14 @@ export interface MixGraphOptions {
   bpm?: number;
   /** Optional custom output AudioNode (defaults to ctx.destination). Used for isolated preview routing. */
   destination?: AudioNode;
+  /** Optional decoded custom cabinet IR buffers keyed by asset ID. */
+  irBuffers?: ReadonlyMap<string, AudioBuffer>;
 }
 
 export class MixGraph {
   readonly ctx: BaseAudioContext;
   readonly isOffline: boolean;
+  private irBuffers?: ReadonlyMap<string, AudioBuffer>;
 
   // Bus inputs
   readonly groupInput: GainNode;
@@ -645,6 +661,7 @@ export class MixGraph {
 
   constructor(ctx: BaseAudioContext, options: MixGraphOptions = {}) {
     this.ctx = ctx;
+    this.irBuffers = options.irBuffers;
     this.isOffline = typeof OfflineAudioContext !== "undefined" && ctx instanceof OfflineAudioContext;
     this.includeReturns = options.includeReturns ?? true;
     this.bypassMasterNonlinear = options.bypassMasterNonlinear ?? false;
@@ -806,7 +823,7 @@ export class MixGraph {
       this.groupChain = null;
       try { this.groupInput.disconnect(); } catch {}
       if (grp.fx && Object.keys(grp.fx).length > 0) {
-        this.groupChain = buildPluginChain(this.ctx, this.groupInput, this.groupPostInsert, grp.fx as Record<string, number | string | boolean | undefined>, impulse, bpm);
+        this.groupChain = buildPluginChain(this.ctx, this.groupInput, this.groupPostInsert, grp.fx as Record<string, number | string | boolean | undefined>, impulse, bpm, { irBuffers: this.irBuffers });
       } else {
         this.groupInput.connect(this.groupPostInsert);
       }
@@ -967,6 +984,12 @@ export class MixGraph {
         }
       }
     }
+  }
+
+  /** Post-fader stereo tap for the visible rack. Never create a missing channel. */
+  trackMeterSource(trackId: string, point: "input" | "output" = "output"): AudioNode | undefined {
+    const channel = this.channels.get(trackId);
+    return point === "input" ? channel?.inputTrim : channel?.muteGate;
   }
 
   readTrackMeter(trackId: string): StereoMeterReading {

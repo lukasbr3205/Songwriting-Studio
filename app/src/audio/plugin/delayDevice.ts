@@ -12,6 +12,7 @@
 
 import { scheduleDeviceParam } from "./paramSchedule.ts";
 import { dbToLinearGain, formatGainDb, parseTrimDb } from "./gainDevice.ts";
+import { syncedDelaySeconds } from "../automation.ts";
 import {
   clonePluginInstance,
   type DeviceAutomationKeyframe,
@@ -64,6 +65,31 @@ export const DELAY_DEVICE_PARAMETERS: readonly ParameterDescriptor[] = [
     smoothingSeconds: SMOOTH,
     formatDisplay: formatGainDb,
     parseDisplay: parseTrimDb,
+  },
+  {
+    id: "sync",
+    label: "Tempo Sync",
+    type: "boolean",
+    unit: "bool",
+    valueDomain: "physical",
+    defaultValue: false,
+    automatable: false,
+  },
+  {
+    id: "division",
+    label: "Division",
+    type: "enum",
+    unit: "enum",
+    valueDomain: "physical",
+    enumValues: [
+      { value: "1/4", label: "1/4" },
+      { value: "1/8", label: "1/8" },
+      { value: "1/8d", label: "1/8 dotted" },
+      { value: "1/16", label: "1/16" },
+      { value: "1/4t", label: "1/4 triplet" },
+    ],
+    defaultValue: "1/8",
+    automatable: false,
   },
   {
     id: "timeMs",
@@ -224,7 +250,14 @@ export function createDelayProcessor(
   activeWetBus.connect(outputNode);
 
   let inputDb = clamp(Number(initial.params.inputDb ?? 0), -18, 18, 0);
+  let sync = Boolean(initial.params.sync ?? false);
+  let division: "1/4" | "1/8" | "1/8d" | "1/16" | "1/4t" =
+    initial.params.division === "1/4" || initial.params.division === "1/8" || initial.params.division === "1/8d" || initial.params.division === "1/16" || initial.params.division === "1/4t"
+      ? initial.params.division
+      : "1/8";
   let timeMs = clamp(Number(initial.params.timeMs ?? 240), 40, 1200, 240);
+  let bpm = host.bpm || 120;
+  const effectiveDelaySec = () => (sync ? syncedDelaySeconds(bpm, division) : timeMs / 1000);
   let feedback = clamp(Number(initial.params.feedback ?? 42), 0, MAX_FEEDBACK_PCT, 42);
   let toneHz = clamp(Number(initial.params.toneHz ?? 3800), 800, 10000, 3800);
   let mix = clamp(Number(initial.params.mix ?? 45), 0, 100, 45);
@@ -239,7 +272,7 @@ export function createDelayProcessor(
   const initWet = mix / 100;
   inputStageGain.gain.setValueAtTime(dbToLinearGain(inputDb), tInit);
   delayFeed.gain.setValueAtTime(bypass ? 0 : 1, tInit);
-  delayNode.delayTime.setValueAtTime(timeMs / 1000, tInit);
+  delayNode.delayTime.setValueAtTime(effectiveDelaySec(), tInit);
   feedbackGain.gain.setValueAtTime(feedback / 100, tInit);
   dampFilter.frequency.setValueAtTime(Math.min(toneHz, ctx.sampleRate * 0.45), tInit);
   dryBlendGain.gain.setValueAtTime(1 - initWet, tInit);
@@ -268,8 +301,24 @@ export function createDelayProcessor(
     typeId: DELAY_DEVICE_TYPE_ID,
     input: inputNode,
     output: outputNode,
+    setTempo(nextBpm) {
+      if (disposed || nextBpm === bpm || !Number.isFinite(nextBpm) || nextBpm <= 0) return;
+      bpm = nextBpm;
+      if (sync) smoothSet(delayNode.delayTime, ctx, host.isOffline, effectiveDelaySec());
+    },
     updateParam(paramId: string, value: PluginParamValue, atTime?: number): void {
-      if (disposed || typeof value !== "number" || !Number.isFinite(value)) return;
+      if (disposed) return;
+      if (paramId === "sync" && typeof value === "boolean") {
+        sync = value;
+        smoothSet(delayNode.delayTime, ctx, host.isOffline, effectiveDelaySec(), atTime);
+        return;
+      }
+      if (paramId === "division" && (value === "1/4" || value === "1/8" || value === "1/8d" || value === "1/16" || value === "1/4t")) {
+        division = value;
+        if (sync) smoothSet(delayNode.delayTime, ctx, host.isOffline, effectiveDelaySec(), atTime);
+        return;
+      }
+      if (typeof value !== "number" || !Number.isFinite(value)) return;
       // Touch only this control. Other parameters may have scheduled automation.
       const set = (param: AudioParam, v: number) => smoothSet(param, ctx, host.isOffline, v, atTime);
       if (paramId === "inputDb") {
@@ -287,7 +336,7 @@ export function createDelayProcessor(
         set(dampFilter.frequency, Math.min(toneHz, ctx.sampleRate * 0.45));
       } else if (paramId === "timeMs") {
         timeMs = clamp(value, 40, 1200, timeMs);
-        set(delayNode.delayTime, timeMs / 1000);
+        if (!sync) set(delayNode.delayTime, timeMs / 1000);
       } else if (paramId === "feedback") {
         feedback = clamp(value, 0, MAX_FEEDBACK_PCT, feedback);
         set(feedbackGain.gain, feedback / 100);
@@ -325,7 +374,7 @@ export function createDelayProcessor(
       return {
         ...clonePluginInstance(baseState),
         bypass,
-        params: { inputDb, timeMs, feedback, toneHz, mix, outputDb },
+        params: { inputDb, sync, division, timeMs, feedback, toneHz, mix, outputDb },
       };
     },
     getLatencySamples(): number {
@@ -336,7 +385,7 @@ export function createDelayProcessor(
       const fb = Math.max(0.05, Math.min(0.75, feedback / 100));
       // -48 dB decay estimate: repeats = log(0.004) / log(fb)
       const repeats = Math.min(12, Math.max(1, Math.log(0.004) / Math.log(fb)));
-      return Math.min(6.0, Math.max(0.2, (timeMs / 1000) * repeats));
+      return Math.min(6.0, Math.max(0.2, effectiveDelaySec() * repeats));
     },
     cancelScheduled(atTime?: number): void {
       if (disposed) return;
@@ -383,6 +432,8 @@ export const DELAY_DEVICE_DEFINITION: DeviceDefinition = {
   parameters: DELAY_DEVICE_PARAMETERS,
   defaultState: () => ({
     inputDb: 0,
+    sync: false,
+    division: "1/8",
     timeMs: 240,
     feedback: 42,
     toneHz: 3800,

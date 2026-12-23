@@ -4,14 +4,48 @@
 
 import type { Effects } from "../storage/project.ts";
 import { syncedDelaySeconds } from "./automation.ts";
+import { resolveCabinetIrBuffer } from "./cabinetIr.ts";
+
+import type { CabModelId } from "../storage/project.ts";
 
 export type AmpModel =
   | "off"
   | "clean-twin"
   | "tweed-crunch"
+  | "blues-breakup"
   | "brit-stack"
+  | "modern-high-gain"
   | "acoustic-preamp"
   | "bass-svt";
+
+export interface CabinetModelSpec {
+  readonly id: CabModelId;
+  readonly label: string;
+  readonly description: string;
+  readonly lowHz?: number;
+  readonly lowQ?: number;
+  readonly lowGain?: number;
+  readonly midHz: number;
+  readonly midQ: number;
+  readonly midGain: number;
+  readonly lpfHz: number;
+  readonly lpfQ: number;
+}
+
+export const CABINET_MODELS: readonly CabinetModelSpec[] = [
+  { id: "auto", label: "Matched Cab (Auto)", description: "Uses the amp's matched speaker cabinet voicing.", midHz: 1200, midQ: 1, midGain: 0, lpfHz: 20000, lpfQ: Math.SQRT1_2 },
+  { id: "off", label: "Direct / No Cab", description: "Bypasses speaker cabinet filtering (direct preamp output).", midHz: 1200, midQ: 1, midGain: 0, lpfHz: 20000, lpfQ: Math.SQRT1_2 },
+  { id: "1x12-open", label: "1×12 Open-Back", description: "Airy, focused single 12-inch combo cabinet for fingerstyle and indie.", lowHz: 130, lowQ: 1.0, lowGain: 1.2, midHz: 1150, midQ: 1.1, midGain: 1.5, lpfHz: 5200, lpfQ: 1.1 },
+  { id: "2x12-open", label: "2×12 American Open", description: "Wide, glassy chime with scooped upper mids and sparkling top.", lowHz: 110, lowQ: 0.9, lowGain: 1.5, midHz: 950, midQ: 0.9, midGain: -1.8, lpfHz: 5800, lpfQ: 1.0 },
+  { id: "4x12-closed", label: "4×12 Closed-Back", description: "Tight, punchy rock cabinet with focused low end and upper-mid bark.", lowHz: 120, lowQ: 1.2, lowGain: 2.2, midHz: 2400, midQ: 1.2, midGain: 2.6, lpfHz: 4300, lpfQ: 1.35 },
+  { id: "8x10-bass", label: "8×10 Bass Enclosure", description: "Deep, authoritative low-end cab tuned for electric bass clarity.", lowHz: 95, lowQ: 1.0, lowGain: 3.0, midHz: 720, midQ: 0.9, midGain: 1.4, lpfHz: 3400, lpfQ: 1.1 },
+  { id: "acoustic-di", label: "Acoustic Body DI", description: "Natural full-range acoustic body resonance without electric speaker roll-off.", lowHz: 185, lowQ: 1.1, lowGain: 1.5, midHz: 650, midQ: 1.2, midGain: -1.6, lpfHz: 14500, lpfQ: Math.SQRT1_2 },
+  { id: "custom-ir", label: "Custom WAV IR", description: "Convolves with your imported local WAV cabinet impulse response.", midHz: 1200, midQ: 1, midGain: 0, lpfHz: 20000, lpfQ: Math.SQRT1_2 },
+];
+
+export const CABINET_MODEL_MAP: ReadonlyMap<CabModelId, CabinetModelSpec> = new Map(
+  CABINET_MODELS.map((c) => [c.id, c]),
+);
 
 export type CompModel = "vca" | "opto" | "fet";
 
@@ -114,6 +148,31 @@ export const AMP_MODELS: readonly AmpModelSpec[] = [
     gainCompSlope: 0.85,
   },
   {
+    id: "blues-breakup",
+    label: "Blues Edge-of-Breakup",
+    shortLabel: "Blues",
+    description: "Touch-sensitive Class-A blues combo: clean on soft picking, singing asymmetric harmonic breakup when you dig in.",
+    defaultGain: 0.38,
+    asymmetric: true,
+    driveScale: 0.62,
+    baseDrive: 0.12,
+    preHpfHz: 85,
+    preEq: [
+      { type: "peaking", frequency: 820, Q: 0.9, gain: 2.6 },
+      { type: "highshelf", frequency: 3600, gain: 1.2 },
+    ],
+    cabLowHz: 125,
+    cabLowQ: 1.0,
+    cabLowGain: 1.4,
+    cabMidHz: 1450,
+    cabMidQ: 1.1,
+    cabMidGain: 1.9,
+    cabLpfHz: 4900,
+    cabLpfQ: 1.15,
+    baseTrim: 0.86,
+    gainCompSlope: 0.78,
+  },
+  {
     id: "brit-stack",
     label: "British Stack 4x12",
     shortLabel: "Brit",
@@ -137,6 +196,31 @@ export const AMP_MODELS: readonly AmpModelSpec[] = [
     cabLowGain: 1.5,
     baseTrim: 0.72,
     gainCompSlope: 1.15,
+  },
+  {
+    id: "modern-high-gain",
+    label: "Modern High-Gain",
+    shortLabel: "High-Gain",
+    description: "Tight-bottom modern rock & metal lead stack with pre-tightened sub-lows, focused upper-mid bite, and dense symmetric saturation.",
+    defaultGain: 0.78,
+    asymmetric: false,
+    driveScale: 0.68,
+    baseDrive: 0.32,
+    preHpfHz: 145,
+    preEq: [
+      { type: "lowshelf", frequency: 185, gain: -2.6 },
+      { type: "peaking", frequency: 1850, Q: 1.2, gain: 4.2 },
+    ],
+    cabLowHz: 118,
+    cabLowQ: 1.2,
+    cabLowGain: 2.0,
+    cabMidHz: 2600,
+    cabMidQ: 1.25,
+    cabMidGain: 2.8,
+    cabLpfHz: 4200,
+    cabLpfQ: 1.4,
+    baseTrim: 0.68,
+    gainCompSlope: 1.28,
   },
   {
     id: "acoustic-preamp",
@@ -701,13 +785,18 @@ export function hasExtendedCompressor(fx: ExtendedStudioFx): boolean {
  * All parameters are finite-clamped and all created nodes/oscillators are tracked so
  * `disconnect()` tears down every resource cleanly with zero leaks.
  */
+export interface ExtendedChainOptions {
+  readonly irBuffers?: ReadonlyMap<string, AudioBuffer>;
+}
+
 export function applyExtendedStudioChain(
   ctx: BaseAudioContext,
   input: AudioNode,
   output: AudioNode,
   fx: ExtendedStudioFx,
   bpm = 120,
-): { disconnect: () => void; getGainReductionDb: () => number; nodeCount: number } {
+  options?: ExtendedChainOptions,
+): { disconnect: () => void; getGainReductionDb: () => number; isAmpClipping: () => boolean; nodeCount: number } {
   const nodes: AudioNode[] = [];
   const oscillators: OscillatorNode[] = [];
   const inputTargets: AudioNode[] = [];
@@ -725,13 +814,42 @@ export function applyExtendedStudioChain(
 
   let last: AudioNode = input;
   let activeComp: DynamicsCompressorNode | null = null;
+  let clipAnalyser: AnalyserNode | null = null;
+  let clipBuf: Float32Array<ArrayBuffer> | null = null;
 
-  // 1. Pro Amp & Speaker Cabinet Stack
+  const isOffline =
+    typeof OfflineAudioContext !== "undefined" && ctx instanceof OfflineAudioContext;
+
+  // 1. Pro Amp & Independent Speaker Cabinet Studio (Wave 04)
   const ampSpec = fx.amp ? AMP_MODEL_MAP.get(fx.amp) : undefined;
-  if (ampSpec && ampSpec.id !== "off") {
-    const ampGain = clamp(fx.ampGain, 0, 100, ampSpec.defaultGain * 100) / 100;
+  const ampActive = Boolean(ampSpec && ampSpec.id !== "off" && fx.bypassAmp !== true);
+  const cabModel: CabModelId = fx.cabModel ?? "auto";
+  const standaloneCabActive =
+    !ampActive &&
+    fx.bypassAmp !== true &&
+    fx.cabBypass !== true &&
+    cabModel !== "auto" &&
+    cabModel !== "off";
 
-    // Pre-EQ high-pass to keep low end tight entering tube stages
+  const ampGain = ampSpec ? clamp(fx.ampGain, 0, 100, ampSpec.defaultGain * 100) / 100 : 0;
+  const outputTrimDb = ampSpec ? clamp(fx.ampOutputDb, -18, 18, 0) : 0;
+  const effectiveDrive = ampSpec ? clamp(ampSpec.baseDrive + ampGain * ampSpec.driveScale, 0, 1, 0) : 0;
+  if (ampActive && ampSpec) {
+    const inputTrimDb = clamp(fx.ampInputTrimDb, -18, 18, 0);
+    const ampMaster = clamp(fx.ampMaster, 0, 100, 75) / 100;
+
+    if (inputTrimDb !== 0) {
+      const trimNode = track(ctx.createGain());
+      trimNode.gain.value = Math.pow(10, inputTrimDb / 20);
+      last = connect(last, trimNode);
+    }
+    if (!isOffline && typeof ctx.createAnalyser === "function") {
+      clipAnalyser = track(ctx.createAnalyser());
+      clipAnalyser.fftSize = 256;
+      clipBuf = new Float32Array(new ArrayBuffer(clipAnalyser.fftSize * 4));
+      connect(last, clipAnalyser);
+    }
+
     if (ampSpec.preHpfHz > 0) {
       const preHpf = track(ctx.createBiquadFilter());
       preHpf.type = "highpass";
@@ -740,7 +858,6 @@ export function applyExtendedStudioChain(
       last = connect(last, preHpf);
     }
 
-    // Amp-specific pre-EQ tone shaping
     for (const band of ampSpec.preEq) {
       const filter = track(ctx.createBiquadFilter());
       filter.type = band.type;
@@ -750,8 +867,6 @@ export function applyExtendedStudioChain(
       last = connect(last, filter);
     }
 
-    // Tube waveshaper stage
-    const effectiveDrive = clamp(ampSpec.baseDrive + ampGain * ampSpec.driveScale, 0, 1, 0);
     if (effectiveDrive > 0) {
       const shaper = track(ctx.createWaveShaper());
       shaper.curve = makeTubeCurve(effectiveDrive, ampSpec.asymmetric);
@@ -759,43 +874,135 @@ export function applyExtendedStudioChain(
       last = connect(last, shaper);
     }
 
-    // Optional cabinet low-mid body resonance
-    if (ampSpec.cabLowHz !== undefined && ampSpec.cabLowGain) {
-      const cabLow = track(ctx.createBiquadFilter());
-      cabLow.type = "peaking";
-      cabLow.frequency.value = safeFreq(ctx, ampSpec.cabLowHz);
-      cabLow.Q.value = clamp(ampSpec.cabLowQ, 0.2, 10, 1.0);
-      cabLow.gain.value = clamp(ampSpec.cabLowGain, -12, 12, 0);
-      last = connect(last, cabLow);
+    const ampBass = clamp(fx.ampBass, -12, 12, 0);
+    const ampMid = clamp(fx.ampMid, -12, 12, 0);
+    const ampTreble = clamp(fx.ampTreble, -12, 12, 0);
+    if (ampBass !== 0) {
+      const b = track(ctx.createBiquadFilter());
+      b.type = "lowshelf";
+      b.frequency.value = safeFreq(ctx, 120);
+      b.gain.value = ampBass;
+      last = connect(last, b);
+    }
+    if (ampMid !== 0) {
+      const m = track(ctx.createBiquadFilter());
+      m.type = "peaking";
+      m.frequency.value = safeFreq(ctx, 850);
+      m.Q.value = 0.9;
+      m.gain.value = ampMid;
+      last = connect(last, m);
+    }
+    if (ampTreble !== 0) {
+      const tr = track(ctx.createBiquadFilter());
+      tr.type = "highshelf";
+      tr.frequency.value = safeFreq(ctx, 3200);
+      tr.gain.value = ampTreble;
+      last = connect(last, tr);
     }
 
-    // Speaker cabinet mid voicing
-    if (ampSpec.cabMidGain !== 0) {
-      const cabMid = track(ctx.createBiquadFilter());
-      cabMid.type = "peaking";
-      cabMid.frequency.value = safeFreq(ctx, ampSpec.cabMidHz);
-      cabMid.Q.value = clamp(ampSpec.cabMidQ, 0.2, 10, 1.0);
-      cabMid.gain.value = clamp(ampSpec.cabMidGain, -12, 12, 0);
-      last = connect(last, cabMid);
+    const masterGain = ampMaster / 0.75;
+    if (Math.abs(masterGain - 1) > 0.002) {
+      const mNode = track(ctx.createGain());
+      mNode.gain.value = masterGain;
+      last = connect(last, mNode);
+    }
+    if (ampMaster > 0.78) {
+      const powerDrive = (ampMaster - 0.78) * 1.4;
+      const powerShaper = track(ctx.createWaveShaper());
+      powerShaper.curve = makeTubeCurve(clamp(powerDrive, 0, 0.45, 0), false);
+      powerShaper.oversample = "2x";
+      last = connect(last, powerShaper);
     }
 
-    // Speaker cabinet resonant low-pass roll-off
-    if (ampSpec.cabLpfHz < 20000) {
-      const cabLpf = track(ctx.createBiquadFilter());
-      cabLpf.type = "lowpass";
-      cabLpf.frequency.value = safeFreq(ctx, ampSpec.cabLpfHz, 400);
-      cabLpf.Q.value = clamp(ampSpec.cabLpfQ, 0.5, 4, Math.SQRT1_2);
-      last = connect(last, cabLpf);
+  }
+
+  // Standalone cabinets use exactly the same IR, resonances and mic controls.
+  if (ampActive || standaloneCabActive) {
+    const cabBypassed = fx.cabBypass === true || cabModel === "off";
+    if (!cabBypassed) {
+      const irBuf =
+        cabModel === "custom-ir" && fx.cabIrAssetId
+          ? resolveCabinetIrBuffer(ctx, fx.cabIrAssetId, fx.cabIrNormalize !== false, options?.irBuffers)
+          : undefined;
+      if (irBuf && typeof ctx.createConvolver === "function") {
+        const conv = track(ctx.createConvolver());
+        conv.normalize = false;
+        conv.buffer = irBuf;
+        last = connect(last, conv);
+      } else {
+        const explicitCab =
+          cabModel === "custom-ir" || cabModel === "auto"
+            ? (ampActive ? undefined : CABINET_MODEL_MAP.get("1x12-open"))
+            : CABINET_MODEL_MAP.get(cabModel);
+        const lowHz = explicitCab ? explicitCab.lowHz : ampSpec!.cabLowHz;
+        const lowQ = explicitCab ? explicitCab.lowQ : ampSpec!.cabLowQ;
+        const lowGain = explicitCab ? explicitCab.lowGain : ampSpec!.cabLowGain;
+        const midHz = explicitCab ? explicitCab.midHz : ampSpec!.cabMidHz;
+        const midQ = explicitCab ? explicitCab.midQ : ampSpec!.cabMidQ;
+        const midGain = explicitCab ? explicitCab.midGain : ampSpec!.cabMidGain;
+        const lpfHz = explicitCab ? explicitCab.lpfHz : ampSpec!.cabLpfHz;
+        const lpfQ = explicitCab ? explicitCab.lpfQ : ampSpec!.cabLpfQ;
+
+        if (lowHz !== undefined && lowGain) {
+          const cabLow = track(ctx.createBiquadFilter());
+          cabLow.type = "peaking";
+          cabLow.frequency.value = safeFreq(ctx, lowHz);
+          cabLow.Q.value = clamp(lowQ, 0.2, 10, 1.0);
+          cabLow.gain.value = clamp(lowGain, -12, 12, 0);
+          last = connect(last, cabLow);
+        }
+        if (midGain !== 0) {
+          const cabMid = track(ctx.createBiquadFilter());
+          cabMid.type = "peaking";
+          cabMid.frequency.value = safeFreq(ctx, midHz);
+          cabMid.Q.value = clamp(midQ, 0.2, 10, 1.0);
+          cabMid.gain.value = clamp(midGain, -12, 12, 0);
+          last = connect(last, cabMid);
+        }
+        if (lpfHz < 20000) {
+          const cabLpf = track(ctx.createBiquadFilter());
+          cabLpf.type = "lowpass";
+          cabLpf.frequency.value = safeFreq(ctx, lpfHz, 400);
+          // Preserve the original auto-matched speaker response. New cabinet Q values
+          // are specified in linear units, while Web Audio uses dB for a lowpass.
+          const q = clamp(lpfQ, 0.5, 4, Math.SQRT1_2);
+          cabLpf.Q.value = explicitCab ? 20 * Math.log10(q) : q;
+          last = connect(last, cabLpf);
+        }
+      }
+
+      if (typeof fx.cabMicPos === "number" && Number.isFinite(fx.cabMicPos)) {
+        const pos = clamp(fx.cabMicPos, 0, 100, 35) / 100;
+        const micPresence = track(ctx.createBiquadFilter());
+        micPresence.type = "peaking";
+        micPresence.frequency.value = safeFreq(ctx, 3100);
+        micPresence.Q.value = 1.0;
+        micPresence.gain.value = (0.35 - pos) * 6.5;
+        last = connect(last, micPresence);
+
+        if (pos > 0.45) {
+          const micRoll = track(ctx.createBiquadFilter());
+          micRoll.type = "lowpass";
+          const cutoff = 11000 - (pos - 0.45) * 11500;
+          micRoll.frequency.value = safeFreq(ctx, Math.max(3200, cutoff), 3200);
+          micRoll.Q.value = 20 * Math.log10(Math.SQRT1_2);
+          last = connect(last, micRoll);
+        }
+      }
     }
 
-    // Level compensation so switching amp models keeps perceived volume consistent
+  }
+
+  if (ampActive && ampSpec) {
     const levelComp = track(ctx.createGain());
-    levelComp.gain.value = clamp(
+    const baseComp = clamp(
       ampSpec.baseTrim / (1 + ampGain * ampSpec.gainCompSlope) / Math.sqrt(1 + effectiveDrive * 22),
       0.05,
       1.5,
       1,
     );
+    const outLin = outputTrimDb !== 0 ? Math.pow(10, outputTrimDb / 20) : 1;
+    levelComp.gain.value = clamp(baseComp * outLin, 0.01, 4.0, 1);
     last = connect(last, levelComp);
   }
 
@@ -992,6 +1199,14 @@ export function applyExtendedStudioChain(
       if (disconnected || !activeComp) return 0;
       const r = activeComp.reduction;
       return typeof r === "number" && Number.isFinite(r) ? r : 0;
+    },
+    isAmpClipping() {
+      if (!clipAnalyser || !clipBuf) return false;
+      clipAnalyser.getFloatTimeDomainData(clipBuf);
+      for (let i = 0; i < clipBuf.length; i++) {
+        if (Math.abs(clipBuf[i]) >= 0.995) return true;
+      }
+      return false;
     },
     disconnect() {
       if (disconnected) return;

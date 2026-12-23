@@ -132,6 +132,15 @@ const PLUGIN_ALIASES: Readonly<Record<string, readonly string[]>> = {
     "clean gain",
     "db trim",
   ],
+  "pocket.mix.eq8": ["parametric eq", "8 band eq", "equalizer", "eq8", "analyzer", "spectrum", "filter", "notch", "shelf"],
+  "pocket.mix.geq": ["graphic eq", "10 band eq", "octave eq", "geq", "equalizer", "tone shaping"],
+  "pocket.mix.comp": ["compressor", "vca", "opto", "fet", "dynamics", "glue", "sidechain", "parallel compression"],
+  "pocket.mix.multiband": ["multiband compressor", "3 band", "crossover", "dynamics", "bass control", "de-mud"],
+  "pocket.mix.deesser": ["de-esser", "deesser", "sibilance", "vocal", "harshness", "ess", "audition"],
+  "pocket.mix.transient": ["transient shaper", "attack", "sustain", "punch", "drums", "snap"],
+  "pocket.mix.limiter": ["limiter", "brickwall", "ceiling", "mastering", "loudness", "sample peak"],
+  "pocket.mix.saturator": ["saturator", "tape", "tube", "console", "warmth", "harmonics", "auto gain"],
+  "pocket.mix.stereo": ["stereo utility", "width", "mid side", "mono check", "phase", "balance"],
 };
 
 const FX_PRESET_DESCRIPTIONS: Readonly<Record<FxPresetKey, { desc: string; aliases: readonly string[]; tags: readonly string[] }>> = {

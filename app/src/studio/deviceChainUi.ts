@@ -14,7 +14,10 @@
  */
 
 import {
+  MIX_COMP_TYPE_ID,
   DELAY_DEVICE_TYPE_ID,
+  EQ8_DEVICE_TYPE_ID,
+  MIX_LIMITER_TYPE_ID,
   DRIVE_DEVICE_TYPE_ID,
   GAIN_DEFAULT_DB,
   GAIN_DEVICE_TYPE_ID,
@@ -36,6 +39,8 @@ import {
   parsePluginAutomationParam,
   type Track,
 } from "../storage/project.ts";
+import { renderEq8InteractiveCurve } from "./mixingSuiteUi.ts";
+import type { ClipMemoryState, LoudnessReading, MeterFrame } from "../audio/metering.ts";
 import {
   listDevicePresets,
   listRackPresets,
@@ -60,6 +65,16 @@ export interface DeviceChainUiOptions {
   readonly storage?: Storage | null;
   readonly trackName?: string;
   readonly stripBypassed?: boolean;
+  readonly viewMode?: "rack" | "pedalboard";
+  readonly tunerOpen?: boolean;
+  readonly tunerMuted?: boolean;
+  readonly looper?: import("../audio/looper.ts").LooperMetrics;
+  readonly sampleRate?: number;
+  readonly meterStrip?: {
+    readonly frame: MeterFrame;
+    readonly clipMemory: ClipMemoryState;
+    readonly loudness?: LoudnessReading | null;
+  };
 }
 
 function escapeHtml(s: string): string {
@@ -304,9 +319,27 @@ function renderParamRows(
   const domTrack = sanitizeDomId(trackId);
   const domInst = sanitizeDomId(inst.instanceId);
 
-  return def.parameters
+  const parameters = inst.typeId === EQ8_DEVICE_TYPE_ID
+    ? [...def.parameters].sort((a, b) => Number(b.id === "analyzerMode") - Number(a.id === "analyzerMode"))
+    : def.parameters;
+  return parameters
     .map((param) => {
-      if (param.type !== "number") return "";
+      if (param.type !== "number") {
+        const key = escapeHtml(param.id);
+        const val = inst.params[param.id] ?? param.defaultValue;
+        const data = `data-plugin-instance="${safeInstId}" data-plugin-type="${safeTypeId}" data-track="${safeTrackId}"`;
+        const label = `<span class="device-param-label">${escapeHtml(param.label)}</span>`;
+        const id = `dev-${domTrack}-${domInst}-${sanitizeDomId(param.id)}${idSuffix}`;
+        if (param.type === "boolean") {
+          return `<label class="device-param-row device-choice">${label}<input id="${id}" type="checkbox" data-plugin-param-bool="${key}" ${data}${val ? " checked" : ""}></label>`;
+        }
+        if (param.type === "enum" && param.enumValues) {
+          const options = param.enumValues.map(o =>
+            `<option value="${escapeHtml(o.value)}"${o.value === val ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("");
+          return `<label class="device-param-row device-choice">${label}<select id="${id}" data-plugin-param-enum="${key}" ${data}>${options}</select></label>`;
+        }
+        return "";
+      }
       const rawVal = inst.params[param.id];
       const numVal =
         typeof rawVal === "number" && Number.isFinite(rawVal)
@@ -442,6 +475,9 @@ export function renderDeviceChainSection(
     `<button type="button" class="amp-action-btn device-add-btn" data-act="plugin-add" data-plugin-type="${DRIVE_DEVICE_TYPE_ID}" data-track="${safeTrackId}"${insertDisabled}>+ Overdrive</button>` +
     `<button type="button" class="amp-action-btn device-add-btn" data-act="plugin-add" data-plugin-type="${DELAY_DEVICE_TYPE_ID}" data-track="${safeTrackId}"${insertDisabled}>+ Delay</button>` +
     `<button type="button" class="amp-action-btn device-add-btn" data-act="plugin-add" data-plugin-type="${GAIN_DEVICE_TYPE_ID}" data-track="${safeTrackId}"${insertDisabled}>+ Utility Gain</button>` +
+    `<button type="button" class="amp-action-btn device-add-btn" data-act="plugin-add" data-plugin-type="${EQ8_DEVICE_TYPE_ID}" data-track="${safeTrackId}"${insertDisabled}>+ EQ-8</button>` +
+    `<button type="button" class="amp-action-btn device-add-btn" data-act="plugin-add" data-plugin-type="${MIX_COMP_TYPE_ID}" data-track="${safeTrackId}"${insertDisabled}>+ Comp</button>` +
+    `<button type="button" class="amp-action-btn device-add-btn" data-act="plugin-add" data-plugin-type="${MIX_LIMITER_TYPE_ID}" data-track="${safeTrackId}"${insertDisabled}>+ Limiter</button>` +
     `<button type="button" class="device-btn" data-act="plugin-open-browser" data-track="${safeTrackId}">Browse…</button>` +
     `</div>` +
     `<div class="device-chain-preset-group">` +
@@ -506,7 +542,8 @@ export function renderDeviceChainSection(
             const bypassed = Boolean(inst.bypass);
             const statusClass = bypassed || options.stripBypassed ? "is-bypassed" : "is-active";
             const statusText = bypassed ? "Bypassed" : options.stripBypassed ? "Rack bypassed" : "Active";
-            const controlsHtml = isCollapsed ? "" : renderParamRows(trackId, inst, displayName, "-" + idx);
+            const eqCurveHtml = !isCollapsed && inst.typeId === EQ8_DEVICE_TYPE_ID ? renderEq8InteractiveCurve(trackId, inst, options.sampleRate ?? 48000) : "";
+            const controlsHtml = isCollapsed ? "" : eqCurveHtml + renderParamRows(trackId, inst, displayName, "-" + idx);
 
             return (
               `<article class="device-card ${statusClass}${isCollapsed ? " is-collapsed" : ""}${isFocused ? " is-focused" : ""}" role="listitem" draggable="true"` +
@@ -575,7 +612,7 @@ export function renderDeviceChainSection(
         `<button type="button" class="device-btn" data-act="plugin-focus-close" data-track="${safeTrackId}" aria-label="Close focused editor (Escape)">Close (Esc)</button>` +
         `</div>` +
         `</div>` +
-        `<div class="device-focused-body">${renderParamRows(trackId, focusedInst, displayName, "-focus")}</div>` +
+        `<div class="device-focused-body">${focusedInst.typeId === EQ8_DEVICE_TYPE_ID ? renderEq8InteractiveCurve(trackId, focusedInst, options.sampleRate ?? 48000) : ""}${renderParamRows(trackId, focusedInst, displayName, "-focus")}</div>` +
         `</div>`;
     }
   }

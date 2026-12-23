@@ -27,6 +27,20 @@ Audio flows left-to-right in the **Signal Flow** bar (`IN → [1] → [2] → �
 
 ---
 
+## Guitar, looper and meters
+
+**Amp and cabinet.** Choose an amp in the channel strip. Select a cabinet or use Import WAV IR to load up to 1 second and 2 MB of local impulse response audio. Mic position approximates a tonal change with filtering. Reset affects amp and cabinet controls while keeping the imported file available. Clear IR removes its assignment. Use a portable backup to move projects with audio between browsers.
+
+**Pedalboard.** Switch between rack and pedalboard to edit the same ordered chain. Try Fingerstyle Chain, bypass one pedal and listen again. The pedalboard tuner follows single notes at the selected track input. Mute Output silences that track while tuning. For microphone or interface input, use Audio Input and its live tuner.
+
+**Loops.** Choose a bar containing a clip. Capture 2 bars renders the selected track through its strip and inserts before master processing. The captured loop repeats independently. Stop the transport to stop the loop too. Overdub renders another layer of equal duration. Undo removes the last overdub. Choose Place on new track to write a local WAV at the original bar, then save the project. Other loop layers and compare states last for this session only.
+
+**EQ.** Drag a node or use the arrow keys. Hold Shift for smaller keyboard changes. Enable a band before listening for a change. Analyzer shows the signal before the EQ, after it or both during playback. The dashed trace is the input. The curve shows filter response. The display stops analyzing hidden graphs.
+
+**Levels.** During playback, the visible rack estimates post-fader loudness for the selected track. M covers 400 ms and I covers the uninterrupted monitoring interval. Stop, hide the rack or change tracks to restart. A long display stall can interrupt measurement. Clip memory is independent of the measurement interval. Strip GR reads the channel strip compressor only. The insert limiter caps sample peaks at its own output. Downstream effects, the fader and summing can change levels. Check the rendered mix separately for true peaks.
+
+**Automation.** Use Auto on parameters with a scheduled lane. Controls that rebuild a curve, including Saturator Drive, are manual. Synced delay updates on project tempo edits. Continuous tempo changes within a clip do not modulate its delay time.
+
 ## APIs for Future Instrument & Effect Authors
 
 All Wave 04–12 instrument and effect modules should build strictly against these exported contracts rather than modifying `MixGraph` or `main.ts` directly:

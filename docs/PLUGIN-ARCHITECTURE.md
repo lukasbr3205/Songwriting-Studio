@@ -1,9 +1,9 @@
-# Pocket Rehearsal · Plugin Architecture (Waves 01–03)
+# Pocket Rehearsal · Plugin Architecture (Waves 01–06)
 
 **Repository:** `https://github.com/lukasbr3205/Songwriting-Studio`
-**Upstream Baseline:** `feat/plugin-foundation` @ `4f1054e2b59ad6e5e77b7326208863653bc3b741`
-**Reviewed branch** `feat/plugin-rack`
-**Scope:** Browser-track extensible plugin contract, internal Web Audio fast path, project persistence, FX Rack UI integration, Utility Gain, Warm Overdrive and Studio Delay. See the [FX Rack guide](FX-RACK-GUIDE.md).
+**Upstream Baseline:** `feat/plugin-rack` @ `e586fd3c8f3dc723eb05237d9a8c7c45f2e73b22`
+**Reviewed branch** `feat/plugin-suite`
+**Scope:** Browser-track extensible plugin contract, internal Web Audio fast path, project persistence, FX Rack UI integration, studio dynamics, pedalboard, cabinet IRs, live meters and EQ. See the [FX Rack guide](FX-RACK-GUIDE.md).
 
 ---
 
@@ -119,7 +119,7 @@ Every `ParameterDescriptor` explicitly declares:
 
 ## 4. Latency Compensation Gap & Safety Policy
 
-- **Current status (Waves 01–03):** **Plugin Delay Compensation (PDC) is not yet implemented** in `MixGraph`, `wav.ts`, or `stems.ts`. Parallel tracks, group buses, and shared Room/Delay returns currently assume `0`-sample insert latency.
+- **Current status (Waves 01–06):** **Plugin Delay Compensation (PDC) is not yet implemented** in `MixGraph`, `wav.ts`, or `stems.ts`. Parallel tracks, group buses, and shared Room/Delay returns currently assume `0`-sample insert latency.
 - **Guard against silent misalignment:** Every `DeviceProcessor` must report `getLatencySamples()`. `DeviceChainHost` sums chain latency and enforces `MAX_UNCOMPENSATED_LATENCY_SAMPLES = 0` (`assertSupportedLatency()`). If a future device reports `latencySamples > 0` before PDC is implemented, the host refuses to silently misalign the mix (throwing `UnsupportedLatencyError` / bypassing with an explicit warning) instead of introducing hidden phase/timing drift across tracks or stems.
 
 ---
