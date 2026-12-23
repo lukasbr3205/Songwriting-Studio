@@ -245,8 +245,8 @@ try {
   assert.equal(await page.locator(".pro-fx-module").count(), 4);
   await page.screenshot({ path: path.join(shotDir, "before-fx-rack-dark-1440.png") });
 
-  await page.click('[data-act="plugin-add"]');
-  await page.click('[data-act="plugin-add"]');
+  await page.click('[data-act="plugin-add"][data-plugin-type="pocket.utility.gain"]');
+  await page.click('[data-act="plugin-add"][data-plugin-type="pocket.utility.gain"]');
   await page.waitForSelector("[data-plugin-instance]");
   assert.equal(await page.locator(".device-card").count(), 2);
 

@@ -1,3 +1,4 @@
+import { defaultPluginRegistry } from "../audio/plugin/index.ts";
 // Multi-Track Mixing Console UI (Step 06).
 // Pure string HTML renderer with full XSS escaping, preserving all legacy selectors
 // while adding aligned channel strips, stereo Peak+RMS meters, peak hold, clip reset,
@@ -45,15 +46,24 @@ function getTrackSend(track: Track, target: "room" | "delay"): { level: number; 
 
 function activeInsertBadges(track: Track): string {
   const fx = track.fx;
-  if (!fx) return `<span class="mixer-insert-empty">Clean</span>`;
   const tags: string[] = [];
-  if ((fx.hpf ?? 0) > 0 || (fx.low ?? 0) !== 0 || (fx.mid ?? 0) !== 0 || (fx.high ?? 0) !== 0 || (fx.presence ?? 0) !== 0) {
-    tags.push(fx.bypassEq ? "EQ (byp)" : "EQ");
+  if (track.plugins?.length) {
+    for (const inst of track.plugins) {
+      const def = defaultPluginRegistry.getForState(inst.typeId, inst.stateVersion);
+      if (!def || def.metadataOnly || def.kind === "instrument") { tags.push("Unavailable"); continue; }
+      const label = def?.shortName ?? def?.name ?? "FX";
+      tags.push(inst.bypass ? `${label} (byp)` : label);
+    }
   }
-  if (fx.amp && fx.amp !== "off") tags.push(fx.bypassAmp ? "Amp (byp)" : "Amp");
-  if ((fx.compression ?? 0) > 0 || fx.compModel) tags.push(fx.bypassComp ? "Comp (byp)" : "Comp");
-  if ((fx.drive ?? 0) > 0 || (fx.tape ?? 0) > 0) tags.push("Sat");
-  if ((fx.delay ?? 0) > 0 || (fx.delayMix ?? 0) > 0 || (fx.reverb ?? 0) > 0) tags.push("Space");
+  if (fx) {
+    if ((fx.hpf ?? 0) > 0 || (fx.low ?? 0) !== 0 || (fx.mid ?? 0) !== 0 || (fx.high ?? 0) !== 0 || (fx.presence ?? 0) !== 0) {
+      tags.push(fx.bypassEq ? "EQ (byp)" : "EQ");
+    }
+    if (fx.amp && fx.amp !== "off") tags.push(fx.bypassAmp ? "Amp (byp)" : "Amp");
+    if ((fx.compression ?? 0) > 0 || fx.compModel) tags.push(fx.bypassComp ? "Comp (byp)" : "Comp");
+    if ((fx.drive ?? 0) > 0 || (fx.tape ?? 0) > 0) tags.push("Sat");
+    if ((fx.delay ?? 0) > 0 || (fx.delayMix ?? 0) > 0 || (fx.reverb ?? 0) > 0) tags.push("Space");
+  }
   if (!tags.length) return `<span class="mixer-insert-empty">Clean</span>`;
   return tags.slice(0, 3).map((t) => `<span class="mixer-insert-chip">${esc(t)}</span>`).join("");
 }

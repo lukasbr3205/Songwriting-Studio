@@ -11,7 +11,7 @@ import {
 import { bpmAt } from "../storage/project.ts";
 import type { ProjectStore } from "../storage/db.ts";
 import { WebAudioSink, samples } from "../audio/webAudioSink.ts";
-import { DeviceChainHost } from "../audio/plugin/index.ts";
+import { checkPluginBudget, DeviceChainHost } from "../audio/plugin/index.ts";
 import { impulse } from "../audio/mix.ts";
 import { TempoMap, MeterMap } from "../audio/tempo.ts";
 import { Transport } from "../audio/transport.ts";
@@ -504,8 +504,11 @@ export function takeTrack(
   insertSource?: Track,
 ): Track {
   const clip = makeAudioClip(p, startTick, seconds, audioId);
+  const id = crypto.randomUUID();
+  // Never discard a recording because there is no room to copy its monitor rack.
+  const copyInserts = checkPluginBudget(p.tracks, id, insertSource?.plugins?.length ?? 0).ok;
   return {
-    id: crypto.randomUUID(),
+    id,
     kind: "audio",
     instrument: "audio",
     name: name.slice(0, 200),
@@ -515,7 +518,7 @@ export function takeTrack(
     solo: false,
     color: "#f19b93",
     ...(fx && Object.keys(fx).length ? { fx: { ...fx } } : {}),
-    ...(insertSource?.plugins?.length ? {
+    ...(copyInserts && insertSource?.plugins?.length ? {
       plugins: insertSource.plugins.map(p => ({ ...structuredClone(p), instanceId: crypto.randomUUID() })),
     } : {}),
     ...(insertSource?.fxBypass ? { fxBypass: true } : {}),
@@ -549,6 +552,7 @@ export interface AddTakeOptions {
   latencySource?: "measured" | "reported" | "estimated" | "manual";
   forceNewTrack?: boolean;
   silentStatus?: boolean;
+  onRackOmitted?: () => void;
 }
 
 export async function addTake(
@@ -600,6 +604,16 @@ export async function addTake(
   }
   samples.set(id, buffer);
 
+  const rackWarning = " · Insert limit reached. Take saved without copied inserts.";
+  let rackOmitted = false;
+  function makeNewTake(song: Project) {
+    const next = takeTrack(song, tick, buffer.duration, name, id, opts?.fx, opts?.insertSource);
+    if (opts?.insertSource?.plugins?.length && !next.plugins) {
+      rackOmitted = true;
+      opts.onRackOmitted?.();
+    }
+    return next;
+  }
   if (overdub && target) {
     let createdTrackId = target.id;
     host.change((song) => {
@@ -614,7 +628,7 @@ export async function addTake(
         liveTarget.clips.push(clip);
         liveTarget.clips.sort((a, b) => a.startTick - b.startTick);
       } else {
-        const fallback = takeTrack(song, tick, buffer.duration, name, id, opts?.fx, opts?.insertSource);
+        const fallback = makeNewTake(song);
         fallback.clips = [clip];
         if (opts?.compGroupId) fallback.compGroupId = opts.compGroupId;
         createdTrackId = fallback.id;
@@ -628,13 +642,13 @@ export async function addTake(
       host.status(
         "Recorded onto " +
           target.name +
-          " · Compare with Solo or Mute, then save the project.",
+          (rackOmitted ? rackWarning : " · Compare with Solo or Mute, then save the project."),
       );
     }
     return { trackId: createdTrackId, clipId: clip.id, audioId: id };
   }
 
-  const track = takeTrack(p, tick, buffer.duration, name, id, opts?.fx, opts?.insertSource);
+  const track = makeNewTake(host.project());
   if (!clip.parentTrackId) clip.parentTrackId = opts?.parentTrackId ?? track.id;
   track.clips = [clip];
   if (opts?.compGroupId) track.compGroupId = opts.compGroupId;
@@ -651,7 +665,7 @@ export async function addTake(
       "Added " +
         name +
         overlapNote +
-        " · Compare with Solo or Mute, then save the project.",
+        (rackOmitted ? rackWarning : " · Compare with Solo or Mute, then save the project."),
     );
   }
   return { trackId: track.id, clipId: clip.id, audioId: id };
@@ -1747,6 +1761,7 @@ async function record(host: Host) {
         releaseAll();
         start.disabled = device.disabled = true;
 
+        let rackOmitted = false;
         const saveRemaining = loopPassWriter();
         const saveWork = async () => {
           if (activePlan.loopRecording && activePlan.passDurationSeconds !== null) {
@@ -1769,9 +1784,10 @@ async function record(host: Host) {
                 insertSource,
                 forceNewTrack: true,
                 silentStatus: true,
+                onRackOmitted: () => { rackOmitted = true; },
               });
             });
-            host.status(`Saved ${passes.length} loop take${passes.length === 1 ? "" : "s"} locally · Open Takes to comp.`);
+            host.status(`Saved ${passes.length} loop take${passes.length === 1 ? "" : "s"} locally · Open Takes to comp.${rackOmitted ? " Insert limit reached. Some takes have no copied inserts." : ""}`);
           } else {
             // Preserve dry, untrimmed PCM; apply offset compensation non-destructively via clip metadata.
             const wav = encodeWav(rawChannels, ctx.sampleRate);

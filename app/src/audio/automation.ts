@@ -14,11 +14,35 @@
  *   wall-clock AudioParam linear ramps track musical tick interpolation accurately.
  */
 import type { AutomationLane, AutomationParam, AutomationPoint, Track } from "../storage/project.ts";
-import { AUTOMATION_PARAM_RANGES } from "../storage/project.ts";
+import {
+  AUTOMATION_PARAM_RANGES,
+  isBuiltinAutomationParam,
+  parsePluginAutomationParam,
+} from "../storage/project.ts";
+import { defaultPluginRegistry } from "./plugin/index.ts";
 import type { TempoMap } from "./tempo.ts";
 
-export function clampAutomationValue(param: AutomationParam, value: number): number {
-  const [min, max] = AUTOMATION_PARAM_RANGES[param];
+export function clampAutomationValue(
+  param: AutomationParam,
+  value: number,
+  track?: Track,
+): number {
+  let min = -1e6;
+  let max = 1e6;
+  if (isBuiltinAutomationParam(param)) {
+    [min, max] = AUTOMATION_PARAM_RANGES[param];
+  } else {
+    const parsed = parsePluginAutomationParam(param);
+    if (parsed && track?.plugins?.length) {
+      const inst = track.plugins.find((pl) => pl.instanceId === parsed.instanceId);
+      const def = inst ? defaultPluginRegistry.get(inst.typeId) : undefined;
+      const desc = def?.parameters.find((p) => p.id === parsed.paramId);
+      if (desc && desc.type === "number") {
+        if (typeof desc.min === "number") min = desc.min;
+        if (typeof desc.max === "number") max = desc.max;
+      }
+    }
+  }
   if (!Number.isFinite(value)) return Math.max(min, Math.min(max, 0));
   return Math.max(min, Math.min(max, value));
 }

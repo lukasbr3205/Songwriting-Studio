@@ -1,14 +1,18 @@
 /**
- * DeviceChainHost: mounts an ordered list of PluginInstance[] between an input
- * AudioNode and output AudioNode inside a single track channel.
+ * DeviceChainHost (Waves 01–03): mounts an ordered list of PluginInstance[]
+ * between an input AudioNode and output AudioNode inside a single track channel.
  *
  * Key guarantees:
  *  - Empty chain wires input -> output directly (zero extra processing nodes).
  *  - Parameter and bypass edits update existing processors IN PLACE without
  *    rebuilding the chain or touching unrelated channels.
- *  - Structural changes (add / remove / reorder) rebuild only this track's chain.
+ *  - Structural changes (add / remove / reorder) build & validate the new chain
+ *    BEFORE disconnecting the active chain, then perform a coordinated 15 ms
+ *    crossfade on live contexts (never duplicating dry signals or leaking nodes)
+ *    and an instantaneous swap on OfflineAudioContext.
  *  - Unknown devices mount as inert pass-through placeholders preserving state.
- *  - Enforces the Wave 01 latency guard (refusing silent mix misalignment).
+ *  - Enforces the latency alignment guard (refusing silent parallel/mix misalignment).
+ *  - Exposes TempoMap-aligned parameter automation forwarding (`scheduleAutomation`).
  */
 
 import {
@@ -18,11 +22,15 @@ import {
 } from "./registry.ts";
 import {
   isOfflineAudioContext,
+  type DeviceAutomationKeyframe,
   type DeviceHostContext,
   type DeviceProcessor,
   type PluginInstance,
   type PluginParamValue,
 } from "./types.ts";
+
+const LIVE_CROSSFADE_SECONDS = 0.015;
+const LIVE_DISPOSE_DELAY_MS = 40;
 
 // JSON tuples avoid delimiter collisions in user-provided instance IDs.
 // Unknown devices have no mutable controls, so replace the placeholder when
@@ -39,6 +47,13 @@ function structureSignature(instances: readonly PluginInstance[], registry: Plug
   }));
 }
 
+interface MountedBranch {
+  readonly processors: DeviceProcessor[];
+  readonly branchIn: GainNode | null;
+  readonly branchOut: GainNode | null;
+  readonly direct: boolean;
+}
+
 export class DeviceChainHost {
   private readonly ctx: BaseAudioContext;
   private readonly input: AudioNode;
@@ -48,12 +63,14 @@ export class DeviceChainHost {
   private readonly liveInput: boolean;
   private bpm: number;
 
+  private activeBranch: MountedBranch | null = null;
   private processors: DeviceProcessor[] = [];
   private byId = new Map<string, DeviceProcessor>();
   private currentStructure = "";
-  private directWired = false;
   private rebuildCount = 0;
   private disposed = false;
+  private readonly pendingDisposeTimers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly retiringBranches = new Set<MountedBranch>();
 
   constructor(
     ctx: BaseAudioContext,
@@ -75,13 +92,17 @@ export class DeviceChainHost {
     this.bpm = options?.bpm ?? 120;
 
     if (options?.initial && options.initial.length > 0) {
-      this.mountChain(options.initial, structureSignature(options.initial, this.registry));
+      this.currentStructure = structureSignature(options.initial, this.registry);
+      this.activeBranch = this.buildAndWireBranch(options.initial, 1);
+      this.processors = this.activeBranch.processors;
+      this.byId = new Map(this.processors.map((p) => [p.instanceId, p]));
     } else {
-      this.wireDirect();
+      this.activeBranch = this.wireDirectBranch(1);
+      this.currentStructure = "";
     }
   }
 
-  /** Number of times this chain had to tear down & rebuild its AudioNode wiring. */
+  /** Number of times this chain had to swap its AudioNode wiring. */
   getRebuildCount(): number {
     return this.rebuildCount;
   }
@@ -111,6 +132,8 @@ export class DeviceChainHost {
    * Synchronizes the mounted chain with the saved track.plugins list.
    * When the ordered (instanceId, typeId) sequence is unchanged, updates only
    * parameters and bypass flags in place (0 node rebuilds).
+   * When structure changes, builds and validates the new chain first so a
+   * failure never leaves the track silent, then crossfades safely on live audio.
    */
   syncInstances(instances: readonly PluginInstance[] | undefined, bpm?: number): void {
     if (this.disposed) return;
@@ -134,17 +157,52 @@ export class DeviceChainHost {
       return;
     }
 
-    if (list.length === 0) {
-      this.teardownCurrent();
-      this.wireDirect();
-    } else {
-      this.mountChain(list, nextSig);
-    }
+    const oldBranch = this.activeBranch;
+    const useCrossfade = !this.isOffline && oldBranch !== null && oldBranch.branchOut !== null;
+
+    // Build and validate the new branch BEFORE retiring the old one.
+    const nextBranch =
+      list.length === 0
+        ? this.wireDirectBranch(useCrossfade ? 0 : 1)
+        : this.buildAndWireBranch(list, useCrossfade ? 0 : 1);
+
+    this.activeBranch = nextBranch;
+    this.processors = nextBranch.processors;
+    this.byId = new Map(this.processors.map((p) => [p.instanceId, p]));
+    this.currentStructure = nextSig;
     this.rebuildCount += 1;
+
+    if (!oldBranch) return;
+
+    if (useCrossfade && oldBranch.branchOut && nextBranch.branchOut) {
+      const now = Math.max(0, this.ctx.currentTime);
+      oldBranch.branchOut.gain.cancelScheduledValues?.(now);
+      oldBranch.branchOut.gain.setValueAtTime(oldBranch.branchOut.gain.value, now);
+      oldBranch.branchOut.gain.linearRampToValueAtTime(0, now + LIVE_CROSSFADE_SECONDS);
+
+      nextBranch.branchOut.gain.cancelScheduledValues?.(now);
+      nextBranch.branchOut.gain.setValueAtTime(0, now);
+      nextBranch.branchOut.gain.linearRampToValueAtTime(1, now + LIVE_CROSSFADE_SECONDS);
+
+      this.retiringBranches.add(oldBranch);
+      const timer = setTimeout(() => {
+        this.pendingDisposeTimers.delete(timer);
+        this.retiringBranches.delete(oldBranch);
+        this.disposeBranch(oldBranch);
+      }, LIVE_DISPOSE_DELAY_MS);
+      this.pendingDisposeTimers.add(timer);
+    } else {
+      this.disposeBranch(oldBranch);
+    }
   }
 
   /** Live in-place parameter update for real-time slider drags (no rebuild, no undo). */
-  setLiveParam(instanceId: string, paramId: string, value: PluginParamValue, atTime?: number): boolean {
+  setLiveParam(
+    instanceId: string,
+    paramId: string,
+    value: PluginParamValue,
+    atTime?: number,
+  ): boolean {
     if (this.disposed) return false;
     const proc = this.byId.get(instanceId);
     if (!proc || proc.isPlaceholder || (atTime !== undefined && !Number.isFinite(atTime))) return false;
@@ -155,13 +213,55 @@ export class DeviceChainHost {
     return true;
   }
 
-  private wireDirect(): void {
-    this.input.connect(this.output);
-    this.directWired = true;
-    this.currentStructure = "";
+  /** Forwards TempoMap-derived automation keyframes to a mounted processor. */
+  scheduleAutomation(
+    instanceId: string,
+    paramId: string,
+    keyframes: readonly DeviceAutomationKeyframe[],
+    windowStartSeconds?: number,
+  ): boolean {
+    if (this.disposed) return false;
+    const proc = this.byId.get(instanceId);
+    if (!proc || proc.isPlaceholder) return false;
+    const desc = this.registry.get(proc.typeId)?.parameters.find(p => p.id === paramId);
+    if (!desc?.automatable || desc.type !== "number") return false;
+    if (keyframes.some(kf => !Number.isFinite(kf.time) || !Number.isFinite(kf.value))) return false;
+    if (typeof proc.scheduleAutomation === "function") {
+      proc.scheduleAutomation(paramId, keyframes, windowStartSeconds);
+      return true;
+    }
+    if (keyframes.length > 0) {
+      for (const kf of keyframes) {
+        proc.updateParam(paramId, kf.value, kf.time);
+      }
+      return true;
+    }
+    return false;
   }
 
-  private mountChain(instances: readonly PluginInstance[], signature: string): void {
+  cancelScheduled(atTime?: number): void {
+    if (this.disposed) return;
+    for (const proc of this.processors) {
+      proc.cancelScheduled?.(atTime);
+    }
+  }
+
+  private wireDirectBranch(initialGain: number): MountedBranch {
+    if (this.isOffline || !this.ctx.state) {
+      this.input.connect(this.output);
+      return { processors: [], branchIn: null, branchOut: null, direct: true };
+    }
+    const branchOut = this.ctx.createGain();
+    branchOut.gain.setValueAtTime(initialGain, Math.max(0, this.ctx.currentTime));
+    this.input.connect(branchOut);
+    branchOut.connect(this.output);
+    return { processors: [], branchIn: branchOut, branchOut, direct: false };
+  }
+
+  private buildAndWireBranch(
+    instances: readonly PluginInstance[],
+    initialGain: number,
+  ): MountedBranch {
     const host: DeviceHostContext = {
       context: this.ctx,
       sampleRate: this.ctx.sampleRate,
@@ -171,55 +271,86 @@ export class DeviceChainHost {
     };
 
     const created: DeviceProcessor[] = [];
+    let branchOut: GainNode | null = null;
     try {
-      // Prepare the entire replacement before retiring the current working
-      // chain. A failed factory, latency guard or connection cannot leave a
-      // surprise dry path in parallel with a subsequent successful retry.
+      // Validate latency and wire the outputs before attaching any source.
       for (const inst of instances) created.push(this.registry.createProcessor(host, inst));
       for (let i = 1; i < created.length; i++) {
         created[i - 1].output.connect(created[i].input);
       }
-      created[created.length - 1].output.connect(this.output);
+      if (!this.isOffline && this.ctx.state) {
+        branchOut = this.ctx.createGain();
+        branchOut.gain.setValueAtTime(initialGain, this.ctx.currentTime);
+        branchOut.connect(this.output);
+      }
+      created[created.length - 1].output.connect(branchOut ?? this.output);
       this.input.connect(created[0].input);
+      return { processors: created, branchIn: null, branchOut, direct: false };
     } catch (err) {
+      branchOut?.disconnect();
       for (const proc of created) proc.dispose();
       throw err;
     }
-
-    this.teardownCurrent();
-    this.processors = created;
-    this.byId = new Map(created.map((p) => [p.instanceId, p]));
-    this.directWired = false;
-    this.currentStructure = signature;
   }
 
-  private teardownCurrent(): void {
-    if (this.directWired) {
+  private disposeBranch(branch: MountedBranch): void {
+    if (branch.direct) {
       try {
         this.input.disconnect(this.output);
       } catch {
         // already disconnected
       }
-      this.directWired = false;
+      return;
     }
-    if (this.processors.length > 0) {
+    if (branch.branchIn) {
       try {
-        this.input.disconnect(this.processors[0]!.input);
+        this.input.disconnect(branch.branchIn);
       } catch {
         // already disconnected
       }
-      for (const proc of this.processors) {
-        proc.dispose();
+    } else if (branch.processors.length > 0) {
+      try {
+        this.input.disconnect(branch.processors[0]!.input);
+      } catch {
+        // already disconnected
       }
-      this.processors = [];
-      this.byId.clear();
     }
-    this.currentStructure = "";
+    for (const proc of branch.processors) {
+      proc.dispose();
+    }
+    if (branch.branchIn && branch.branchIn !== branch.branchOut) {
+      try {
+        branch.branchIn.disconnect();
+      } catch {
+        // already disconnected
+      }
+    }
+    if (branch.branchOut) {
+      try {
+        branch.branchOut.disconnect();
+      } catch {
+        // already disconnected
+      }
+    }
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.teardownCurrent();
+    for (const timer of this.pendingDisposeTimers) {
+      clearTimeout(timer);
+    }
+    this.pendingDisposeTimers.clear();
+    for (const old of this.retiringBranches) {
+      this.disposeBranch(old);
+    }
+    this.retiringBranches.clear();
+    if (this.activeBranch) {
+      this.disposeBranch(this.activeBranch);
+      this.activeBranch = null;
+    }
+    this.processors = [];
+    this.byId.clear();
+    this.currentStructure = "";
   }
 }

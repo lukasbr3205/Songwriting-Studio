@@ -1,9 +1,9 @@
-# Pocket Rehearsal · Plugin Architecture (Wave 01)
+# Pocket Rehearsal · Plugin Architecture (Waves 01–03)
 
 **Repository:** `https://github.com/lukasbr3205/Songwriting-Studio`
-**Upstream Baseline:** `feat/midnight-studio` @ `46d4ff86dd802e14af98e7b3c48f6bf9d530c480`
-**Reviewed branch** `feat/plugin-foundation`
-**Scope:** Browser-track extensible plugin contract, internal Web Audio fast path, project persistence, FX Rack UI integration, and reference Utility Gain device.
+**Upstream Baseline:** `feat/plugin-foundation` @ `4f1054e2b59ad6e5e77b7326208863653bc3b741`
+**Reviewed branch** `feat/plugin-rack`
+**Scope:** Browser-track extensible plugin contract, internal Web Audio fast path, project persistence, FX Rack UI integration, Utility Gain, Warm Overdrive and Studio Delay. See the [FX Rack guide](FX-RACK-GUIDE.md).
 
 ---
 
@@ -107,7 +107,7 @@ Every `ParameterDescriptor` explicitly declares:
 - `min`, `max`, `step`, `defaultValue`, `enumValues`, `scaling` (`"linear" | "log" | "db" | "stepped"`), `automatable`, `smoothingSeconds`, `formatDisplay`, and `parseDisplay`.
 
 ### 3.3 Legacy Ownership & Unknown-Device Recovery
-- **Explicit ownership (zero double-processing):** `track.fx` continues to own the legacy channel strip (`buildPluginChain`). `track.plugins` owns the new ordered `PluginInstance[]` chain (`DeviceChainHost`). Legacy drive, compressor, EQ, chorus, delay, and reverb are never duplicated. A project with no `track.plugins` (or an empty array) skips `DeviceChainHost` node insertion completely (`wetBus → wetGain` direct), producing bit-identical routing and zero sound change.
+- **Explicit ownership (zero double-processing):** `track.fx` continues to own the legacy channel strip (`buildPluginChain`). `track.plugins` owns the new ordered `PluginInstance[]` chain (`DeviceChainHost`). Adding an available Overdrive or Delay insert clears its overlapping strip amount. The editor disables that strip amount while the insert is present. Imports retain previously saved values. Independent send returns stay available. A project with no `track.plugins` (or an empty array) skips `DeviceChainHost` node insertion completely (`wetBus → wetGain` direct), producing bit-identical routing and zero sound change.
 - **Unknown devices:** When `PluginRegistry.createProcessor()` encounters an unregistered `typeId`, it mounts a pass-through inert placeholder (`createPlaceholderProcessor`) that passes audio unchanged at unity gain, preserves the exact saved `params`, `stateVersion`, `bypass`, `label`, and `assets` across saves/undo/backups, marks `isPlaceholder: true`, and renders an informational card in FX Rack telling the user the device is unavailable while allowing safe retention or removal.
 
 ### 3.4 Reference Device: Utility Gain (`pocket.utility.gain`)
@@ -119,7 +119,7 @@ Every `ParameterDescriptor` explicitly declares:
 
 ## 4. Latency Compensation Gap & Safety Policy
 
-- **Current status (Wave 01):** **Plugin Delay Compensation (PDC) is not yet implemented** in `MixGraph`, `wav.ts`, or `stems.ts`. Parallel tracks, group buses, and shared Room/Delay returns currently assume `0`-sample insert latency.
+- **Current status (Waves 01–03):** **Plugin Delay Compensation (PDC) is not yet implemented** in `MixGraph`, `wav.ts`, or `stems.ts`. Parallel tracks, group buses, and shared Room/Delay returns currently assume `0`-sample insert latency.
 - **Guard against silent misalignment:** Every `DeviceProcessor` must report `getLatencySamples()`. `DeviceChainHost` sums chain latency and enforces `MAX_UNCOMPENSATED_LATENCY_SAMPLES = 0` (`assertSupportedLatency()`). If a future device reports `latencySamples > 0` before PDC is implemented, the host refuses to silently misalign the mix (throwing `UnsupportedLatencyError` / bypassing with an explicit warning) instead of introducing hidden phase/timing drift across tracks or stems.
 
 ---

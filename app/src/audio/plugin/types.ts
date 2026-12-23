@@ -1,5 +1,5 @@
 /**
- * Core browser plugin architecture contract (Wave 01).
+ * Core browser plugin architecture contract (Waves 01–03).
  *
  * Strictly separates:
  *  1. DeviceDefinition  — static metadata, parameter schema, and processor factory
@@ -107,6 +107,16 @@ export interface DeviceScheduledEvent {
   readonly velocity?: number;
 }
 
+/**
+ * Time-aligned automation keyframe produced from the project's TempoMap clock
+ * (audio-context seconds, value in the parameter's native domain).
+ */
+export interface DeviceAutomationKeyframe {
+  readonly time: number;
+  readonly value: number;
+  readonly ramp: boolean;
+}
+
 export interface DeviceHostContext {
   readonly context: BaseAudioContext;
   readonly sampleRate: number;
@@ -131,6 +141,15 @@ export interface DeviceProcessor {
   readonly unavailableReason?: string;
   prepare?(signal?: AbortSignal): Promise<void>;
   scheduleEvents?(events: readonly DeviceScheduledEvent[], anchorTime: number): void;
+  /**
+   * Schedules a window of TempoMap-derived automation keyframes on an automatable parameter.
+   * Implementations must honor bypass state and avoid inventing a separate clock.
+   */
+  scheduleAutomation?(
+    paramId: string,
+    keyframes: readonly DeviceAutomationKeyframe[],
+    windowStartSeconds?: number,
+  ): void;
   updateParam(paramId: string, value: PluginParamValue, atTime?: number): void;
   setBypass(bypass: boolean, atTime?: number): void;
   getState(): PluginInstance;
@@ -169,9 +188,9 @@ export interface DeviceDefinition {
 export const DEVICE_TYPE_ID_RE = /^[a-z0-9]+(?:\.[a-z0-9-]+){2,}$/;
 
 /**
- * Wave 01 latency safety ceiling: until Plugin Delay Compensation (PDC) is implemented
+ * Latency safety ceiling: until Plugin Delay Compensation (PDC) is implemented
  * across MixGraph and offline export, non-zero latency devices are rejected rather than
- * allowed to silently misalign tracks or stems.
+ * allowed to silently misalign tracks, dry/wet parallel paths, or stems.
  */
 export const MAX_UNCOMPENSATED_LATENCY_SAMPLES = 0;
 
@@ -189,10 +208,10 @@ export class UnsupportedLatencyError extends Error {
   readonly latencySamples: number = 0;
   constructor(typeId: string, latencySamples: number) {
     super(
-      `Plugin "${typeId}" reports ${latencySamples} samples of latency, which exceeds the current uncompensated limit (${MAX_UNCOMPENSATED_LATENCY_SAMPLES}). Plugin Delay Compensation is not yet enabled.`,
+      `Plugin "${typeId}" reports ${latencySamples} samples of latency, which exceeds the current uncompensated limit (${MAX_UNCOMPENSATED_LATENCY_SAMPLES}). Parallel dry/wet alignment or Plugin Delay Compensation is required before mounting this device.`,
     );
     this.name = "UnsupportedLatencyError";
-    this.latencySamples = latencySamples;
+    this.typeId = typeId;
   }
 }
 
@@ -201,14 +220,15 @@ export function isOfflineAudioContext(ctx: BaseAudioContext): boolean {
 }
 
 export function clonePluginInstance(inst: PluginInstance): PluginInstance {
-  const out: PluginInstance = {
+  return {
     instanceId: inst.instanceId,
     typeId: inst.typeId,
     stateVersion: inst.stateVersion,
     bypass: Boolean(inst.bypass),
     params: { ...inst.params },
+    ...(inst.label !== undefined ? { label: inst.label } : {}),
+    ...(inst.assets !== undefined
+      ? { assets: inst.assets.map((a) => ({ id: a.id, role: a.role })) }
+      : {}),
   };
-  if (inst.label !== undefined) out.label = inst.label;
-  if (inst.assets !== undefined) out.assets = inst.assets.map((a) => ({ id: a.id, role: a.role }));
-  return out;
 }

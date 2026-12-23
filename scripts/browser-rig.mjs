@@ -84,9 +84,9 @@ try {
     console.log("retake then kept", await state());
     // Audition an insert on the recorded destination, then return to a preset.
     await p.click('[data-act="dock"][data-name="FX Rack"]');
-    await p.click('[data-act="plugin-add"]');
-    await p.fill("[data-plugin-param-num]", "-6");
-    await p.locator("[data-plugin-param-num]").blur();
+    await p.click('[data-act="plugin-add"][data-plugin-type="pocket.utility.gain"]');
+    await p.fill('[data-plugin-param-num="gainDb"]', "-6");
+    await p.locator('[data-plugin-param-num="gainDb"]').blur();
     await p.click("#record");
     await wait("#start-take:enabled");
     await live(1);

@@ -42,11 +42,12 @@ import type {
   Track,
   TrackSend,
 } from "../storage/project.ts";
-import { defaultProjectMixer } from "../storage/project.ts";
+import { defaultProjectMixer, parsePluginAutomationParam } from "../storage/project.ts";
 import { impulse } from "./mix.ts";
 import { buildPluginChain, type PluginChainHandle } from "./plugins.ts";
 import { DeviceChainHost, type PluginInstance, type PluginParamValue } from "./plugin/index.ts";
 import {
+  buildAutomationKeyframes,
   evaluateAutomationAtTick,
   getTrackAutomationLane,
   scheduleAutomationOnParam,
@@ -254,6 +255,7 @@ export class TrackMixChannel {
   private wetGain: GainNode;
   private chain: PluginChainHandle;
   private readonly deviceChain: DeviceChainHost;
+  private readonly scheduledDeviceLanes = new Set<string>();
   private fxSig: string;
   private meter: StereoMeterTap;
   private currentOutput: "master" | "group" = "master";
@@ -434,11 +436,25 @@ export class TrackMixChannel {
     }
     // Update extensible insert devices in place (rebuilds only this track on add/remove/reorder)
     this.deviceChain.syncInstances(track.plugins, bpm);
+    // Scheduling writes directly to AudioParams, leaving the stored base value
+    // unchanged. When a lane disappears, restore just that control and cancel
+    // its pending ramps without disrupting the rest of the device.
+    for (const key of this.scheduledDeviceLanes) {
+      const parsed = parsePluginAutomationParam(key)!;
+      const inst = track.plugins?.find(p => p.instanceId === parsed.instanceId);
+      if (inst && !inst.bypass && track.automation?.some(l =>
+        l.param === key && l.enabled !== false && l.points.length)) continue;
+      this.scheduledDeviceLanes.delete(key);
+      if (!inst) continue;
+      const proc = this.deviceChain.getProcessors().find(p => p.instanceId === inst.instanceId);
+      const base = proc?.getState().params[parsed.paramId];
+      if (typeof base === "number") this.deviceChain.setLiveParam(inst.instanceId, parsed.paramId, base, now);
+    }
   }
 
-  setLivePluginParam(instanceId: string, paramId: string, value: PluginParamValue): boolean {
+  setLivePluginParam(instanceId: string, paramId: string, value: PluginParamValue, atTime?: number): boolean {
     if (this.disconnected) return false;
-    return this.deviceChain.setLiveParam(instanceId, paramId, value);
+    return this.deviceChain.setLiveParam(instanceId, paramId, value, atTime);
   }
 
   getPluginChainHost(): DeviceChainHost {
@@ -508,6 +524,34 @@ export class TrackMixChannel {
         (v) => Math.max(0, Math.min(1, v / 100)),
       );
     }
+    if (track.automation?.length && track.plugins?.length) {
+      const t0 = Math.max(
+        0,
+        anchorTime + (tempo.tickToSeconds(windowStartTick) - tempo.tickToSeconds(anchorTick)),
+      );
+      for (const lane of track.automation) {
+        if (lane.enabled === false || !lane.points.length) continue;
+        const parsed = parsePluginAutomationParam(lane.param);
+        if (!parsed) continue;
+        const inst = track.plugins.find((pl) => pl.instanceId === parsed.instanceId);
+        if (!inst || inst.bypass) continue;
+        const rawFallback = inst.params[parsed.paramId];
+        const fallback = typeof rawFallback === "number" && Number.isFinite(rawFallback) ? rawFallback : 0;
+        const keyframes = buildAutomationKeyframes(
+          lane,
+          fallback,
+          tempo,
+          windowStartTick,
+          windowEndTick,
+          anchorTick,
+          anchorTime,
+        );
+        if (this.deviceChain.scheduleAutomation(
+          parsed.instanceId, parsed.paramId,
+          keyframes.map((kf) => ({ time: kf.time, value: kf.value, ramp: kf.mode === "linear" })), t0,
+        )) this.scheduledDeviceLanes.add(lane.param);
+      }
+    }
   }
 
   readMeter(): StereoMeterReading {
@@ -543,6 +587,8 @@ export interface MixGraphOptions {
   includeReturns?: boolean;
   /** Initial BPM for tempo-synced shared delay return. */
   bpm?: number;
+  /** Optional custom output AudioNode (defaults to ctx.destination). Used for isolated preview routing. */
+  destination?: AudioNode;
 }
 
 export class MixGraph {
@@ -637,7 +683,7 @@ export class MixGraph {
       this.masterLimiterWet.gain.setValueAtTime(0, now);
     }
     this.masterMeter = new StereoMeterTap(ctx, this.masterOut);
-    this.masterOut.connect(ctx.destination);
+    this.masterOut.connect(options.destination ?? ctx.destination);
 
     // --- Group Bus ---
     this.groupInput = ctx.createGain();
@@ -906,6 +952,19 @@ export class MixGraph {
       if (pLane && pLane.enabled !== false && pLane.points.length && "pan" in ch.panner) {
         const v = evaluateAutomationAtTick(pLane, tick, track.pan);
         ch.panner.pan.setValueAtTime(Math.max(-1, Math.min(1, v)), now);
+      }
+      if (track.plugins?.length) {
+        for (const lane of track.automation) {
+          if (lane.enabled === false || !lane.points.length) continue;
+          const parsed = parsePluginAutomationParam(lane.param);
+          if (!parsed) continue;
+          const inst = track.plugins.find((pl) => pl.instanceId === parsed.instanceId);
+          if (!inst || inst.bypass) continue;
+          const rawFallback = inst.params[parsed.paramId];
+          const fallback = typeof rawFallback === "number" && Number.isFinite(rawFallback) ? rawFallback : 0;
+          const v = evaluateAutomationAtTick(lane, tick, fallback);
+          ch.setLivePluginParam(parsed.instanceId, parsed.paramId, v, now);
+        }
       }
     }
   }
