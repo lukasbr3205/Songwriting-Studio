@@ -60,12 +60,12 @@ Open **Studio Guide** in the top bar for the searchable gear reference. See [Wav
 
 ## Shared development
 
-[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). Claude, Gemini, Codex and other contributors should read [the collaboration guide](docs/COLLABORATION.md) and check the latest PR state before branching. Start from **feat/plugin-suite**, stacked on **feat/plugin-rack** in [PR #15](https://github.com/lukasbr3205/Songwriting-Studio/pull/15).
+[PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6) is based on [PR #5](https://github.com/lukasbr3205/Songwriting-Studio/pull/5) and includes [PR #2's theory work](https://github.com/lukasbr3205/Songwriting-Studio/pull/2). The plugin work continued from **feat/plugin-rack** in [PR #15](https://github.com/lukasbr3205/Songwriting-Studio/pull/15) through **feat/plugin-suite** in [PR #16](https://github.com/lukasbr3205/Songwriting-Studio/pull/16) and [PR #17](https://github.com/lukasbr3205/Songwriting-Studio/pull/17).
 
-Use Node 24 with npm. Run the following from a fresh checkout.
+Start with [AGENTS.md](AGENTS.md) for the task index. See [status](docs/status.md) for the latest handoff and [collaboration](docs/COLLABORATION.md) for shared work. Verify the live PR before branching. This Node 24 example uses the CP09 branch. Substitute the verified base if work has moved on.
 
 ```sh
-git clone --branch feat/plugin-suite https://github.com/lukasbr3205/Songwriting-Studio.git
+git clone --branch feat/plugin-instruments-vocals https://github.com/lukasbr3205/Songwriting-Studio.git
 cd Songwriting-Studio
 npm ci
 npm run check

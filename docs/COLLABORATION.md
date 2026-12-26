@@ -1,11 +1,13 @@
 # Working together in Pocket Rehearsal
 
-Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repository](https://github.com/lukasbr3205/Songwriting-Studio). For follow-up work on [the updated studio](UI-REVIEW.md) use `origin/feat/plugin-instruments-vocals` as the starting point and open a topic PR against `feat/plugin-instruments-vocals`. Check the latest heads before starting. [Instruments and vocals](INSTRUMENTS-AND-VOCALS.md) builds on [PR #16](https://github.com/lukasbr3205/Songwriting-Studio/pull/16) at `999eab1a575ca40db442915e5a0d3890ba2a0392` and the earlier stacked PRs. Keep their review order intact.
+Coordinate Claude, Gemini, Codex and human contributors through [the GitHub repository](https://github.com/lukasbr3205/Songwriting-Studio). Start with [AGENTS.md](../AGENTS.md). Check the live PRs, including [the earlier studio PR #6](https://github.com/lukasbr3205/Songwriting-Studio/pull/6), and verify the current integration head against the [handoff](status.md) before choosing a base.
+
+The examples for [the updated studio](UI-REVIEW.md) use [CP09 PR #17](https://github.com/lukasbr3205/Songwriting-Studio/pull/17). Substitute the verified branch throughout if it has changed. [Instruments and vocals](INSTRUMENTS-AND-VOCALS.md) builds on [PR #16](https://github.com/lukasbr3205/Songwriting-Studio/pull/16) at `999eab1a575ca40db442915e5a0d3890ba2a0392` and the earlier stacked PRs. Keep their review order intact.
 
 ## Start a focused change
 
 1. Check the live PR and open issues. Claim one task, list the files you expect to change and name the test that will demonstrate success. Each parallel contributor should use a separate checkout and branch.
-2. In a clean clone, choose a unique branch name such as `gemini/piano-velocity`, `claude/vocal-exercise` or `codex/clip-trim`. Record the full starting SHA for the handoff.
+2. For docs alone, skip dependency installation and app checks. Validate changed links, paths and the Markdown diff. In a clean clone, choose a unique branch name such as `gemini/piano-velocity`, `claude/vocal-exercise` or `codex/clip-trim`. Record the full starting SHA for the handoff.
 
 ```sh
 git fetch origin
@@ -49,6 +51,6 @@ node app/tests/browser-catalog.mjs
 
 For lessons, run `node --experimental-strip-types scripts/verify-lessons.mjs` with network access. Open the affected lesson, check its video cue and print-preview the ten pages.
 
-Review `git status --short`, stage only your files and inspect `git diff --cached`. Commit any remaining changes and run `git push -u origin HEAD`. Open a PR **targeting `feat/plugin-instruments-vocals`** and link the preceding plugin PR. Include the base SHA, affected files, test results, manual checks and any limitations. Leave integration and deployment to the designated maintainer.
+Refresh [status](status.md) before the final commit. Review `git status --short`, stage only your files and inspect `git diff --cached`. Commit any remaining changes and run `git push -u origin HEAD`. Open a PR against the verified base (`feat/plugin-instruments-vocals` for CP09) and link the preceding plugin PR. Include the base SHA, affected files, test results, manual checks and any limitations. Leave integration and deployment to the designated maintainer.
 
 If an assistant has read-only access, return a reviewed patch against the recorded SHA and the same verification notes to the maintainer. A collaborator can generate the patch with `git diff --binary --full-index origin/feat/plugin-instruments-vocals...HEAD` after committing and syncing. Use synthetic test data. Keep credentials, browser profiles, local project exports, lyrics, recordings and private chat links out of Git, shared prompts and screenshots.
