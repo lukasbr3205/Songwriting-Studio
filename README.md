@@ -10,6 +10,10 @@ Explore the updated arrangement editor, automation, mixer, take management and i
 
 Choose **+ Track** to add an instrument. Select a chord clip and open **Guitar** to edit a voicing, then choose **Tall** to give the fretboard and picking pattern more room. On a phone, **Menu** opens navigation and file commands. **More** reveals transport options. Swipe the tool and editor rows sideways for additional actions.
 
+## Instruments and vocals
+
+Open **FX Rack** to edit a synth patch, map local WAVs across the keyboard or compare a vocal phrase with an offline edit. [Instruments and vocals](docs/INSTRUMENTS-AND-VOCALS.md) explains how to save patches, back up audio and render a separate take.
+
 ## Using inserts
 
 Select a track, open **FX Rack**, then choose **+ Utility Gain**. Try −6 dB, listen and toggle Bypass. The studio preset controls the channel strip. Numbered inserts run after that strip and before the fader. Resetting the strip leaves the inserts intact. A track-wide FX bypass skips both stages.
@@ -27,6 +31,10 @@ node scripts/browser-plugins-wave03.mjs
 node scripts/browser-plugins-wave04.mjs
 node scripts/browser-plugins-wave05.mjs
 node scripts/browser-plugins-wave06.mjs
+node scripts/browser-plugins-wave07.mjs
+node scripts/browser-plugins-wave08.mjs
+node scripts/browser-plugins-wave09.mjs
+node scripts/browser-vocal-takes.mjs
 node scripts/browser-mix-edge.mjs
 ```
 

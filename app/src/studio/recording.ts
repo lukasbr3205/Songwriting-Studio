@@ -1,4 +1,8 @@
 import {
+  decodeAndValidateSampleWav, isDemoSampleAssetId, MAX_SAMPLER_PCM_BYTES, type DecodedSamplerWav,
+} from "../audio/samplerEngine.ts";
+
+import {
   barTicks,
   beatTicks,
   effectRanges,
@@ -196,6 +200,64 @@ export function mixControls(t: Track) {
 }
 
 const loading = new Map<string, Promise<void>>();
+const sampleHashes = new WeakMap<AudioBuffer, string>();
+const pendingSamples = new Map<string, Promise<AudioBuffer | undefined>>();
+
+export function createSampleBuffer(wav: DecodedSamplerWav) {
+  // decodeAudioData would resample to the active browser context. Keep the
+  // source rate and let AudioBufferSourceNode transpose exactly once.
+  const buffer = new AudioBuffer({ numberOfChannels: wav.channelCount, length: wav.frameCount, sampleRate: wav.sampleRate });
+  wav.channels.forEach((channel, i) => buffer.getChannelData(i).set(channel));
+  if (wav.sha256) sampleHashes.set(buffer, wav.sha256);
+  return buffer;
+}
+
+function sampleReferences(p: Project) {
+  const refs = new Map<string, string | undefined>();
+  for (const tr of p.tracks) for (const z of tr.samplerPatch?.zones ?? []) {
+    if (isDemoSampleAssetId(z.assetId)) continue;
+    const prior = refs.get(z.assetId);
+    if (prior && z.sha256 && prior !== z.sha256) throw Error("Conflicting WAV checksums. Relink the samples.");
+    refs.set(z.assetId, z.sha256 ?? prior);
+  }
+  return refs;
+}
+
+async function readSamplerAsset(id: string, store: ProjectStore) {
+  const data = await store.getAudio(id);
+  if (!data) return;
+  const decoded = await decodeAndValidateSampleWav(data.data);
+  if (decoded.ok) return createSampleBuffer(decoded.value);
+}
+
+// Share the same validation and memory budget across studio, playback, WAV and stems.
+export async function prepareSamplerAudio(p: Project, db?: ProjectStore, current = () => true, pendingId?: string) {
+  let bytes = 0;
+  const missing = new Set<string>();
+  for (const [id, expected] of sampleReferences(p)) {
+    if (!current()) break;
+    if (id === pendingId) continue;
+    let buffer = samples.get(id);
+    if (db && (!buffer || !sampleHashes.has(buffer))) {
+      let task = pendingSamples.get(id);
+      if (!task) {
+        task = readSamplerAsset(id, db).finally(() => pendingSamples.delete(id));
+        pendingSamples.set(id, task);
+      }
+      buffer = await task.catch(() => undefined);
+    }
+    if (!current()) break;
+    if (!buffer || (expected && sampleHashes.get(buffer) !== expected)) {
+      missing.add(id);
+      continue;
+    }
+    bytes += buffer.length * buffer.numberOfChannels * 4;
+    if (bytes > MAX_SAMPLER_PCM_BYTES) throw Error("Sampler exceeds the 96 MiB decoded project limit. Remove a zone or use a shorter WAV.");
+    samples.set(id, buffer);
+  }
+  return { bytes, missing };
+}
+
 export async function prepareAudio(p: Project, db?: ProjectStore, retainOthers = false) {
   // Retain only this project’s decoded clips. Deleted clips can be reloaded on undo/play.
   const ids = new Set(
@@ -203,8 +265,15 @@ export async function prepareAudio(p: Project, db?: ProjectStore, retainOthers =
       t.clips.flatMap((c) => (c.kind === "audio" ? [c.audioId] : [])),
     ),
   );
+  for (const id of sampleReferences(p).keys()) ids.add(id);
   if (!retainOthers) for (const id of samples.keys()) if (!ids.has(id)) { samples.delete(id); peakById.delete(id); }
-  const audible = new Set(audibleTracks(p.tracks));
+  const audible = new Set(audibleTracks(p.tracks, p.mixer?.group));
+  const sampler = await prepareSamplerAudio(p, db);
+  for (const track of audible) {
+    if (track.samplerPatch?.zones.some(z => z.enabled && sampler.missing.has(z.assetId))) {
+      throw Error("Local WAV missing or unreadable. Relink it in FX Rack › Sampler, or mute the track.");
+    }
+  }
   let missing = 0;
   for (const track of p.tracks)
     for (const c of track.clips) {

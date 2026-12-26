@@ -142,6 +142,12 @@ export function projectReferencesAudio(data: unknown, audioId: string): boolean 
     if ((track as { fx?: { cabIrAssetId?: unknown } })?.fx?.cabIrAssetId === audioId) {
       return true;
     }
+    const samplerZones = (track as { samplerPatch?: { zones?: unknown } })?.samplerPatch?.zones;
+    if (Array.isArray(samplerZones)) {
+      for (const zone of samplerZones) {
+        if ((zone as { assetId?: unknown })?.assetId === audioId) return true;
+      }
+    }
     const clips = (track as { clips?: unknown })?.clips;
     if (!Array.isArray(clips)) continue;
     for (const clip of clips) {

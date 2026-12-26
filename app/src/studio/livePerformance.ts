@@ -57,14 +57,15 @@ export function qwertyPitch(code: string, octave: number): number | null {
 }
 
 export interface ParsedMidiMessage {
-  kind: "note-on" | "note-off" | "sustain" | "other";
+  kind: "note-on" | "note-off" | "sustain" | "modWheel" | "aftertouch" | "all-notes-off" | "other";
+  value?: number; // normalized CC1 or channel pressure
   channel: number;
   pitch?: number;
   velocity?: number;
   sustainDown?: boolean;
 }
 
-/** Decode standard 3-byte MIDI channel messages (Note On, Note On vel=0 as Note Off, Note Off, CC64 Sustain). */
+/** Decode notes, sustain, modulation wheel and two-byte channel pressure. */
 export function parseRawMidiMessage(data: ArrayLike<number>): ParsedMidiMessage {
   if (!data || data.length < 2) return { kind: "other", channel: 0 };
   const status = data[0] & 0xff;
@@ -73,6 +74,10 @@ export function parseRawMidiMessage(data: ArrayLike<number>): ParsedMidiMessage 
   const d1 = data[1] & 0x7f;
   const d2 = data.length >= 3 ? data[2] & 0x7f : 0;
 
+  if (hi === 0xd0) return { kind: "aftertouch", channel, value: d1 / 127 };
+  if (data.length < 3) return { kind: "other", channel };
+  if (hi === 0xb0 && (d1 === 120 || d1 === 123)) return { kind: "all-notes-off", channel };
+  if (hi === 0xb0 && d1 === 1) return { kind: "modWheel", channel, value: d2 / 127 };
   if (hi === 0x90) {
     if (d2 === 0) return { kind: "note-off", channel, pitch: d1, velocity: 0 };
     return { kind: "note-on", channel, pitch: d1, velocity: d2 };

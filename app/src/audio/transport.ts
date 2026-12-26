@@ -1,3 +1,5 @@
+import type { SamplerPatch } from "./samplerEngine.ts";
+import type { SynthPatch } from "./synthEngine.ts";
 // Audio-clock transport: a look-ahead scheduler that is independent of audio hardware.
 // Everything with side effects (clock, timer, sound output) is injected so it can be tested deterministically.
 import type { TempoMap, MeterMap } from "./tempo.ts";
@@ -21,7 +23,7 @@ export type TransportEvent =
       startAdjustSeconds?: number;
       endExtendSeconds?: number;
     }
-  | { kind: "note"; fingerstyle?: boolean; fx?: Effects; tick: number; durationTicks: number; trackId: string; instrument: string; drum: boolean; pitch: number; velocity: number; gainDb: number; pan: number }
+  | { kind: "note"; fingerstyle?: boolean; fx?: Effects; bpm?: number; modWheel?: number; aftertouch?: number; synthPatch?: SynthPatch; samplerPatch?: SamplerPatch; tick: number; durationTicks: number; trackId: string; instrument: string; drum: boolean; pitch: number; velocity: number; gainDb: number; pan: number }
   | { kind: "click"; tick: number; accent: boolean; gain?: number };
 
 /** Must return events with fromTick <= tick < toTick. */

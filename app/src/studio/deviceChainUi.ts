@@ -65,7 +65,10 @@ export interface DeviceChainUiOptions {
   readonly storage?: Storage | null;
   readonly trackName?: string;
   readonly stripBypassed?: boolean;
-  readonly viewMode?: "rack" | "pedalboard";
+  readonly viewMode?: "rack" | "pedalboard" | "synth" | "sampler" | "vocal";
+  readonly synthHtml?: string;
+  readonly samplerHtml?: string;
+  readonly vocalHtml?: string;
   readonly tunerOpen?: boolean;
   readonly tunerMuted?: boolean;
   readonly looper?: import("../audio/looper.ts").LooperMetrics;

@@ -1305,12 +1305,21 @@ export function renderProFxRack(
       loudness: (typeof chainOptions === "object" && chainOptions?.meterStrip?.loudness) || null,
     }) +
     `<div class="fx-view-switch" role="tablist" aria-label="Signal chain view">` +
-    `<button type="button" role="tab" class="fx-view-tab${(typeof chainOptions === "object" && chainOptions?.viewMode === "pedalboard") ? "" : " is-active"}" data-act="fx-view-mode" data-fx-view="rack" aria-selected="${(typeof chainOptions === "object" && chainOptions?.viewMode === "pedalboard") ? "false" : "true"}">FX Rack</button>` +
+    `<button type="button" role="tab" class="fx-view-tab${(typeof chainOptions === "object" && (chainOptions?.viewMode === "pedalboard" || chainOptions?.viewMode === "synth" || chainOptions?.viewMode === "sampler" || chainOptions?.viewMode === "vocal")) ? "" : " is-active"}" data-act="fx-view-mode" data-fx-view="rack" aria-selected="${(typeof chainOptions === "object" && (chainOptions?.viewMode === "pedalboard" || chainOptions?.viewMode === "synth" || chainOptions?.viewMode === "sampler" || chainOptions?.viewMode === "vocal")) ? "false" : "true"}">FX Rack</button>` +
     `<button type="button" role="tab" class="fx-view-tab${(typeof chainOptions === "object" && chainOptions?.viewMode === "pedalboard") ? " is-active" : ""}" data-act="fx-view-mode" data-fx-view="pedalboard" aria-selected="${(typeof chainOptions === "object" && chainOptions?.viewMode === "pedalboard") ? "true" : "false"}">Pedalboard</button>` +
+    `<button type="button" role="tab" class="fx-view-tab${(typeof chainOptions === "object" && chainOptions?.viewMode === "synth") ? " is-active" : ""}" data-act="fx-view-mode" data-fx-view="synth" aria-selected="${(typeof chainOptions === "object" && chainOptions?.viewMode === "synth") ? "true" : "false"}">Synth</button>` +
+    `<button type="button" role="tab" class="fx-view-tab${(typeof chainOptions === "object" && chainOptions?.viewMode === "sampler") ? " is-active" : ""}" data-act="fx-view-mode" data-fx-view="sampler" aria-selected="${(typeof chainOptions === "object" && chainOptions?.viewMode === "sampler") ? "true" : "false"}">Sampler</button>` +
+    `<button type="button" role="tab" class="fx-view-tab${(typeof chainOptions === "object" && chainOptions?.viewMode === "vocal") ? " is-active" : ""}" data-act="fx-view-mode" data-fx-view="vocal" aria-selected="${(typeof chainOptions === "object" && chainOptions?.viewMode === "vocal") ? "true" : "false"}">Vocal</button>` +
     `</div>` +
-    ((typeof chainOptions === "object" && chainOptions?.viewMode === "pedalboard")
-      ? renderPedalboardSection(trackId, plugins ?? [], chainOptions)
-      : renderDeviceChainSection(trackId, plugins ?? [], chainOptions)) +
+    ((typeof chainOptions === "object" && chainOptions?.viewMode === "vocal" && chainOptions?.vocalHtml)
+      ? chainOptions.vocalHtml
+      : (typeof chainOptions === "object" && chainOptions?.viewMode === "sampler" && chainOptions?.samplerHtml)
+        ? chainOptions.samplerHtml
+        : (typeof chainOptions === "object" && chainOptions?.viewMode === "synth" && chainOptions?.synthHtml)
+          ? chainOptions.synthHtml
+          : (typeof chainOptions === "object" && chainOptions?.viewMode === "pedalboard")
+            ? renderPedalboardSection(trackId, plugins ?? [], chainOptions)
+            : renderDeviceChainSection(trackId, plugins ?? [], chainOptions)) +
     `<div class="pro-fx-grid">` +
     // 1. Amp & Cabinet Studio
     `<fieldset class="pro-fx-module pro-fx-module--amp${bypassAmp ? " is-bypassed" : ampActive ? " is-active" : " is-flat"}" data-pro-fx-section="amp">` +

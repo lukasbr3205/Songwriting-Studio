@@ -7,7 +7,7 @@
     "node": ">=22.6"
   },
   "scripts": {
-    "test": "node --experimental-strip-types --test app/tests/*.test.ts",
+    "test": "node --experimental-strip-types --test --test-concurrency=2 app/tests/*.test.ts",
     "typecheck": "tsc -p tsconfig.json",
     "check": "npm run typecheck && npm test",
     "build": "node scripts/build.mjs",
