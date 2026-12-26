@@ -60,7 +60,7 @@ import { initTooltips, dismissTooltip } from "./tooltips.ts";
 import { demo, parts, backing, guitarTrackFromClip } from "./parts.ts";
 import { midi } from "./midi.ts";
 import {
-  setupRecording,
+  setupRecording, buildRigMonitorChain,
   addTake,
   renderRecordingSetupStrip,
   prepareAudio,
@@ -106,7 +106,32 @@ function ensureMixer(p: Project) {
 const fxAbState = new Map<string, { activeB: boolean; savedGainDb: number; savedBypass: boolean }>();
 const collapsedPluginIds = new Set<string>();
 let focusedPluginId: string | null = null;
-let fxViewMode: "rack" | "pedalboard" = "rack";
+let fxViewMode: "rack" | "pedalboard" | "synth" | "sampler" | "vocal" = "rack";
+const vocalTraceByTrack = new Map<string, VocalPitchTrace>();
+
+const vocalLastRenderByTrack = new Map<string, string>();
+let vocalAnalysisSignal: AbortController | null = null;
+let vocalInput: LiveInputSession | undefined;
+let vocalOwner = "";
+let vocalConsent = "";
+let vocalTraceKey = "";
+let vocalSelectedFrame: number | null = null;
+let vocalPreview: AudioBufferSourceNode | undefined;
+let liveModWheel = 0, livePressure = 0;
+let vocalMonitorActive = false;
+let vocalMicError: { code: "denied" | "input-lost" | "unavailable"; message: string } | null = null;
+let samplerSelectedZoneId: string | null = null;
+let samplerZoom = 1;
+let sampleImport: AbortController | undefined;
+let samplerVelocity = 100;
+let samplerPreview: { sink: WebAudioSink; handle: unknown } | undefined;
+let previewRevision = 0;
+const samplerPeaksCache = new Map<string, number[]>();
+const samplerClippedAssets = new Set<string>();
+const samplerMissingAssets = new Set<string>();
+let synthEditorSection: SynthEditorSection = "macros";
+let arpPreviewHandles: unknown[] = [];
+let synthAuditionHandles: unknown[] = [];
 let pedalTunerOpen = false;
 let pedalTunerMuted = false;
 const pedalTools = new TrackTools();
@@ -276,6 +301,59 @@ import { getCommonKeyChanges, transposeMidiNotes } from "./melody/modulations.ts
 import { generateMelodyStarter, type MelodyStarterStyle } from "./melody/melodyGenerators.ts";
 import { MELODY_STUDY_EXAMPLES, renderMelodyBuilderView } from "./melody/melodyView.ts";
 import { PRO_FX_PRESETS, formatFxReadout, renderEqResponseSvg, renderProFxRack, type ProFxSliderKey } from "./ampRackUi.ts";
+import {
+  cloneSynthPatch,
+  createDefaultMacros,
+  explainSynthMacros,
+  MAX_MOD_ROUTES,
+  type ModDestination,
+  type ModSource,
+  type SynthEngineMode,
+  type SynthMacroId,
+  type SynthPatch,
+} from "../audio/synthEngine.ts";
+import {
+  findSynthPresetById,
+  getDefaultSynthPatch,
+  harmonicShapePartials,
+  loadUserSynthPatches,
+  saveUserSynthPatch,
+} from "./synthPresets.ts";
+import {
+  renderSynthPatchEditor,
+  renderSynthSpectrumSvg,
+  type SynthEditorSection,
+} from "./synthPatchUi.ts";
+import {
+  cloneSamplerPatch,
+  computeWaveformPeaks,
+  createDemoMultisamplePatch,
+  createEmptySamplerPatch,
+  decodeAndValidateSampleWav,
+  isDemoSampleAssetId,
+  synthesizeDemoSamplePcm,
+  type SamplerPatch,
+} from "../audio/samplerEngine.ts";
+import { midiNoteLabel, renderSamplerEditor } from "./samplerUi.ts";
+import {
+  type VocalPitchTargetMode,
+  type VocalPitchTrace,
+} from "../audio/vocalPitchEngine.ts";
+import {
+  createDefaultVocalSuiteSettings,
+  generateVocalHarmonyPlan,
+  instantiateVocalChainPlugins,
+  renderVocalHarmonyOffline,
+  VOCAL_CHAIN_PRESETS,
+  type HarmonyChordSpan,
+  type VocalChainPresetId,
+  type VocalHarmonyInterval,
+  type VocalSuiteSettings,
+} from "../audio/vocalEffectsEngine.ts";
+import { LiveInputSession, classifyInputError } from "../audio/liveInput.ts";
+import { cropVocal, vocalSource, vocalSends, runVocalJob } from "./vocalTake.ts";
+import { updateVocalPlayhead } from "./vocalSuiteUi.ts";
+import { renderVocalSuitePanel, type VocalMicOwner } from "./vocalSuiteUi.ts";
 import {
   addTrackDevice,
   applyDeviceParamsToTrack,
@@ -581,6 +659,12 @@ function applyRackPreset(tid: string, preset: Parameters<typeof instantiateRackP
   return true;
 }
 
+function selectCatalogInstrument(t: Track, id: string) {
+  t.instrument = id;
+  delete t.synthPatch;
+  delete t.samplerPatch;
+}
+
 function applyDeviceEntryToTrack(entry: DeviceBrowserEntry, targetId?: string | null): boolean {
   const target = (targetId ? project.tracks.find((t) => t.id === targetId) : getDeviceBrowserTargetTrack()) ?? null;
   const compat = evaluateDeviceCompatibility(entry, target?.kind ?? null, target?.name);
@@ -611,7 +695,7 @@ function applyDeviceEntryToTrack(entry: DeviceBrowserEntry, targetId?: string | 
   }
   if (entry.kind === "preset" && entry.presetKind === "tone-recipe" && entry.fx) {
     editTrack(target.id, (t) => {
-      if (entry.targetInstrumentId) t.instrument = entry.targetInstrumentId;
+      if (entry.targetInstrumentId) selectCatalogInstrument(t, entry.targetInstrumentId);
       t.fx = { ...entry.fx };
     }, `Applied ${entry.label}`);
     setSelection(target.id);
@@ -622,7 +706,7 @@ function applyDeviceEntryToTrack(entry: DeviceBrowserEntry, targetId?: string | 
     const meta = getInstrumentMeta(entry.id);
     change((p) => {
       const t = p.tracks.find((tr) => tr.id === target.id);
-      if (t) t.instrument = meta.id;
+      if (t) selectCatalogInstrument(t, meta.id);
     }, `Replaced instrument with ${meta.label}`);
     setSelection(target.id);
     status(`Replaced instrument on ${target.name} with ${meta.label}`);
@@ -693,6 +777,11 @@ async function singBack(surface: "lesson" | "ear") {
   const toggleOff = pitchSurface === surface;
   stopAudition();
   if (toggleOff) { render(); return; }
+  if (isAudioRecordingActive() || vocalInput || document.querySelector("#record-dialog[open]")) {
+    status("Microphone is currently in use by Recording or Vocal Monitor. Stop it first to use Sing-Back.");
+    render();
+    return;
+  }
   if (transport?.state === "playing") transport.pause();
   const request = pitchRequest = new AbortController();
   pitchSurface = surface;
@@ -1029,6 +1118,7 @@ function setSelection(tid: string, cid = "", mode: "replace" | "toggle" | "range
     draft = chordDraft(c, beats);
   }
   if (!loopPinned) updateLoop();
+  if (fxViewMode === "sampler") void hydrateSamplerTrackAssets(track()).catch(fail);
 }
 function repairSelection() {
   const existing = new Set(project.tracks.flatMap((t) => t.clips.map((c) => c.id)));
@@ -1069,6 +1159,15 @@ function sync(old?: Project) {
   updateLoop();
 }
 function clearRackSession() {
+  stopVocalSession();
+  vocalConsent = vocalTraceKey = "";
+  vocalTraceByTrack.clear();
+  vocalLastRenderByTrack.clear();
+  vocalMicError = null;
+  vocalSelectedFrame = null;
+  samplerMissingAssets.clear();
+  samplerPeaksCache.clear();
+  samplerClippedAssets.clear();
   deviceComparisons.clear();
   rackAbMap.clear();
   collapsedPluginIds.clear();
@@ -1160,6 +1259,9 @@ function editClip(fn: (c: Clip) => Clip, message: string) {
 function load(p: Project, existing = true) {
   const checked = parseProject(p);
   clearRackSession();
+  samplerSelectedZoneId = null;
+  sampleImport?.abort();
+  releaseAllLiveVoices();
   liveRackMeters.stop();
   trackClipMemory.resetAll();
   pedalTools.reset();
@@ -1202,7 +1304,7 @@ function load(p: Project, existing = true) {
   sync();
   render();
   status("Opened " + project.name);
-  if (checked.tracks.some(t => t.kind === "audio" || t.fx?.cabIrAssetId) ||
+  if (samples.size || checked.tracks.some(t => t.samplerPatch || t.kind === "audio" || t.fx?.cabIrAssetId) ||
       [checked.mixer?.group, checked.mixer?.room, checked.mixer?.delay, checked.mixer?.master].some(bus => bus?.fx?.cabIrAssetId))
     void prepareAudio(project, db)
       .then(() => {
@@ -1223,6 +1325,7 @@ function history(back: boolean) {
   const old = project;
   clearRackSession();
   project = frame.project;
+  if (samples.size || project.tracks.some(t => t.samplerPatch || t.kind === "audio")) void prepareAudio(project, db).catch(fail);
   trackId = frame.trackId;
   clipId = frame.clipId;
   projectRevision++;
@@ -1242,6 +1345,7 @@ function history(back: boolean) {
   sync(old);
   scheduleLocalRecovery();
   render();
+  if (fxViewMode === "sampler") void hydrateSamplerTrackAssets(track()).catch(fail);
   status(back ? "Undo · Unsaved" : "Redo · Unsaved");
 }
 function historyUrl(fragment: string) {
@@ -1273,6 +1377,13 @@ function ensureSink(): WebAudioSink {
   return sink;
 }
 function stopAudition(releaseOwner = true) {
+  stopVocalPreview();
+  previewRevision++;
+  samplerPreview?.sink.cancel(samplerPreview.handle);
+  samplerPreview = undefined;
+  for (const h of [...arpPreviewHandles, ...synthAuditionHandles]) sink?.cancel(h);
+  arpPreviewHandles = [];
+  synthAuditionHandles = [];
   cancelPitchRequest();
   stopPitchCoach();
   auditionToken++;
@@ -1518,6 +1629,8 @@ async function play() {
   }
 }
 function renderTransport() {
+  const trace = fxViewMode === "vocal" && vocalTraceByTrack.get(trackId);
+  if (trace) updateVocalPlayhead(document, trace, new TempoMap(project.tempoMap).tickToSeconds(tick()));
   const co = coord();
   const t = tick(),
     b = co.meter.barBeatAt(t);
@@ -2623,6 +2736,94 @@ function renderStudio() {
                   clipboard: deviceClipboard,
                   budget: checkPluginBudget(project.tracks, track()!.id, 0),
                   viewMode: fxViewMode,
+                  synthHtml: fxViewMode === "synth" && track() ? (() => {
+                    const tr = track()!;
+                    if (tr.kind === "audio" || tr.kind === "drum") {
+                      return `<section class="synth-editor synth-empty-state" data-synth-editor data-track="${esc(tr.id)}"><p>The Synth Patch Editor works on MIDI and Chord tracks.</p><div class="synth-toolbar-actions"><button type="button" class="synth-btn synth-btn-primary" data-act="synth-create-track">+ New Synth Track</button></div></section>`;
+                    }
+                    const patch = tr.synthPatch ?? getDefaultSynthPatch();
+                    return renderSynthPatchEditor({
+                      trackId: tr.id,
+                      trackName: tr.name,
+                      patch,
+                      section: synthEditorSection,
+                      attached: Boolean(tr.synthPatch),
+                      userPatches: loadUserSynthPatches(),
+                      otherMidiTracks: project.tracks.filter((x) => x.id !== tr.id && (x.kind === "midi" || x.kind === "chord")).map((x) => ({ id: x.id, name: x.name })),
+                    });
+                  })() : undefined,
+                  samplerHtml: fxViewMode === "sampler" && track() ? (() => {
+                    const tr = track()!;
+                    if (tr.kind === "audio" || tr.kind === "drum") {
+                      return `<section class="sampler-editor" data-sampler-editor data-track="${esc(tr.id)}"><p>The Local Sampler works on MIDI and Chord tracks.</p><div class="synth-toolbar-actions"><button type="button" class="synth-btn synth-btn-primary" data-act="sampler-create-track">+ New Sampler Track</button></div></section>`;
+                    }
+                    const patch = tr.samplerPatch ?? createEmptySamplerPatch();
+                    const activeZ = patch.zones.find((z) => z.id === samplerSelectedZoneId) ?? patch.zones[0] ?? null;
+                    let activePeaks: number[] = [];
+                    if (activeZ) {
+                      const cached = samplerPeaksCache.get(activeZ.assetId);
+                      if (cached) {
+                        activePeaks = cached;
+                      } else if (isDemoSampleAssetId(activeZ.assetId)) {
+                        const pcm = synthesizeDemoSamplePcm(activeZ.assetId);
+                        activePeaks = computeWaveformPeaks(pcm, 2048);
+                        samplerPeaksCache.set(activeZ.assetId, activePeaks);
+                      }
+                    }
+                    const missingIds = new Set<string>();
+                    for (const z of patch.zones) {
+                      if (!isDemoSampleAssetId(z.assetId) && samplerMissingAssets.has(z.assetId)) {
+                        missingIds.add(z.assetId);
+                      }
+                    }
+                    const peaksByAssetId: Record<string, readonly number[]> = {};
+                    if (activeZ && activePeaks.length > 0) peaksByAssetId[activeZ.assetId] = activePeaks;
+                    return renderSamplerEditor({
+                      trackId: tr.id,
+                      trackName: tr.name,
+                      patch,
+                      selectedZoneId: activeZ?.id ?? null,
+                      peaksByAssetId,
+                      zoom: samplerZoom,
+                      velocity: samplerVelocity,
+                      missingAssetIds: missingIds,
+                      clippedAssetIds: samplerClippedAssets,
+                    });
+                  })() : undefined,
+                  vocalHtml: fxViewMode === "vocal" && track() ? (() => {
+                    const tr = track()!;
+                    const rawClip = vocalSource(tr, clipId);
+                    const vs = vocalSettings(tr);
+                    const trace = vocalTraceKey === traceKey(tr) ? vocalTraceByTrack.get(tr.id) : undefined;
+                    const micOwner: VocalMicOwner = isAudioRecordingActive()
+                      ? "recording"
+                      : pitchRequest
+                        ? "sing-back"
+                        : vocalInput
+                          ? "vocal-monitor"
+                          : "none";
+                    return renderVocalSuitePanel({
+                      trackId: tr.id,
+                      trackName: tr.name,
+                      keyRegions: project.tracks.flatMap(t => t.clips.filter(c => c.kind === "chord").map(c => ({
+                        id: c.id, label: (c.section || c.name || t.name) + " · bar " + meter().barBeatAt(c.startTick).bar,
+                        key: c.vocalKey && c.vocalKey.root + " " + c.vocalKey.mode,
+                      }))),
+                      rawTakeId: rawClip?.kind === "audio" ? rawClip.audioId : null,
+                      clipOptions: tr.clips.filter(c => c.kind === "audio" && !c.discarded).map((c, i) =>
+                        ({ id: c.id, label: (c.name || "Clip " + (i+1)) + " · " + new TempoMap(project.tempoMap).tickToSeconds(c.startTick).toFixed(2) + " s", selected: c.id === rawClip?.id })),
+                      settings: { ...vs, micConsentGranted: vocalConsent === tr.id, monitoringEnabled: vocalMonitorActive },
+                      trace: trace ?? null,
+                      harmonyPlan: trace ? generateVocalHarmonyPlan(trace, project.key, project.mode, collectProjectChordSpans(), vs.harmony) : null,
+                      playheadSec: new TempoMap(project.tempoMap).tickToSeconds(transport?.positionTick() ?? 0),
+                      projectKey: project.key,
+                      projectMode: project.mode,
+                      micOwner,
+                      micError: vocalMicError,
+                      selectedFrameIndex: vocalSelectedFrame,
+                      lastRenderSummary: vocalLastRenderByTrack.get(tr.id) ?? null,
+                    });
+                  })() : undefined,
                   tunerOpen: pedalTunerOpen,
                   tunerMuted: pedalTunerMuted,
                   looper: pedalTools.looper.getMetrics(new TempoMap(project.tempoMap).bpmAt(0)),
@@ -2891,6 +3092,10 @@ function renderJournal() {
   return songbook(project, journals[project.id] ?? "") + renderSongwritingNotebook(project, practiceStore.links, notebookGroupBy);
 }
 function render() {
+  if (view !== "studio" || dock !== "FX Rack" || fxViewMode !== "vocal" || (vocalOwner && trackId !== vocalOwner)) {
+    stopVocalSession();
+    vocalConsent = "";
+  }
   stopPitchCoach();
   const grid = document.querySelector(".mel-grid-scroll");
   const gridPosition = grid && [grid.scrollLeft, grid.scrollTop];
@@ -3653,6 +3858,8 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "stop":
+      stopVocalSession();
+      if (fxViewMode === "vocal") render();
       pedalTools.stop();
       if (document.querySelector("[data-pedal-looper]")) render();
       stopAudition();
@@ -4340,7 +4547,7 @@ async function action(a: string, b: HTMLElement) {
           const newC = chordClip(symbols, beats, barStart(tick()));
           if (!tr) {
             tr = makeTrack("chord", p.tracks.length);
-            tr.instrument = st.instrument;
+            selectCatalogInstrument(tr, st.instrument);
             tr.clips.push(newC);
             p.tracks.push(tr);
           } else {
@@ -4366,7 +4573,7 @@ async function action(a: string, b: HTMLElement) {
           tr!.clips = tr!.clips.map((x) => (x.id === targetClip!.id ? rebuilt : x));
           targetClip = rebuilt;
         }
-        tr!.instrument = st.instrument;
+        selectCatalogInstrument(tr!, st.instrument);
         const idx = Math.min(st.selected, targetClip.chords.length - 1);
         if (idx < 0) throw Error("Chord clip has no chords.");
         const next = {
@@ -4405,7 +4612,7 @@ async function action(a: string, b: HTMLElement) {
       editTrack(
         t.id,
         (tr) => {
-          tr.instrument = st.instrument;
+          selectCatalogInstrument(tr, st.instrument);
           const targetClip = tr.clips.find((x) => x.id === c.id);
           if (targetClip?.kind !== "chord") return;
           for (const [i, ch] of targetClip.chords.entries()) {
@@ -4531,7 +4738,7 @@ async function action(a: string, b: HTMLElement) {
       editTrack(
         t.id,
         (tr) => {
-          tr.instrument = st.instrument;
+          selectCatalogInstrument(tr, st.instrument);
           for (const cl of tr.clips) {
             if (cl.kind !== "chord") continue;
             const matches = targetSection
@@ -4579,7 +4786,7 @@ async function action(a: string, b: HTMLElement) {
         pattern: st.pattern,
         stepTicks: st.stepTicks,
       });
-      tr.instrument = st.instrument;
+      selectCatalogInstrument(tr, st.instrument);
       tr.name = getInstrumentMeta(st.instrument).label;
       if (!tr.clips.some(c => c.kind === "midi" && c.notes.length)) throw Error("Pick at least one sounding string.");
       change((p) => {
@@ -4973,6 +5180,9 @@ async function action(a: string, b: HTMLElement) {
         arpConfig.instrument;
       change((p) => {
         const newTr = makeTrack("midi", p.tracks.length, makeId(), { name: label, instrument: arpConfig.instrument });
+        const src = p.tracks.find(t => t.id === trackId);
+        if (src?.synthPatch && arpConfig.instrument === "synth") newTr.synthPatch = cloneSynthPatch(src.synthPatch);
+        if (src?.samplerPatch && arpConfig.instrument === src.instrument) newTr.samplerPatch = cloneSamplerPatch(src.samplerPatch);
         newTr.clips.push(generated);
         p.tracks.push(newTr);
         trackId = newTr.id;
@@ -5000,17 +5210,24 @@ async function action(a: string, b: HTMLElement) {
       const previewNotes = previewClip.notes.slice(0, 16);
       const s = ensureSink();
       const tempo = new TempoMap(project.tempoMap);
+      for (const h of arpPreviewHandles) { try { s.cancel(h); } catch { /* ignore */ } }
+      arpPreviewHandles = [];
+      const activeSynthPatch = arpConfig.instrument === "synth" ? track()?.synthPatch : undefined;
+      const activeSamplerPatch = arpConfig.instrument === track()?.instrument ? track()?.samplerPatch : undefined;
+      const handles = arpPreviewHandles;
       void s.resume().then(() => {
         const now = s.ctx.currentTime + 0.02;
+        if (handles !== arpPreviewHandles) return;
         const baseSec = tempo.tickToSeconds(previewClip.startTick);
         for (const n of previewNotes) {
           const t0 = now + Math.max(0, tempo.tickToSeconds(previewClip.startTick + n.tick) - baseSec);
           const dur = Math.max(0.06, tempo.secondsBetween(previewClip.startTick + n.tick, previewClip.startTick + n.tick + n.durationTicks));
-          s.schedule(
-            { kind: "note", tick: n.tick, durationTicks: n.durationTicks, pitch: n.pitch, velocity: n.velocity, trackId: "__arp_preview__", instrument: arpConfig.instrument, drum: false, gainDb: -5, pan: 0 },
+          const handle = s.schedule(
+            { kind: "note", tick: n.tick, durationTicks: n.durationTicks, pitch: n.pitch, velocity: n.velocity, trackId: "__arp_preview__", instrument: arpConfig.instrument, samplerPatch: activeSamplerPatch, ...(activeSynthPatch ? { synthPatch: activeSynthPatch, bpm: tempo.bpmAt(previewClip.startTick + n.tick) } : {}), drum: false, gainDb: -5, pan: 0 },
             t0,
             dur,
           );
+          arpPreviewHandles.push(handle);
         }
       }).catch(() => {});
       status("Previewing " + previewNotes.length + " notes (" + arpConfig.instrument + ") — project unchanged.");
@@ -5040,7 +5257,7 @@ async function action(a: string, b: HTMLElement) {
       change((p) => {
         const tr = p.tracks.find((x) => x.id === targetTr.id);
         if (!tr) return;
-        tr.instrument = arpConfig.instrument;
+        if (tr.instrument !== arpConfig.instrument) selectCatalogInstrument(tr, arpConfig.instrument);
         tr.clips = [generated];
         clipId = generated.id;
       }, "Replaced " + targetTr.name + " with Arp");
@@ -5959,7 +6176,7 @@ async function action(a: string, b: HTMLElement) {
         recordRecentSound(meta.id);
         change((p) => {
           const t = p.tracks.find((tr) => tr.id === cur.id);
-          if (t) t.instrument = meta.id;
+          if (t) selectCatalogInstrument(t, meta.id);
         }, "Set instrument to " + meta.label);
         setSelection(cur.id);
         smartSearchOpen = false;
@@ -6014,7 +6231,7 @@ async function action(a: string, b: HTMLElement) {
       const compatible = current && (current.kind === kind || (kind === "midi" && current.kind === "chord"));
       if (current && compatible && a.startsWith("ss-apply")) {
         editTrack(current.id, t => {
-          t.instrument = rig.instrument;
+          selectCatalogInstrument(t, rig.instrument);
           t.fx = { ...rig.fx };
         }, "Applied " + rig.title);
       } else {
@@ -6263,7 +6480,7 @@ async function action(a: string, b: HTMLElement) {
       if (cur && cur.kind !== "audio" && Boolean(meta.isDrum) === (cur.kind === "drum")) {
         change((p) => {
           const t = p.tracks.find((tr) => tr.id === cur.id);
-          if (t) t.instrument = meta.id;
+          if (t) selectCatalogInstrument(t, meta.id);
         }, "Set instrument to " + meta.label);
         setSelection(cur.id);
         msg = "Applied " + meta.label + " to " + cur.name + " after A/B compare";
@@ -7035,7 +7252,7 @@ document.addEventListener("change", (e) => {
       editTrack(
         trackId,
         (t) => {
-          t.instrument = x.value;
+          selectCatalogInstrument(t, x.value);
         },
         "Changed instrument",
       );
@@ -7534,6 +7751,7 @@ setupRecording({
   click: () => click,
   seek,
   stop: () => {
+    stopVocalSession();
     stopAudition();
     transport?.stop();
     seekTick = 0;
@@ -8174,6 +8392,7 @@ const frame = () => {
   requestAnimationFrame(frame);
 };
 window.addEventListener("pagehide", () => {
+  stopVocalSession();
   liveRackMeters.stop();
   pedalTools.stop();
   pedalTools.tuner(undefined, undefined, false);
@@ -8233,7 +8452,7 @@ void bootSession();
 
 function activeLiveTargetTrack(): Track | undefined {
   const cur = track();
-  if (cur && (cur.kind === "midi" || cur.kind === "drum")) return cur;
+  if (cur && (cur.kind === "midi" || cur.kind === "drum" || (cur.kind === "chord" && (cur.synthPatch || cur.samplerPatch)))) return cur;
   return project.tracks.find((t) => t.kind === "midi" || t.kind === "drum");
 }
 
@@ -8264,6 +8483,7 @@ function liveNoteOn(pitch: number, vel = liveVelocity, eventPerfMs?: number) {
   liveActivePitches.add(p);
   updateLiveKeyVisual(p, true);
   void s.resume().then(() => {
+    if (!liveActivePitches.has(p)) return;
     if (tr?.plugins?.length) s.graph.ensureTrackChannel(tr.id, { ...tr, gainDb: Math.min(-3, tr.gainDb) });
     s.noteOn({
       pitch: p,
@@ -8274,6 +8494,8 @@ function liveNoteOn(pitch: number, vel = liveVelocity, eventPerfMs?: number) {
       gainDb: tr ? Math.min(-3, tr.gainDb) : -4,
       pan: tr?.pan ?? 0,
       fx: tr?.fxBypass ? undefined : tr?.fx,
+      ...(tr?.synthPatch ? { synthPatch: tr.synthPatch, modWheel: liveModWheel, aftertouch: livePressure, bpm: new TempoMap(project.tempoMap).bpmAt(tick()) } : {}),
+      ...(tr?.samplerPatch ? { samplerPatch: tr.samplerPatch } : {}),
     });
   }).catch(() => {});
   if (midiRecorder.isRecording) {
@@ -8306,6 +8528,7 @@ function setLiveSustain(down: boolean, eventPerfMs?: number) {
 }
 
 function releaseAllLiveVoices() {
+  liveModWheel = livePressure = 0;
   for (const p of [...liveActivePitches]) {
     sink?.noteOff(p);
     updateLiveKeyVisual(p, false);
@@ -8328,7 +8551,13 @@ function panicAllVoices() {
 
 const webMidi = new WebMidiManager({
   onMessage: (msg, timeStamp) => {
-    if (msg.kind === "note-on" && msg.pitch !== undefined && msg.velocity !== undefined) {
+    if (msg.kind === "all-notes-off") {
+      setLiveSustain(false, timeStamp);
+      for (const pitch of [...liveActivePitches]) liveNoteOff(pitch, timeStamp);
+      releaseAllLiveVoices();
+    } else if (msg.kind === "modWheel") liveModWheel = msg.value ?? 0;
+    else if (msg.kind === "aftertouch") livePressure = msg.value ?? 0;
+    else if (msg.kind === "note-on" && msg.pitch !== undefined && msg.velocity !== undefined) {
       liveNoteOn(msg.pitch, msg.velocity, timeStamp);
     } else if (msg.kind === "note-off" && msg.pitch !== undefined) {
       liveNoteOff(msg.pitch, timeStamp);
@@ -8351,6 +8580,7 @@ const webMidi = new WebMidiManager({
 
 async function startMidiRecording() {
   const tr = activeLiveTargetTrack();
+  if (tr?.kind === "chord") { status("Choose a MIDI track to record notes."); return; }
   if (!tr) {
     status("Add or select a MIDI or Drum track before recording MIDI.");
     return;
@@ -8478,6 +8708,8 @@ document.addEventListener("gtr-pluck-string", (ev: Event) => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    stopVocalSession();
+    if (fxViewMode === "vocal") render();
     releaseAllLiveVoices();
     if (pitchRequest) { cancelPitchRequest(); render(); }
   }
@@ -8955,7 +9187,8 @@ document.addEventListener("click", (e) => {
   }
   const fxViewBtn = el?.closest<HTMLButtonElement>("[data-act='fx-view-mode']");
   if (fxViewBtn) {
-    const nextView = fxViewBtn.dataset.fxView === "pedalboard" ? "pedalboard" : "rack";
+    const rawView = fxViewBtn.dataset.fxView;
+    const nextView: "rack" | "pedalboard" | "synth" | "sampler" | "vocal" = rawView === "pedalboard" ? "pedalboard" : rawView === "synth" ? "synth" : rawView === "sampler" ? "sampler" : rawView === "vocal" ? "vocal" : "rack";
     if (fxViewMode !== nextView) {
       fxViewMode = nextView;
       render();
@@ -9549,4 +9782,1174 @@ document.addEventListener("pointerdown", (e) => {
   window.addEventListener("pointerup", finish);
   window.addEventListener("pointercancel", finish);
   window.addEventListener("blur", finish);
+});
+
+// ─── Wave 07: Expressive Synthesizer Patch Editor Handlers ──────────────────
+function ensureTrackSynthPatch(t: Track): SynthPatch {
+  delete t.samplerPatch;
+  t.instrument = "synth";
+  if (!t.synthPatch) t.synthPatch = getDefaultSynthPatch();
+  return t.synthPatch;
+}
+
+function setSynthParamByPath(patch: SynthPatch, path: string, rawVal: string | boolean): void {
+  const num = typeof rawVal === "string" ? Number(rawVal) : NaN;
+  if (path.startsWith("ampEnv.")) {
+    const k = path.slice(7) as keyof SynthPatch["ampEnv"];
+    if (Number.isFinite(num)) patch.ampEnv[k] = num;
+    return;
+  }
+  if (path.startsWith("filterEnv.")) {
+    const k = path.slice(10) as keyof SynthPatch["filterEnv"];
+    if (Number.isFinite(num)) patch.filterEnv[k] = num;
+    return;
+  }
+  if (path.startsWith("lfo1.") || path.startsWith("lfo2.")) {
+    const lfo = path.startsWith("lfo1.") ? patch.lfo1 : patch.lfo2;
+    const k = path.slice(5);
+    if (k === "sync") lfo.sync = Boolean(rawVal);
+    else if (k === "retrigger") lfo.retrigger = Boolean(rawVal);
+    else if (k === "waveform" && typeof rawVal === "string") lfo.waveform = rawVal as SynthPatch["lfo1"]["waveform"];
+    else if (k === "syncDiv" && typeof rawVal === "string") lfo.syncDiv = rawVal as SynthPatch["lfo1"]["syncDiv"];
+    else if (k === "rateHz" && Number.isFinite(num)) lfo.rateHz = num;
+    else if (k === "delaySec" && Number.isFinite(num)) lfo.delaySec = num;
+    return;
+  }
+  const strKeys = new Set(["osc1Wave", "osc2Wave", "wtBank", "fmAlgorithm", "filterType", "voiceMode"]);
+  if (strKeys.has(path) && typeof rawVal === "string") {
+    (patch as unknown as Record<string, unknown>)[path] = rawVal;
+    return;
+  }
+  if (Number.isFinite(num)) {
+    const v = path === "maxPolyphony" || path === "unisonVoices" ? Math.round(num) : num;
+    (patch as unknown as Record<string, unknown>)[path] = v;
+  }
+}
+
+function refreshMacroReadoutsInPlace(editorEl: HTMLElement, patch: SynthPatch): void {
+  const explanations = explainSynthMacros(patch);
+  for (const exp of explanations) {
+    const out = editorEl.querySelector<HTMLOutputElement>(`[data-synth-macro-output="${exp.id}"]`);
+    if (out) out.textContent = String(exp.value);
+    const card = editorEl.querySelector<HTMLElement>(`[data-synth-macro-card="${exp.id}"]`);
+    const fill = card?.querySelector<HTMLElement>(".synth-macro-fill");
+    if (fill) {
+      const pct = Math.max(0, Math.min(100, exp.value));
+      fill.style.left = `${Math.min(50, pct)}%`;
+      fill.style.width = `${Math.abs(pct - 50)}%`;
+    }
+    for (const t of exp.targets) {
+      const pill = editorEl.querySelector<HTMLElement>(`[data-synth-macro-delta="${exp.id}:${t.param}"]`);
+      if (!pill) continue;
+      const valEl = pill.querySelector<HTMLElement>(".synth-macro-pill-val");
+      const dEl = pill.querySelector<HTMLElement>(".synth-macro-pill-delta");
+      if (valEl) valEl.textContent = t.formattedEffective;
+      if (dEl) {
+        dEl.textContent = t.formattedDelta;
+        dEl.classList.toggle("is-pos", t.delta > 0.0001);
+        dEl.classList.toggle("is-neg", t.delta < -0.0001);
+      }
+    }
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const el = e.target as Element | null;
+  const btn = el?.closest<HTMLButtonElement>("[data-act^='synth-']");
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const tid = btn.dataset.track || trackId;
+
+  if (act === "synth-create-track") {
+    const newId = makeId();
+    const newPatch = getDefaultSynthPatch();
+    change((p) => {
+      p.tracks.push({
+        id: newId,
+        name: "Expressive Synth",
+        kind: "midi",
+        instrument: "synth",
+        gainDb: -4,
+        pan: 0,
+        mute: false,
+        solo: false,
+        clips: [],
+        synthPatch: newPatch,
+      });
+    }, "Created Synth track");
+    trackId = newId;
+    fxViewMode = "synth";
+    render();
+    status("Created new Expressive Synth track.");
+    return;
+  }
+
+  if (act === "synth-section-tab") {
+    const sec = btn.dataset.synthSection as SynthEditorSection | undefined;
+    if (sec && sec !== synthEditorSection) {
+      synthEditorSection = sec;
+      render();
+      restoreFocusAfterRender(`[data-synth-tab-btn="${sec}"]`);
+    }
+    return;
+  }
+
+  if (act === "synth-set-mode" && tid) {
+    const mode = btn.dataset.synthMode as SynthEngineMode | undefined;
+    if (!mode) return;
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      sp.mode = mode;
+      sp.dirty = true;
+    }, `Switched synth engine to ${mode}`);
+    restoreFocusAfterRender(`[data-act="synth-set-mode"][data-synth-mode="${mode}"]`);
+    return;
+  }
+
+  if (act === "synth-macro-reset" && tid) {
+    const mid = btn.dataset.synthMacro as SynthMacroId | undefined;
+    if (!mid) return;
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      sp.macros[mid] = 50;
+      sp.dirty = true;
+    }, `Reset synth macro ${mid}`);
+    return;
+  }
+
+  if (act === "synth-macros-reset-all" && tid) {
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      sp.macros = createDefaultMacros();
+      sp.dirty = true;
+    }, "Reset all synth macros");
+    return;
+  }
+
+  if (act === "synth-harm-preset" && tid) {
+    const shape = btn.dataset.harmShape as "saw" | "square" | "odd" | "organ" | "bell" | "reset" | undefined;
+    if (!shape) return;
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      sp.additivePartials = harmonicShapePartials(shape);
+      sp.dirty = true;
+    }, `Applied additive shape ${shape}`);
+    return;
+  }
+
+  if (act === "synth-mod-add" && tid) {
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      if (sp.modMatrix.length < MAX_MOD_ROUTES) {
+        sp.modMatrix.push({
+          id: `mod-${Date.now().toString(36)}-${sp.modMatrix.length}`,
+          source: "lfo1",
+          dest: "filterCutoff",
+          depth: 0.25,
+        });
+        sp.dirty = true;
+      }
+    }, "Added synth modulation route");
+    return;
+  }
+
+  if (act === "synth-mod-reset" && tid) {
+    const idx = Number(btn.dataset.modRow);
+    if (!Number.isInteger(idx)) return;
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      if (sp.modMatrix[idx]) {
+        sp.modMatrix[idx] = { id: sp.modMatrix[idx].id, source: "none", dest: "none", depth: 0 };
+        sp.dirty = true;
+      }
+    }, `Reset modulation route ${idx + 1}`);
+    return;
+  }
+
+  if (act === "synth-mod-reset-all" && tid) {
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      sp.modMatrix = [];
+      sp.dirty = true;
+    }, "Cleared synth modulation matrix");
+    return;
+  }
+
+  if (act === "synth-save-patch" && tid) {
+    const tr = project.tracks.find((x) => x.id === tid);
+    if (!tr) return;
+    const basePatch = tr.synthPatch ?? getDefaultSynthPatch();
+    const suggested = basePatch.name.endsWith(" (Custom)") ? basePatch.name : `${basePatch.name} (Custom)`;
+    const entered = typeof window.prompt === "function" ? window.prompt("Save user synth patch as:", suggested) : suggested;
+    if (entered === null) return;
+    let saved: SynthPatch;
+    try {
+      saved = saveUserSynthPatch(basePatch, entered);
+    } catch {
+      status("Could not save this preset. Check available browser storage. Your track is unchanged.");
+      return;
+    }
+    editTrack(tid, (t) => {
+      ensureTrackSynthPatch(t);
+      t.synthPatch = cloneSynthPatch(saved);
+    }, `Saved synth patch "${saved.name}"`);
+    status(`Saved user synth patch "${saved.name}".`);
+    return;
+  }
+
+  if (act === "synth-revert-patch" && tid) {
+    const tr = project.tracks.find((x) => x.id === tid);
+    const presetId = tr?.synthPatch?.presetId;
+    const found = presetId ? findSynthPresetById(presetId) : getDefaultSynthPatch();
+    if (!found) {
+      status("The original preset is unavailable in this browser. Your track is unchanged.");
+      return;
+    }
+    editTrack(tid, (t) => {
+      ensureTrackSynthPatch(t);
+      t.synthPatch = cloneSynthPatch(found);
+    }, `Reverted synth patch to "${found.name}"`);
+    status(`Reverted patch to "${found.name}".`);
+    return;
+  }
+
+  if (act === "synth-dup-to-track" && tid) {
+    const src = project.tracks.find((x) => x.id === tid);
+    if (!src) return;
+    const newId = makeId();
+    const budget = checkPluginBudget(project.tracks, newId, src.plugins?.length ?? 0);
+    if (!budget.ok) { status(budget.message); return; }
+    change((p) => {
+      const copy: Track = structuredClone(src);
+      copy.id = newId;
+      copy.name = `${src.name.slice(0, 190)} Copy`;
+      copy.mute = true;
+      copy.solo = false;
+      ensureTrackSynthPatch(copy);
+      remapTrackPluginIdsForDuplicate(copy);
+      copy.clips = copy.clips.map((c) => ({ ...c, id: makeId() }));
+      p.tracks.push(copy);
+    }, `Duplicated synth track "${src.name}"`);
+    setSelection(newId, project.tracks.find(t => t.id === newId)?.clips[0]?.id);
+    render();
+    status(`Duplicated "${src.name}" with an independent patch. Unmute the copy to hear it in playback.`);
+    return;
+  }
+
+  if (act === "synth-audition" && tid) {
+    const tr = project.tracks.find((x) => x.id === tid);
+    const patch = cloneSynthPatch(tr?.synthPatch ?? getDefaultSynthPatch());
+    const s = ensureSink();
+    for (const h of synthAuditionHandles) { try { s.cancel(h); } catch { /* ignore */ } }
+    const handles: unknown[] = [];
+    synthAuditionHandles = handles;
+    void s.resume().then(() => {
+      if (handles !== synthAuditionHandles || !btn.isConnected) return;
+      const now = s.ctx.currentTime + 0.02;
+      const notes = patch.mode === "subtractive" && patch.osc1Semi <= -12
+        ? [36, 43, 48]
+        : [60, 64, 67, 72];
+      notes.forEach((pitch, idx) => {
+        const h = s.schedule(
+          {
+            kind: "note",
+            tick: idx * 240,
+            durationTicks: 360,
+            pitch,
+            velocity: 96,
+            trackId: "__synth_preview__",
+            instrument: "synth",
+            synthPatch: patch,
+            bpm: new TempoMap(project.tempoMap).bpmAt(tick()),
+            drum: false,
+            gainDb: -5,
+            pan: 0,
+          },
+          now + idx * 0.22,
+          0.35,
+        );
+        handles.push(h);
+      });
+    }).catch(() => status("Audition could not start. Check your audio output."));
+    status(`Auditioning synth patch "${patch.name}" (${patch.mode}).`);
+    return;
+  }
+});
+
+document.addEventListener("input", (e) => {
+  const target = e.target as HTMLInputElement | null;
+  if (!target) return;
+  const editorEl = target.closest<HTMLElement>("[data-synth-editor]");
+  if (!editorEl) return;
+  const tid = target.dataset.track || editorEl.dataset.track || trackId;
+  const tr = project.tracks.find((x) => x.id === tid);
+  if (!tr) return;
+
+  if (target.dataset.synthMacro) {
+    const mid = target.dataset.synthMacro as SynthMacroId;
+    const sp = cloneSynthPatch(tr.synthPatch ?? getDefaultSynthPatch());
+    sp.macros[mid] = Number(target.value);
+    sp.dirty = true;
+    refreshMacroReadoutsInPlace(editorEl, sp);
+    const dirtyEl = editorEl.querySelector<HTMLElement>("[data-synth-dirty]");
+    if (dirtyEl) { dirtyEl.dataset.synthDirty = "true"; dirtyEl.textContent = "Modified"; }
+    return;
+  }
+
+  if (target.dataset.synthHarmonic) {
+    const idx = Number(target.dataset.synthHarmonic) - 1;
+    const sp = cloneSynthPatch(tr.synthPatch ?? getDefaultSynthPatch());
+    if (idx >= 0 && idx < 16) {
+      sp.additivePartials[idx] = Number(target.value);
+      sp.dirty = true;
+      const svgHost = editorEl.querySelector<SVGSVGElement>("[data-synth-spectrum-svg]");
+      if (svgHost) svgHost.outerHTML = renderSynthSpectrumSvg(sp);
+    }
+    return;
+  }
+
+  if (target.dataset.synthModDepth !== undefined) {
+    const idx = Number(target.dataset.synthModDepth);
+    const sp = cloneSynthPatch(tr.synthPatch ?? getDefaultSynthPatch());
+    if (sp.modMatrix[idx]) {
+      const pct = Number(target.value);
+      sp.modMatrix[idx].depth = pct / 100;
+      sp.dirty = true;
+      const out = editorEl.querySelector<HTMLOutputElement>(`[data-synth-mod-depth-out="${idx}"]`);
+      if (out) out.textContent = `${pct >= 0 ? "+" : ""}${pct}%`;
+    }
+    return;
+  }
+
+  if (target.dataset.synthParam && target.type === "range") {
+    const path = target.dataset.synthParam;
+    const sp = cloneSynthPatch(tr.synthPatch ?? getDefaultSynthPatch());
+    setSynthParamByPath(sp, path, target.value);
+    sp.dirty = true;
+    const out = editorEl.querySelector<HTMLOutputElement>(`[data-synth-param-out="${CSS.escape(path)}"]`);
+    if (out) {
+      const n = Number(target.value);
+      if (path === "filterCutoff") out.textContent = `${Math.round(n)} Hz`;
+      else if (path.endsWith("Semi")) out.textContent = `${Math.round(n)} st`;
+      else if (path.endsWith("Cents") || path === "unisonDetune") out.textContent = `${Math.round(n)} ct`;
+      else if (path === "glideMs") out.textContent = `${Math.round(n)} ms`;
+      else if (path.endsWith("rateHz")) out.textContent = `${n.toFixed(2)} Hz`;
+      else if (path.endsWith("attack")) out.textContent = `${n.toFixed(3)} s`;
+      else if (path.endsWith("decay") || path.endsWith("release") || path.endsWith("delaySec") || path === "fmModDecay") out.textContent = `${n.toFixed(2)} s`;
+      else if (path === "filterQ" || path.startsWith("fmIndex")) out.textContent = n.toFixed(1);
+      else if (path.startsWith("fmRatio") || path.startsWith("additive")) out.textContent = n.toFixed(2);
+      else if (path === "maxPolyphony" || path === "unisonVoices") out.textContent = String(Math.round(n));
+      else out.textContent = `${Math.round(n * 100)}%`;
+    }
+    const svgHost = editorEl.querySelector<SVGSVGElement>("[data-synth-spectrum-svg]");
+    if (svgHost) svgHost.outerHTML = renderSynthSpectrumSvg(sp);
+  }
+});
+
+document.addEventListener("change", (e) => {
+  const target = e.target as HTMLInputElement | HTMLSelectElement | null;
+  if (!target) return;
+  const editorEl = target.closest<HTMLElement>("[data-synth-editor]");
+  if (!editorEl) return;
+  const tid = target.dataset.track || editorEl.dataset.track || trackId;
+  if (!tid) return;
+
+  if (target.hasAttribute("data-synth-preset-select")) {
+    const presetId = (target as HTMLSelectElement).value;
+    const loaded = findSynthPresetById(presetId);
+    if (!loaded) return;
+    editTrack(tid, (t) => {
+      ensureTrackSynthPatch(t);
+      t.synthPatch = cloneSynthPatch(loaded);
+    }, `Loaded synth preset "${loaded.name}"`);
+    status(`Loaded synth preset "${loaded.name}".`);
+    return;
+  }
+
+  const focusAttribute = Array.from(target.attributes).find(attr => attr.name.startsWith("data-synth-"));
+  if (focusAttribute) {
+    const { name, value } = focusAttribute;
+    queueMicrotask(() => restoreFocusAfterRender(`[data-synth-editor] ${target.tagName}[${name}="${CSS.escape(value)}"]`));
+  }
+  if (target.dataset.synthMacro) {
+    const mid = target.dataset.synthMacro as SynthMacroId;
+    const val = Number(target.value);
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      sp.macros[mid] = val;
+      sp.dirty = true;
+    }, `Adjusted synth macro ${mid}`);
+    return;
+  }
+
+  if (target.dataset.synthHarmonic) {
+    const idx = Number(target.dataset.synthHarmonic) - 1;
+    const val = Number(target.value);
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      if (idx >= 0 && idx < 16) {
+        sp.additivePartials[idx] = val;
+        sp.dirty = true;
+      }
+    }, `Adjusted additive harmonic ${idx + 1}`);
+    return;
+  }
+
+  if (target.dataset.synthModSource !== undefined) {
+    const idx = Number(target.dataset.synthModSource);
+    const val = (target as HTMLSelectElement).value as ModSource;
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      if (sp.modMatrix[idx]) { sp.modMatrix[idx].source = val; sp.dirty = true; }
+    }, `Updated mod route ${idx + 1} source`);
+    return;
+  }
+
+  if (target.dataset.synthModDest !== undefined) {
+    const idx = Number(target.dataset.synthModDest);
+    const val = (target as HTMLSelectElement).value as ModDestination;
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      if (sp.modMatrix[idx]) { sp.modMatrix[idx].dest = val; sp.dirty = true; }
+    }, `Updated mod route ${idx + 1} destination`);
+    return;
+  }
+
+  if (target.dataset.synthModDepth !== undefined) {
+    const idx = Number(target.dataset.synthModDepth);
+    const val = Number(target.value) / 100;
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      if (sp.modMatrix[idx]) { sp.modMatrix[idx].depth = val; sp.dirty = true; }
+    }, `Updated mod route ${idx + 1} depth`);
+    return;
+  }
+
+  if (target.dataset.synthParam) {
+    const path = target.dataset.synthParam;
+    const rawVal = target instanceof HTMLInputElement && target.type === "checkbox" ? target.checked : target.value;
+    editTrack(tid, (t) => {
+      const sp = ensureTrackSynthPatch(t);
+      setSynthParamByPath(sp, path, rawVal);
+      sp.dirty = true;
+    }, `Updated synth ${path}`);
+  }
+});
+
+
+/* ===== Wave 08: Local Sampler & Multisample Library Event Handlers ===== */
+import { createSampleBuffer, prepareSamplerAudio } from "./recording.ts";
+import { MAX_SAMPLE_BYTES, MAX_SAMPLER_PATCH_BYTES, MAX_SAMPLER_PCM_BYTES, validateSamplerPatch } from "../audio/samplerEngine.ts";
+import { editSamplerField, renderSamplerWaveformSvg } from "./samplerUi.ts";
+
+
+function samplerPeaks(buffer: AudioBuffer) {
+  const peaks = computeWaveformPeaks(buffer.getChannelData(0), 2048);
+  if (buffer.numberOfChannels < 2) return peaks;
+  const right = computeWaveformPeaks(buffer.getChannelData(1), 2048);
+  return peaks.map((peak, i) => Math.max(peak, right[i]));
+}
+
+async function hydrateSamplerTrackAssets(tr: Track | undefined): Promise<void> {
+  if (!tr?.samplerPatch) return;
+  const before = project;
+  const current = () => before === project;
+  try {
+    const { missing } = await prepareSamplerAudio(project, db, current);
+    if (!current()) return;
+    let changed = false;
+    for (const z of tr.samplerPatch.zones) {
+      if (isDemoSampleAssetId(z.assetId)) continue;
+      const buffer = samples.get(z.assetId);
+      if (!buffer || missing.has(z.assetId)) {
+        if (!samplerMissingAssets.has(z.assetId)) changed = true;
+        samplerMissingAssets.add(z.assetId);
+        samplerPeaksCache.delete(z.assetId);
+      } else {
+        if (samplerMissingAssets.delete(z.assetId)) changed = true;
+        if (!samplerPeaksCache.has(z.assetId)) {
+          samplerPeaksCache.set(z.assetId, samplerPeaks(buffer));
+          changed = true;
+        }
+      }
+    }
+    if (changed && fxViewMode === "sampler" && tr.id === trackId) render();
+  } catch (error) { if (current()) fail(error); }
+}
+
+function commitSampler(tid: string, patch: SamplerPatch, message: string) {
+  const checked = validateSamplerPatch(patch);
+  if (!checked.ok || !checked.value) throw Error(checked.errors[0] || "Invalid sampler patch.");
+  const prior = project.tracks.find(t => t.id === tid)?.samplerPatch;
+  editTrack(tid, t => {
+    delete t.synthPatch;
+    t.samplerPatch = checked.value;
+    t.instrument = "piano";
+  }, message);
+  // Undo retains IDs, not decoded audio. Never discard a shared clip or zone.
+  const keep = new Set(project.tracks.flatMap(t => [
+    ...(t.samplerPatch?.zones ?? []).map(z => z.assetId),
+    ...t.clips.flatMap(c => c.kind === "audio" ? [c.audioId] : []),
+  ]));
+  for (const z of prior?.zones ?? []) {
+    if (keep.has(z.assetId)) continue;
+    samples.delete(z.assetId);
+    samplerPeaksCache.delete(z.assetId);
+    samplerClippedAssets.delete(z.assetId);
+    samplerMissingAssets.delete(z.assetId);
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const el = e.target as Element | null;
+  if (el?.closest('[data-act="midi-panic"],[data-act="stop"]')) {
+    previewRevision++;
+    samplerPreview?.sink.cancel(samplerPreview.handle);
+    samplerPreview = undefined;
+  }
+  const fxTab = el?.closest<HTMLButtonElement>("[data-act='fx-view-mode'][data-fx-view='sampler']");
+  if (fxTab) {
+    void hydrateSamplerTrackAssets(track());
+  }
+  const btn = el?.closest<HTMLButtonElement>("[data-act^='sampler-']");
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const tid = btn.dataset.track || trackId;
+
+  if (act === "sampler-create-track") {
+    const newId = makeId();
+    const demo = createDemoMultisamplePatch();
+    change((p) => {
+      p.tracks.push({
+        id: newId,
+        name: "Local Sampler",
+        kind: "midi",
+        instrument: "piano",
+        gainDb: -3,
+        pan: 0,
+        mute: false,
+        solo: false,
+        clips: [],
+        samplerPatch: demo,
+      });
+    }, "Created Local Sampler track");
+    trackId = newId;
+    samplerSelectedZoneId = demo.zones[0]?.id ?? null;
+    fxViewMode = "sampler";
+    render();
+    status("Created new Local Sampler track with Studio Felt Keys (Demo).");
+    return;
+  }
+
+  if (act === "sampler-abort") {
+    sampleImport?.abort();
+    return;
+  }
+  if (!tid) return;
+  const source = project.tracks.find(t => t.id === tid);
+  if (!source) return;
+  const bank = cloneSamplerPatch(source.samplerPatch ?? createEmptySamplerPatch());
+  const selected = bank.zones.find(z => z.id === samplerSelectedZoneId) ?? bank.zones[0];
+  try {
+    if (act === "sampler-load-demo" || act === "sampler-new") {
+      const next = act === "sampler-load-demo" ? createDemoMultisamplePatch() : createEmptySamplerPatch();
+      samplerSelectedZoneId = next.zones[0]?.id ?? null;
+      commitSampler(tid, next, `Loaded ${next.name} · ${next.zones.length} zones`);
+      return;
+    }
+    if (act === "sampler-export") {
+      download(fileName(bank.name) + ".sampler.json", JSON.stringify(bank));
+      status("Saved preset references. Back up .pocket for a copy with the audio.");
+      return;
+    }
+    if (selected && (act === "sampler-copy-zone" || act === "sampler-remove-zone")) {
+      const copy = act === "sampler-copy-zone";
+      if (copy) {
+        const id = makeId();
+        bank.zones.push({ ...selected, id, name: ((selected.name || "Zone") + " copy").slice(0, 120) });
+        samplerSelectedZoneId = id;
+      } else {
+        bank.zones = bank.zones.filter(z => z !== selected);
+        samplerSelectedZoneId = bank.zones[0]?.id ?? null;
+      }
+      bank.dirty = true;
+      commitSampler(tid, bank, copy ? "Copied zone" : "Removed zone");
+      return;
+    }
+  } catch (err) { fail(err); return; }
+
+  if (act === "sampler-select-zone") {
+    const zid = btn.dataset.zoneId ?? null;
+    if (zid && samplerSelectedZoneId !== zid) {
+      samplerSelectedZoneId = zid;
+      render();
+    }
+    return;
+  }
+
+  if (act === "sampler-dup-to-track" && tid) {
+    const src = project.tracks.find((x) => x.id === tid);
+    if (!src?.samplerPatch) return;
+    const newId = makeId();
+    const cloned = cloneSamplerPatch(src.samplerPatch);
+    change((p) => {
+      p.tracks.push({
+        id: newId,
+        name: `${src.name} Sampler Copy`,
+        kind: "midi",
+        instrument: src.instrument,
+        gainDb: src.gainDb,
+        pan: src.pan,
+        mute: false,
+        solo: false,
+        clips: [],
+        samplerPatch: cloned,
+      });
+    }, "Duplicated sampler patch to new track");
+    trackId = newId;
+    fxViewMode = "sampler";
+    render();
+    status("Duplicated sampler patch to a new track.");
+    return;
+  }
+
+  if (act !== "sampler-audition" && act !== "sampler-key-audition") return;
+  if (!selected) return status("Load the Demo Bank or import a WAV first.");
+  const zoneOnly = act === "sampler-audition";
+  const pitch = zoneOnly ? selected.rootKey : Number(btn.dataset.midi);
+  const velocity = zoneOnly ? Math.round((selected.velMin + selected.velMax) / 2) : samplerVelocity;
+  if (zoneOnly) {
+    bank.zones = [{ ...selected, enabled: true, lowKey: 0, highKey: 127 }];
+  }
+  const eligible = bank.zones.filter(z => z.enabled && z.lowKey <= pitch && pitch <= z.highKey &&
+    z.velMin <= velocity && velocity <= z.velMax);
+  if (!eligible.length) return status("No zone mapped to this key and velocity.");
+  const rev = ++previewRevision;
+  const s = ensureSink();
+  void s.resume().then(async () => {
+    await hydrateSamplerTrackAssets(source);
+    if (rev !== previewRevision || track() !== source) return;
+    if (eligible.some(z => samplerMissingAssets.has(z.assetId))) return status("Relink the WAV to audition this zone.", true);
+    samplerPreview?.sink.cancel(samplerPreview.handle);
+    const handle = s.schedule({
+      kind: "note", tick: 0, durationTicks: 480, drum: false,
+      pitch, velocity, trackId: source.id, instrument: source.instrument,
+      gainDb: source.gainDb, pan: source.pan, fx: source.fx, samplerPatch: bank,
+    }, s.now() + 0.01, 0.85);
+    samplerPreview = { sink: s, handle };
+    status(`Auditioning ${midiNoteLabel(pitch)} · velocity ${velocity}.`);
+  }).catch(fail);
+});
+
+document.addEventListener("input", e => {
+  const input = e.target;
+  if (!(input instanceof HTMLInputElement)) return;
+  if (input.hasAttribute("data-sampler-velocity")) {
+    samplerVelocity = input.valueAsNumber;
+    if (input.nextElementSibling) input.nextElementSibling.textContent = input.value;
+  }
+  if (!input.hasAttribute("data-sampler-zoom")) return;
+  samplerZoom = input.valueAsNumber;
+  const wrap = input.closest("[data-sampler-waveform-wrap]");
+  const out = wrap?.querySelector("output");
+  if (out) out.textContent = `${samplerZoom}×`;
+  const zones = track()?.samplerPatch?.zones ?? [];
+  const z = zones.find(z => z.id === samplerSelectedZoneId) ?? zones[0];
+  const scroll = wrap?.querySelector(".sampler-wave-scroll");
+  if (z && scroll) scroll.innerHTML = renderSamplerWaveformSvg(z, samplerZoom, samplerPeaksCache.get(z.assetId));
+});
+
+async function importSamplerFile(file: File, tid: string, zoneId?: string, preset = false) {
+  sampleImport?.abort();
+  const op = sampleImport = new AbortController();
+  const before = project;
+  const current = () => !op.signal.aborted && project === before && trackId === tid;
+  const check = () => { if (!current()) throw Error("Sample import cancelled."); };
+  const button = document.querySelector<HTMLButtonElement>('[data-act="sampler-abort"]');
+  if (button) button.style.display = "inline-flex";
+  let uncommitted: string | undefined;
+  const store = db;
+  try {
+    const source = project.tracks.find(t => t.id === tid);
+    if (!source || source.kind === "audio" || source.kind === "drum") throw Error("Choose a MIDI or chord track.");
+    if (preset) {
+      if (file.size > MAX_SAMPLER_PATCH_BYTES) throw Error("Preset exceeds 64 KiB.");
+      const result = validateSamplerPatch(JSON.parse(await file.text()));
+      check();
+      if (!result.ok || !result.value) throw Error("Invalid sampler preset.");
+      const proposed = structuredClone(project);
+      proposed.tracks.find(t => t.id === tid)!.samplerPatch = result.value;
+      await prepareSamplerAudio(proposed, store, current);
+      check();
+      samplerSelectedZoneId = result.value.zones[0]?.id ?? null;
+      commitSampler(tid, result.value, "Loaded sampler preset");
+      await hydrateSamplerTrackAssets(track());
+      return;
+    }
+    if (!store) throw Error("Browser storage is unavailable. Sample not imported.");
+    if (file.size > MAX_SAMPLE_BYTES) throw Error("WAV exceeds 16 MiB.");
+    const patch = cloneSamplerPatch(source.samplerPatch ?? createEmptySamplerPatch());
+    const link = patch.zones.find(z => z.id === zoneId);
+    if (zoneId && !link) throw Error("Choose the zone to relink.");
+    const bytes = await file.arrayBuffer();
+    check();
+    const result = await decodeAndValidateSampleWav(bytes, op.signal);
+    check();
+    if (!result.ok) throw Error(result.error);
+    const wav = result.value;
+    const assetId = crypto.randomUUID();
+    const name = file.name.replace(/\.wav$/i, "").slice(0, 48) || "Local WAV";
+    const ref = { assetId, name, sha256: wav.sha256, clipped: wav.clippedSamples > 0 };
+    const id = link?.id ?? makeId();
+    if (link) {
+      Object.assign(link, ref);
+    } else {
+      patch.zones.push({
+        ...ref, id, enabled: true, pan: 0, lowKey: 36, highKey: 84, rootKey: 60,
+        velMin: 1, velMax: 127, rrGroup: 0, chokeGroup: 0, startFrac: 0, endFrac: 1,
+        loopEnabled: false, loopStartFrac: 0.15, loopEndFrac: 0.85, loopCrossfadeMs: 12,
+        reverse: false, triggerMode: "note", tuneCents: 0, gainDb: 0,
+      });
+    }
+    patch.dirty = true;
+    const valid = validateSamplerPatch(patch);
+    if (!valid.ok) throw Error(valid.errors[0]);
+    const next = structuredClone(project);
+    next.tracks.find(t => t.id === tid)!.samplerPatch = patch;
+    // Account for shared WAVs only once, including zones on other tracks.
+    const used = await prepareSamplerAudio(next, store, current, assetId);
+    check();
+    if (used.bytes + wav.frameCount * wav.channelCount * 4 > MAX_SAMPLER_PCM_BYTES)
+      throw Error("Sampler would exceed 96 MiB of decoded audio. Use a shorter WAV.");
+    const buffer = createSampleBuffer(wav);
+    const peaks = samplerPeaks(buffer);
+    await store.putAudio(assetId, bytes, "audio/wav");
+    uncommitted = assetId;
+    check();
+    samples.set(assetId, buffer);
+    samplerPeaksCache.set(assetId, peaks);
+    samplerSelectedZoneId = id;
+    commitSampler(tid, patch, `${link ? "Relinked" : "Imported"} ${name} · ${wav.sampleRate} Hz · ${wav.durationSec.toFixed(2)} s`);
+    uncommitted = undefined;
+  } catch (err) {
+    if (op === sampleImport && before === project) {
+      if (err instanceof DOMException && err.name === "QuotaExceededError") fail("Browser storage full. Free space and try again.");
+      else fail(err);
+    }
+  } finally {
+    if (op === sampleImport) {
+      sampleImport = undefined;
+      if (button) button.style.display = "none";
+    }
+    if (uncommitted) {
+      samples.delete(uncommitted);
+      samplerPeaksCache.delete(uncommitted);
+      await store?.deleteAudioIfUnreferenced(uncommitted).catch(() => false);
+    }
+  }
+}
+
+document.addEventListener("change", e => {
+  const input = e.target;
+  if (!(input instanceof HTMLInputElement)) return;
+  const editor = input.closest<HTMLElement>("[data-sampler-editor]");
+  const tid = editor?.dataset.track;
+  if (!tid) return;
+  if (input.type === "file") {
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) void importSamplerFile(file, tid, input.dataset.zoneId, input.hasAttribute("data-sampler-preset-input"));
+  } else if (input.dataset.samplerZoneParam || input.dataset.samplerPatchParam) {
+    try {
+      if (!input.checkValidity() || !input.value.trim()) throw Error("Enter a valid sampler setting.");
+      const patch = cloneSamplerPatch(track()?.samplerPatch ?? createEmptySamplerPatch());
+      editSamplerField(patch, input);
+      commitSampler(tid, patch, "Edited sampler");
+    } catch (err) { render(); fail(err); }
+    if (input.id) document.getElementById(input.id)?.focus({ preventScroll: true });
+  }
+});
+
+for (const name of ["dragover", "drop"] as const) document.addEventListener(name, e => {
+  const editor = (e.target as Element)?.closest<HTMLElement>("[data-sampler-editor]");
+  if (!editor?.dataset.track || !e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault();
+  if (name !== "drop") return;
+  if (e.dataTransfer.files.length !== 1) return status("Drop one WAV at a time.", true);
+  void importSamplerFile(e.dataTransfer.files[0], editor.dataset.track);
+});
+
+/* ===== Wave 09: Singer-First Vocal Production Suite Event Handlers ===== */
+function ensureTrackVocalSuite(tr: Track): VocalSuiteSettings {
+  if (!tr.vocalSuite) {
+    tr.vocalSuite = createDefaultVocalSuiteSettings();
+  }
+  return tr.vocalSuite;
+}
+
+function collectProjectChordSpans(): HarmonyChordSpan[] {
+  const tm = new TempoMap(project.tempoMap);
+  const spans: HarmonyChordSpan[] = [];
+  for (const t of project.tracks) {
+    for (const c of t.clips) {
+      if (c.kind !== "chord") continue;
+      for (const ch of c.chords) {
+        const startTick = c.startTick + ch.tick;
+        const endTick = startTick + ch.durationTicks;
+        spans.push({
+          startSec: tm.tickToSeconds(startTick),
+          endSec: tm.tickToSeconds(endTick),
+          symbol: ch.symbol,
+          key: c.vocalKey?.root ?? project.key,
+          mode: c.vocalKey?.mode ?? project.mode,
+        });
+      }
+    }
+  }
+  return spans;
+}
+
+import { computeMatchedLevelBypassGain } from "../audio/vocalEffectsEngine.ts";
+
+function vocalSettings(tr: Track) {
+  const vs = structuredClone(tr.vocalSuite ?? createDefaultVocalSuiteSettings());
+  for (const target of ["room", "delay"] as const) {
+    const level = tr.sends?.find(s => s.target === target)?.level ?? 0;
+    vs[target === "room" ? "reverbSendDb" : "delaySendDb"] = level > 0 ? Math.max(-60, 20 * Math.log10(level / 100)) : -60;
+  }
+  const source = vocalSource(tr, clipId);
+  const frames = source?.vocalOverrides?.frames ?? [];
+  vs.pitchCorrection.overrides = Object.fromEntries(frames.map(i => [i, true]));
+  return vs;
+}
+
+function traceKey(tr: Track) {
+  const v = vocalSettings(tr);
+  return JSON.stringify([project.id, tr.id, vocalSource(tr, clipId), v.targetMode, v.manualScaleRoot,
+    v.manualScaleMode, project.tempoMap, project.key, project.mode, collectProjectChordSpans()]);
+}
+
+function stopVocalPreview() {
+  vocalAnalysisSignal?.abort();
+  vocalAnalysisSignal = null;
+  vocalPreview?.stop();
+  vocalPreview?.disconnect();
+  vocalPreview = undefined;
+}
+
+function closeVocalInput() {
+  const input = vocalInput;
+  vocalInput = undefined;
+  vocalMonitorActive = false;
+  input?.close();
+}
+
+function stopVocalSession() {
+  stopVocalPreview();
+  closeVocalInput();
+  vocalOwner = "";
+}
+
+async function toggleVocalInput(tr: Track) {
+  if (vocalInput) { closeVocalInput(); render(); status("Vocal monitor off."); return; }
+  if (vocalConsent !== tr.id || pitchRequest || isAudioRecordingActive() || document.querySelector("#record-dialog[open]")) {
+    status("Grant local consent and stop other microphone sessions first.");
+    return;
+  }
+  stopPitchCoach();
+  vocalOwner = tr.id;
+  vocalMicError = null;
+  const current = vocalInput = new LiveInputSession({
+    buildFxChain: ctx => buildRigMonitorChain(ctx, {}, track(), new TempoMap(project.tempoMap).bpmAt(tick())),
+    onInputEnded: () => {
+      if (vocalInput !== current) return;
+      closeVocalInput();
+      vocalMicError = { code: "input-lost", message: "Input disconnected. Reconnect and enable monitoring again." };
+      render();
+    },
+  });
+  status("Waiting for microphone access…");
+  try {
+    await current.open({ mode: "microphone", gainDb: 0, monitor: "off", monitorGainDb: -18, unprocessed: true });
+    if (vocalInput !== current) return;
+    current.setMonitor("fx");
+    vocalMonitorActive = true;
+    status("Headphone monitor on at −18 dB. Only the rack is monitored.");
+  } catch (err) {
+    if (vocalInput !== current) return;
+    closeVocalInput();
+    const info = classifyInputError(err);
+    vocalMicError = { code: info.code === "denied" ? "denied" : "unavailable", message: info.message };
+    status(info.message, true);
+  }
+  render();
+}
+
+async function previewVocal(tr: Track, audio: AudioBuffer, dry: Float32Array | undefined, signal: AbortSignal) {
+  const sink = ensureSink();
+  const ctx = new OfflineAudioContext(2, audio.length + Math.round(audio.sampleRate * 1.5), audio.sampleRate);
+  const rack = new WebAudioSink(ctx);
+  let wet: AudioBuffer;
+  try {
+    const solo: Track = { ...tr, mute: false, solo: false, gainDb: 0, outputBus: "master", pan: 0 };
+    rack.syncProject({ ...project, tracks: [solo], mixer: defaultProjectMixer() }, new TempoMap(project.tempoMap).bpmAt(vocalSource(tr, clipId)?.startTick ?? 0));
+    const src = ctx.createBufferSource();
+    src.buffer = audio;
+    src.connect(rack.graph.ensureTrackChannel(tr.id).input);
+    src.start();
+    wet = await ctx.startRendering();
+  } finally { rack.dispose(); }
+  signal.throwIfAborted();
+  const source = vocalPreview = sink.ctx.createBufferSource();
+  const gain = sink.ctx.createGain();
+  gain.gain.value = 0.7;
+  if (dry) {
+    const buf = sink.ctx.createBuffer(1, dry.length, audio.sampleRate);
+    buf.getChannelData(0).set(dry);
+    if (vocalSettings(tr).matchedLevelBypass) {
+      gain.gain.value *= computeMatchedLevelBypassGain(dry, wet.getChannelData(0), wet.getChannelData(1));
+    }
+    source.buffer = buf;
+  } else source.buffer = wet;
+  source.connect(gain).connect(sink.ctx.destination);
+  source.onended = () => {
+    source.disconnect();
+    gain.disconnect();
+    if (vocalPreview === source) vocalPreview = undefined;
+  };
+  source.start();
+}
+
+async function runVocalAction(tr: Track, action: string) {
+  const clip = vocalSource(tr, clipId);
+  if (!clip) throw Error("Record or import a vocal and select its audio track first.");
+  const vs = vocalSettings(tr);
+  const harmony = action.includes("harmony");
+  const print = action.startsWith("vocal-render");
+  const dry = action === "vocal-audition-dry";
+  const analyze = action === "vocal-analyze";
+  if (harmony && (!vs.harmony.enabled || vs.harmony.muted)) throw Error("Enable and unmute harmony first.");
+  if (print && !db) throw Error("Local storage is unavailable. No take was created.");
+  stopAudition();
+  if (!analyze && !print && transport?.state === "playing") transport.pause();
+  const job = vocalAnalysisSignal = new AbortController();
+  const { signal } = job;
+  const snapshot = project;
+  const key = traceKey(tr);
+  vocalOwner = tr.id;
+  const check = () => {
+    signal.throwIfAborted();
+    if (snapshot !== project || trackId !== tr.id || traceKey(tr) !== key) throw Error("Selection changed. Try the current clip again.");
+  };
+  status(analyze ? "Analyzing this clip… Stop cancels." : "Preparing vocal audio… Stop cancels.");
+  if (!print && !analyze) await ensureSink().resume();
+  if (!samples.has(clip.audioId)) await prepareAudio({ ...project, tracks: [tr] }, db, true);
+  check();
+  const raw = samples.get(clip.audioId);
+  if (!raw) throw Error("The selected take is missing. Restore its audio from a backup.");
+  const mono = cropVocal(clip, raw, new TempoMap(project.tempoMap));
+  const reference = dry ? mono.slice() : undefined;
+  const { tempoMap, key: root, mode } = project;
+  const result = await runVocalJob({
+    action: analyze ? "analyze" : harmony ? "harmony" : "lead", mono, sampleRate: raw.sampleRate,
+    song: { tempoMap, key: root, mode }, settings: vs, startTick: clip.startTick,
+    chords: project.tracks.flatMap(t => t.clips.filter(c => c.kind === "chord")), spans: collectProjectChordSpans(),
+  }, signal);
+  check();
+  if (vocalTraceKey !== key) vocalSelectedFrame = null;
+  vocalTraceKey = key;
+  vocalTraceByTrack.clear();
+  vocalTraceByTrack.set(tr.id, result.trace);
+  if (!result.channels) {
+    render();
+    status(`Analyzed ${result.trace.frames.length} pitch frames from the selected take.`);
+    return;
+  }
+  const channels = result.channels;
+  const buffer = new AudioBuffer({ length: channels[0].length, sampleRate: raw.sampleRate, numberOfChannels: channels.length });
+  channels.forEach((channel, index) => buffer.getChannelData(index).set(channel));
+  if (!print) {
+    await previewVocal(tr, buffer, reference, signal);
+    check();
+    render();
+    status(dry ? "Playing dry vocal." : "Playing edited vocal · " + result.summary);
+    return;
+  }
+  const newAudioId = makeId();
+  const newTrackId = makeId();
+  const label = tr.name.slice(0, 165) + (harmony ? " · Harmony " + vs.harmony.interval : " · Lead take");
+  const take: Track = {
+    id: newTrackId, name: label, kind: "audio", instrument: "vocal",
+    mute: !harmony, solo: false, gainDb: tr.gainDb, pan: tr.pan,
+    plugins: structuredClone(tr.plugins), fx: structuredClone(tr.fx), fxBypass: tr.fxBypass,
+    sends: structuredClone(tr.sends), inputTrimDb: tr.inputTrimDb,
+    clips: [{
+      kind: "audio", id: makeId(), audioId: newAudioId, startTick: clip.startTick, lengthTicks: clip.lengthTicks,
+      offsetSeconds: 0, sourceDurationSeconds: buffer.duration, takeId: makeId(), parentTrackId: tr.id,
+      fadeInMs: clip.fadeInMs, fadeOutMs: clip.fadeOutMs, fadeCurve: clip.fadeCurve,
+    }],
+  };
+  remapTrackPluginIdsForDuplicate(take);
+  const budget = checkPluginBudget(project.tracks, newTrackId, take.plugins?.length ?? 0);
+  if (!budget.ok) throw Error(budget.message);
+  const next = parseProject({ ...project, tracks: [...project.tracks, take] });
+  await db!.putAudio(newAudioId, encodeWav(channels, raw.sampleRate), "audio/wav");
+  try {
+    check();
+    samples.set(newAudioId, buffer);
+    replace(next, "Rendered " + label);
+  } catch (err) {
+    samples.delete(newAudioId);
+    await db!.deleteAudioIfUnreferenced(newAudioId);
+    throw err;
+  }
+  const text = result.summary + (harmony ? " · Separate harmony track" : " · Lead track starts muted for comparison");
+  vocalLastRenderByTrack.set(tr.id, text);
+  render();
+  status(text);
+}
+
+function vocalFailure(error: unknown) {
+  if (!(error instanceof DOMException && error.name === "AbortError")) fail(error);
+}
+
+document.addEventListener("click", (e) => {
+  const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-act^='vocal-']");
+  const act = btn?.dataset.act;
+  const tr = track();
+  if (!btn || !act || !tr) return;
+  try {
+    if (act === "vocal-stop") {
+      stopVocalSession();
+      vocalConsent = "";
+      render();
+      status("Vocal monitoring, preview and processing stopped.");
+    } else if (act === "vocal-monitor-toggle" || act === "vocal-mic-retry") {
+      void toggleVocalInput(tr).catch(vocalFailure);
+    } else if (act === "vocal-mark-intentional") {
+      const idx = Number(btn.dataset.frameIndex);
+      const source = vocalSource(tr, clipId);
+      if (!source || !Number.isInteger(idx) || !vocalTraceByTrack.get(tr.id)?.frames[idx]) return;
+      editTrack(tr.id, t => {
+        const c = vocalSource(t, source.id)!;
+        const frames = new Set(c.vocalOverrides?.frames);
+        if (frames.has(idx)) frames.delete(idx); else frames.add(idx);
+        c.vocalOverrides = { offset: c.offsetSeconds, frames: [...frames] };
+      }, "Updated intentional pitch");
+      vocalTraceKey = traceKey(track()!);
+      vocalSelectedFrame = idx;
+      render();
+    } else if (act === "vocal-chain-preset") {
+      const id = btn.dataset.vocalPreset as VocalChainPresetId;
+      const preset = VOCAL_CHAIN_PRESETS[id];
+      if (!preset) return;
+      const slots = instantiateVocalChainPlugins(id, makeId());
+      const budget = checkPluginBudget(project.tracks, tr.id, slots.length - (tr.plugins?.length ?? 0));
+      if (!budget.ok) throw Error(budget.message);
+      if ((tr.plugins?.some(d => !insertDefinition(d)) || tr.automation?.some(l => l.param.startsWith("plugin:"))) &&
+          !confirm("Replace existing inserts and their automation with this vocal chain? You can undo this change.")) return;
+      stopVocalSession();
+      editTrack(tr.id, t => {
+        const settings = ensureTrackVocalSuite(t);
+        settings.chainPreset = id;
+        settings.breathAttenuationDb = preset.breathAttenuationDb;
+        settings.delaySendDb = preset.delaySendDb;
+        settings.reverbSendDb = preset.reverbSendDb;
+        t.sends = vocalSends(settings);
+        t.plugins = slots;
+        t.fxBypass = false;
+        if (t.automation) t.automation = t.automation.filter(l => !l.param.startsWith("plugin:"));
+      }, "Loaded " + preset.label + " inserts and sends");
+    } else if (["vocal-analyze", "vocal-render-corrected", "vocal-render-harmony", "vocal-harmony-audition", "vocal-audition-dry", "vocal-audition-processed"].includes(act)) {
+      void runVocalAction(tr, act).catch(vocalFailure);
+    }
+  } catch (err) { vocalFailure(err); }
+});
+
+document.addEventListener("input", e => {
+  const el = e.target as HTMLInputElement;
+  const suite = el.closest("[data-vocal-suite]");
+  if (!suite || el.type !== "range") return;
+  const attr = ["corr", "chain", "doubler", "harmony"].find(k => el.hasAttribute("data-vocal-" + k));
+  if (!attr) return;
+  const key = el.getAttribute("data-vocal-" + attr);
+  const out = suite.querySelector("output[data-vocal-" + attr + "-out='" + key + "']");
+  if (!out || !key) return;
+  const v = el.valueAsNumber;
+  out.textContent = key === "amount" ? v + "%" : ["mix", "stereoSpread"].includes(key) ? Math.round(v * 100) + "%"
+    : key.endsWith("Ms") ? v + " ms" : key.endsWith("Cents") ? v + " ct" : key.endsWith("Db") ? v + " dB" : v + " st";
+});
+
+document.addEventListener("change", e => {
+  const el = e.target as HTMLInputElement;
+  const tr = track();
+  if (!el.closest("[data-vocal-suite]") || !tr) return;
+  const d = el.dataset;
+  const value = el.value;
+  const n = Number(value);
+  const flag = el.checked;
+  if ("vocalMicConsent" in d) {
+    if (!flag) closeVocalInput();
+    vocalConsent = flag ? tr.id : "";
+    vocalMicError = null;
+    render();
+    return;
+  }
+  if ("vocalClip" in d) {
+    stopVocalPreview();
+    vocalSelectedFrame = null;
+    vocalLastRenderByTrack.delete(tr.id);
+    setSelection(tr.id, value);
+    render();
+    return;
+  }
+  if ("vocalFrame" in d) {
+    vocalSelectedFrame = n;
+    render();
+    restoreFocusAfterRender("[data-vocal-frame]");
+    return;
+  }
+  if (d.vocalRegion) {
+    stopVocalPreview();
+    change(p => {
+      const chord = p.tracks.flatMap(t => t.clips).find(c => c.id === d.vocalRegion);
+      if (chord?.kind !== "chord") return;
+      const [root, mode] = value.split(" ");
+      if (!root) delete chord.vocalKey;
+      else chord.vocalKey = { root, mode: mode === "minor" ? "minor" : "major" };
+    }, "Changed vocal key for chord clip");
+    const details = document.querySelector<HTMLDetailsElement>(".vocal-regions");
+    if (details) details.open = true;
+    restoreFocusAfterRender(`[data-vocal-region="${CSS.escape(d.vocalRegion)}"]`);
+    return;
+  }
+  const attr = Array.from(el.attributes).find(a => a.name.startsWith("data-vocal-"));
+  if (!attr) return;
+  stopVocalPreview();
+  try {
+    editTrack(tr.id, t => {
+      const vs = ensureTrackVocalSuite(t);
+      if ("vocalTargetMode" in d) vs.targetMode = value as VocalPitchTargetMode;
+      if ("vocalScaleRoot" in d) vs.manualScaleRoot = value;
+      if ("vocalScaleMode" in d) vs.manualScaleMode = value === "minor" ? "minor" : "major";
+      if ("vocalMatchedBypass" in d) vs.matchedLevelBypass = flag;
+      const corr = d.vocalCorr, dbl = d.vocalDoubler, hrm = d.vocalHarmony, chain = d.vocalChain;
+      if (corr === "enabled" || corr === "bypass") vs.pitchCorrection[corr] = flag;
+      if (corr === "amount" || corr === "timeResponseMs" || corr === "toleranceCents" || corr === "maxShiftSemitones") vs.pitchCorrection[corr] = n;
+      if (dbl === "enabled" || dbl === "bypass") vs.doubler[dbl] = flag;
+      if (dbl === "mix" || dbl === "stereoSpread" || dbl === "delayMs" || dbl === "pitchVariationCents") vs.doubler[dbl] = n;
+      if (hrm === "enabled" || hrm === "muted" || hrm === "respectSlashChords" || hrm === "respectPhraseBoundaries") vs.harmony[hrm] = flag;
+      if (hrm === "interval") vs.harmony.interval = value as VocalHarmonyInterval;
+      if (hrm === "levelDb") vs.harmony.levelDb = n;
+      if (chain === "breathAttenuationDb" || chain === "listenBackGoalCents") vs[chain] = n;
+      if (chain === "delaySendDb" || chain === "reverbSendDb") {
+        vs[chain] = n;
+        const send = vocalSends(vs)!.find(x => x.target === (chain === "delaySendDb" ? "delay" : "room"))!;
+        const old = t.sends?.find(x => x.target === send.target);
+        if (old) old.level = send.level;
+        else (t.sends ??= []).push(send);
+      }
+    }, "Edited vocal settings");
+    restoreFocusAfterRender(`[${attr.name}="${CSS.escape(attr.value)}"]`);
+  } catch (err) { fail(err); }
 });

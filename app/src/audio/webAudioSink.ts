@@ -1,3 +1,12 @@
+import { cloneSynthPatch, renderSynthVoice, type SynthPatch } from "./synthEngine.ts";
+import {
+  cloneSamplerPatch,
+  getOrCreateDemoAudioBuffer,
+  isDemoSampleAssetId,
+  renderSamplerVoice,
+  selectSamplerZone,
+  type SamplerPatch,
+} from "./samplerEngine.ts";
 // Browser sound output for the transport: small built-in synths and drum sounds, no samples or paid services.
 import type { Sink, TransportEvent } from "./transport.ts";
 
@@ -11,7 +20,7 @@ import { MixGraph, type MixGraphOptions, type StereoMeterReading } from "./mixGr
 export const samples = new Map<string, AudioBuffer>();
 type AudioEv = Extract<TransportEvent, { kind: "audio" }>;
 type NoteEv = Extract<TransportEvent, { kind: "note" }>;
-interface Voice { stop(at?: number): void; end: number }
+interface Voice { stop(at?: number): void; release?(at: number): void; gateEnd?: number; end: number }
 const midiToHz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 export class WebAudioSink implements Sink {
@@ -23,6 +32,11 @@ export class WebAudioSink implements Sink {
   private liveOrder: number[] = [];
   private heldPitches = new Set<number>();
   private sustainedPitches = new Set<number>();
+  private lastTrackPitch = new Map<string, number>();
+  private synthTrackVoices = new Map<string, Voice[]>();
+  private samplerTrackVoices = new Map<string, Voice[]>();
+  private samplerChokeVoices = new Map<string, Voice[]>();
+  private samplerRrState = new Map<string, number>();
   private sustainDown = false;
   private openHatVoices = new Map<string, Voice>();
   private scheduledPitchVoices = new Map<string, Voice>();
@@ -64,8 +78,18 @@ export class WebAudioSink implements Sink {
     const t = this.ctx.currentTime;
     for (const v of this.voices) v.stop(t);
     this.voices.clear();
+    this.liveVoices.clear();
+    this.heldPitches.clear();
+    this.sustainedPitches.clear();
+    this.liveOrder = [];
+    this.sustainDown = false;
     this.openHatVoices.clear();
     this.scheduledPitchVoices.clear();
+    this.synthTrackVoices.clear();
+    this.samplerTrackVoices.clear();
+    this.samplerChokeVoices.clear();
+    this.samplerRrState.clear();
+    this.lastTrackPitch.clear();
     this.scheduledGuitarVoices.clear();
     this.graph.resetTrackChannels(110);
   }
@@ -82,7 +106,12 @@ export class WebAudioSink implements Sink {
     this.sustainedPitches.clear();
     this.openHatVoices.clear();
     this.scheduledPitchVoices.clear();
+    this.synthTrackVoices.clear();
+    this.lastTrackPitch.clear();
     this.scheduledGuitarVoices.clear();
+    this.samplerTrackVoices.clear();
+    this.samplerChokeVoices.clear();
+    this.samplerRrState.clear();
     this.graph.dispose();
   }
 
@@ -128,6 +157,11 @@ export class WebAudioSink implements Sink {
     gainDb?: number;
     pan?: number;
     fx?: Effects;
+    bpm?: number;
+    modWheel?: number;
+    aftertouch?: number;
+    synthPatch?: SynthPatch;
+    samplerPatch?: SamplerPatch;
     when?: number;
   }): void {
     const pitch = Math.max(0, Math.min(127, Math.round(opts.pitch)));
@@ -157,7 +191,7 @@ export class WebAudioSink implements Sink {
     }
     const ev: NoteEv = {
       kind: "note",
-      tick: 0,
+      tick: Math.round(when * (opts.bpm ?? 120) * 8),
       durationTicks: 480,
       pitch,
       velocity,
@@ -167,6 +201,8 @@ export class WebAudioSink implements Sink {
       gainDb: Math.min(-3, opts.gainDb ?? -4),
       pan: opts.pan ?? 0,
       ...(opts.fx ? { fx: opts.fx } : {}),
+      ...(opts.synthPatch ? { synthPatch: cloneSynthPatch(opts.synthPatch), bpm: opts.bpm, modWheel: opts.modWheel, aftertouch: opts.aftertouch } : {}),
+      ...(opts.samplerPatch ? { samplerPatch: cloneSamplerPatch(opts.samplerPatch) } : {}),
     };
     const voice = ev.drum ? this.drum(ev, when) : this.tone(ev, when, 12);
     if (voice.end > when) this.voices.add(voice);
@@ -189,8 +225,8 @@ export class WebAudioSink implements Sink {
     const v = this.liveVoices.get(p);
     if (v) {
       const t = typeof when === "number" && Number.isFinite(when) ? Math.max(this.ctx.currentTime, when) : this.ctx.currentTime;
-      v.stop(t);
-      this.voices.delete(v);
+      if (v.release) v.release(t);
+      else { v.stop(t); this.voices.delete(v); }
       this.liveVoices.delete(p);
       this.liveOrder = this.liveOrder.filter((x) => x !== p);
     }
@@ -204,7 +240,8 @@ export class WebAudioSink implements Sink {
       for (const p of [...this.sustainedPitches]) {
         if (!this.heldPitches.has(p)) {
           const v = this.liveVoices.get(p);
-          if (v) { v.stop(t); this.voices.delete(v); }
+          if (v?.release) v.release(t);
+          else if (v) { v.stop(t); this.voices.delete(v); }
           this.liveVoices.delete(p);
           this.liveOrder = this.liveOrder.filter((x) => x !== p);
         }
@@ -222,6 +259,8 @@ export class WebAudioSink implements Sink {
     this.liveOrder = [];
     this.openHatVoices.clear();
     this.scheduledPitchVoices.clear();
+    this.synthTrackVoices.clear();
+    this.lastTrackPitch.clear();
     this.scheduledGuitarVoices.clear();
     this.silence();
   }
@@ -346,6 +385,133 @@ export class WebAudioSink implements Sink {
   private tone(ev: NoteEv, at: number, dur: number): Voice {
     const ctx = this.ctx;
     const vel = ev.velocity / 127;
+    if (ev.samplerPatch) {
+      const patch = ev.samplerPatch;
+      const safeDur = Number.isFinite(dur) ? Math.max(0.001, dur) : 0.4;
+      const zone = selectSamplerZone(patch, ev.pitch, ev.velocity, this.samplerRrState, ev.trackId);
+      if (!zone) return { stop() {}, end: at };
+      const buffer = samples.get(zone.assetId) ?? (isDemoSampleAssetId(zone.assetId) ? getOrCreateDemoAudioBuffer(ctx, zone.assetId) : null);
+      if (!buffer) return { stop() {}, end: at };
+      const { input, nodes } = this.out(0, 1, at, this.bus(ev));
+      if (zone.chokeGroup > 0) {
+        const chokeKey = `${ev.trackId}:choke:${zone.chokeGroup}`;
+        const prevChoked = this.samplerChokeVoices.get(chokeKey) ?? [];
+        for (const prev of prevChoked) {
+          if (prev.end > at) {
+            try { prev.stop(at); } catch { /* already stopped */ }
+            prev.end = at;
+          }
+        }
+        this.samplerChokeVoices.set(chokeKey, []);
+      }
+      const list = this.samplerTrackVoices.get(ev.trackId) ?? [];
+      const activeList = list.filter((v) => v.end > at);
+      const maxPoly = Math.max(1, Math.min(24, patch.maxPolyphony));
+      while (activeList.length >= maxPoly) {
+        const oldest = activeList.shift();
+        if (oldest) {
+          try { oldest.stop(at); } catch { /* ignore */ }
+          oldest.end = at;
+          this.voices.delete(oldest);
+        }
+      }
+      const handle = renderSamplerVoice(ctx, input, patch, samples, {
+        selectedZone: zone,
+        pitch: ev.pitch,
+        velocity: vel,
+        when: at,
+        durationSec: safeDur,
+        onEnded: () => {
+          for (const node of nodes) { try { node.disconnect(); } catch { /* ignore */ } }
+          this.voices.delete(voice);
+          const key = `${ev.trackId}:choke:${zone.chokeGroup}`;
+          if (this.samplerChokeVoices.get(key)?.includes(voice)) this.samplerChokeVoices.delete(key);
+          const cur = this.samplerTrackVoices.get(ev.trackId);
+          if (cur) {
+            const next = cur.filter((v) => v !== voice);
+            if (next.length > 0) this.samplerTrackVoices.set(ev.trackId, next);
+            else this.samplerTrackVoices.delete(ev.trackId);
+          }
+        },
+      });
+      const voice: Voice = {
+        end: handle.end,
+        release: (t) => { handle.release(t); },
+        stop: (stopAt?: number) => {
+          handle.stop(stopAt);
+          this.voices.delete(voice);
+        },
+      };
+      activeList.push(voice);
+      this.samplerTrackVoices.set(ev.trackId, activeList);
+      if (zone.chokeGroup > 0) {
+        const chokeKey = `${ev.trackId}:choke:${zone.chokeGroup}`;
+        const cList = this.samplerChokeVoices.get(chokeKey) ?? [];
+        cList.push(voice);
+        this.samplerChokeVoices.set(chokeKey, cList);
+      }
+      return voice;
+    }
+    if (ev.synthPatch) {
+      const patch = ev.synthPatch;
+      const safeDur = Number.isFinite(dur) ? Math.max(0.001, dur) : 0.4;
+      const { input, nodes } = this.out(0, 1, at, this.bus(ev));
+      const chokeKey = `${ev.trackId}:${ev.pitch}`;
+      const prevSame = this.scheduledPitchVoices.get(chokeKey);
+      if (prevSame && prevSame.end > at) {
+        try { prevSame.stop(at); } catch { /* already stopped */ }
+        prevSame.end = at;
+      }
+      // Enforce patch-level mono/legato or maxPolyphony cap per track
+      const list = this.synthTrackVoices.get(ev.trackId) ?? [];
+      const activeList = list.filter((v) => v.end > at);
+      const maxPoly = patch.voiceMode === "poly" ? Math.max(1, Math.min(16, patch.maxPolyphony)) : 1;
+      const hadOverlap = activeList.some(v => (v.gateEnd ?? v.end) > at);
+      while (activeList.length >= maxPoly) {
+        const oldest = activeList.shift();
+        if (oldest) {
+          try { oldest.stop(at); } catch { /* ignore */ }
+          oldest.end = at;
+          this.voices.delete(oldest);
+        }
+      }
+      const prevPitch = this.lastTrackPitch.get(ev.trackId) ?? null;
+      this.lastTrackPitch.set(ev.trackId, ev.pitch);
+      const handle = renderSynthVoice(ctx, input, patch, {
+        pitch: ev.pitch,
+        when: at,
+        durationSec: safeDur,
+        velocity: vel,
+        prevPitch,
+        bpm: ev.bpm, phaseTick: ev.tick, modWheel: ev.modWheel, aftertouch: ev.aftertouch,
+        legatoOverlap: hadOverlap && patch.voiceMode === "legato",
+        onEnded: () => {
+          for (const node of nodes) { try { node.disconnect(); } catch { /* ignore */ } }
+          this.voices.delete(voice);
+          if (this.scheduledPitchVoices.get(chokeKey) === voice) this.scheduledPitchVoices.delete(chokeKey);
+          const cur = this.synthTrackVoices.get(ev.trackId);
+          if (cur) {
+            const next = cur.filter((v) => v !== voice);
+            if (next.length > 0) this.synthTrackVoices.set(ev.trackId, next);
+            else this.synthTrackVoices.delete(ev.trackId);
+          }
+        },
+      });
+      const voice: Voice = {
+        end: handle.end,
+        gateEnd: at + safeDur,
+        release: (t) => { voice.gateEnd = t; voice.end = handle.release(t); },
+        stop: (stopAt = ctx.currentTime) => {
+          voice.end = Math.min(voice.end, stopAt);
+          handle.stop(stopAt);
+          this.voices.delete(voice);
+        },
+      };
+      activeList.push(voice);
+      this.synthTrackVoices.set(ev.trackId, activeList);
+      this.scheduledPitchVoices.set(chokeKey, voice);
+      return voice;
+    }
     // Keep the original steel-string downstroke; picked chords use the softer
     // finger attack, including when the track uses the default acoustic model.
     if (ev.fingerstyle || !["guitar", "piano", "epiano", "synth", "pad", "bass", "drums"].includes(ev.instrument)) {

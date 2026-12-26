@@ -1,3 +1,4 @@
+import { isDemoSampleAssetId, MAX_SAMPLER_PCM_BYTES, parseSampleWav } from "../audio/samplerEngine.ts";
 import type { AudioBlob, ProjectStore } from "./db.ts";
 import { parseProject, type AudioClip, type Project } from "./project.ts";
 
@@ -60,6 +61,7 @@ function describe(source: unknown, book: unknown, favorites: unknown, legacy?: s
   const clips: AudioClip[] = [];
   const pluginAudioRefs: { id: string; role: string }[] = [];
   const irFxRefs: { cabIrAssetId?: string }[] = [];
+  const samplerZoneRefs: { assetId: string; sha256?: string }[] = [];
   for (const track of project.tracks) {
     for (const clip of track.clips) if (clip.kind === "audio") clips.push(clip);
     for (const inst of track.plugins ?? []) {
@@ -68,6 +70,11 @@ function describe(source: unknown, book: unknown, favorites: unknown, legacy?: s
       }
     }
     if (track.fx?.cabIrAssetId) irFxRefs.push(track.fx);
+    for (const zone of track.samplerPatch?.zones ?? []) {
+      if (zone.assetId && !isDemoSampleAssetId(zone.assetId)) {
+        samplerZoneRefs.push(zone);
+      }
+    }
   }
   if (project.mixer) {
     for (const bus of [project.mixer.group, project.mixer.room, project.mixer.delay, project.mixer.master]) {
@@ -79,13 +86,14 @@ function describe(source: unknown, book: unknown, favorites: unknown, legacy?: s
       ...clips.map(c => c.audioId),
       ...pluginAudioRefs.map(a => a.id),
       ...irFxRefs.map(fx => fx.cabIrAssetId!),
+      ...samplerZoneRefs.map(z => z.assetId),
     ]),
   ];
   check(ids.length <= MAX_RECORDINGS, "A backup can include up to 2,048 recordings.");
   check(Array.isArray(favorites) && favorites.every(id => typeof id === "string"), "Invalid take stars.");
   const starred = new Set(favorites);
   const stars = clips.filter(c => starred.has(c.id)).map(c => c.id);
-  return { project, clips, pluginAudioRefs, irFxRefs, ids, stars, songbook: notebook(book, legacy) };
+  return { project, clips, pluginAudioRefs, irFxRefs, samplerZoneRefs, ids, stars, songbook: notebook(book, legacy) };
 }
 
 function audioMime(v: unknown) {
@@ -101,10 +109,29 @@ async function checksum(data: ArrayBuffer) {
   return Array.from(await hash(data), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function sampleValidator(refs: { assetId: string; sha256?: string }[]) {
+  const samples = new Map<string, string | undefined>();
+  for (const z of refs) {
+    const existing = samples.get(z.assetId);
+    check(!existing || !z.sha256 || z.sha256 === existing, "Conflicting sampler WAV references.");
+    samples.set(z.assetId, existing ?? z.sha256);
+  }
+  let bytes = 0;
+  return (id: string, data: ArrayBuffer, digest: string) => {
+    if (!samples.has(id)) return;
+    const wav = parseSampleWav(data);
+    check(wav.ok, "Invalid sampler WAV in backup.");
+    check(!samples.get(id) || samples.get(id) === digest, "Sampler asset differs from the referenced WAV.");
+    bytes += wav.value.frameCount * wav.value.channelCount * 4;
+    check(bytes <= MAX_SAMPLER_PCM_BYTES, "Sampler exceeds the 96 MiB decoded project limit.");
+  };
+}
+
 export async function createBackup(
   source: Project, db?: Pick<ProjectStore, "getAudio">, extras: Extras = {},
 ): Promise<Blob> {
-  const { project, ids, songbook, stars } = describe(source, extras.songbook, extras.stars ?? [], extras.legacy);
+  const { project, ids, songbook, stars, samplerZoneRefs } = describe(source, extras.songbook, extras.stars ?? [], extras.legacy);
+  const checkSample = sampleValidator(samplerZoneRefs);
   const recordings = [];
   const payload: Blob[] = [];
   let total = 0;
@@ -114,7 +141,9 @@ export async function createBackup(
     const size = audio.data.byteLength;
     total += size;
     check(total <= MAX_AUDIO, "Backups support up to 256 MiB of audio. Export larger takes separately.");
-    recordings.push({ size, mime: audioMime(audio.mime), checksum: await checksum(audio.data) });
+    const digest = await checksum(audio.data);
+    checkSample(id, audio.data, digest);
+    recordings.push({ size, mime: audioMime(audio.mime), checksum: digest });
     payload.push(new Blob([audio.data]));
   }
   const json = JSON.stringify({ project, songbook, stars, recordings });
@@ -141,8 +170,9 @@ export async function restoreBackup(file: Blob, db: Pick<ProjectStore, "addWithA
   check((await hash(manifest)).every((byte, i) => byte === expected[i]), "Damaged backup manifest.");
   const raw: unknown = JSON.parse(decoder.decode(manifest));
   check(object(raw) && Array.isArray(raw.recordings), "Invalid backup manifest.");
-  const { project, ids, clips, pluginAudioRefs, irFxRefs, songbook, stars } = describe(raw.project, raw.songbook, raw.stars);
+  const { project, ids, clips, pluginAudioRefs, irFxRefs, samplerZoneRefs, songbook, stars } = describe(raw.project, raw.songbook, raw.stars);
   check(ids.length === raw.recordings.length, "Recording count does not match the project.");
+  const checkSample = sampleValidator(samplerZoneRefs);
   const replacements = new Map<string, string>();
   const recordings = new Map<string, AudioBlob>();
   for (const [i, id] of ids.entries()) {
@@ -151,6 +181,7 @@ export async function restoreBackup(file: Blob, db: Pick<ProjectStore, "addWithA
       item.size > 0 && item.size <= file.size - offset, "Incomplete recording in backup.");
     const data = await file.slice(offset, offset + item.size).arrayBuffer();
     check(await checksum(data) === item.checksum, "Damaged recording in backup.");
+    checkSample(id, data, item.checksum);
     offset += item.size;
     const fresh = crypto.randomUUID();
     replacements.set(id, fresh);
@@ -160,6 +191,7 @@ export async function restoreBackup(file: Blob, db: Pick<ProjectStore, "addWithA
   for (const clip of clips) clip.audioId = replacements.get(clip.audioId)!;
   for (const asset of pluginAudioRefs) asset.id = replacements.get(asset.id)!;
   for (const fx of irFxRefs) if (fx.cabIrAssetId) fx.cabIrAssetId = replacements.get(fx.cabIrAssetId)!;
+  for (const zone of samplerZoneRefs) zone.assetId = replacements.get(zone.assetId)!;
   project.id = crypto.randomUUID();
   project.name = project.name.slice(0, 189) + " (restored)";
   await db.addWithAudio(project, recordings);

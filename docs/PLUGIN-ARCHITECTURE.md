@@ -1,11 +1,15 @@
-# Pocket Rehearsal · Plugin Architecture (Waves 01–06)
+# Pocket Rehearsal · Plugin Architecture (Waves 01–09)
 
 **Repository:** `https://github.com/lukasbr3205/Songwriting-Studio`
-**Upstream Baseline:** `feat/plugin-rack` @ `e586fd3c8f3dc723eb05237d9a8c7c45f2e73b22`
-**Reviewed branch** `feat/plugin-suite`
+**Upstream Baseline:** `feat/plugin-suite` @ `999eab1a575ca40db442915e5a0d3890ba2a0392`
+**Reviewed branch** `feat/plugin-instruments-vocals`
 **Scope:** Browser-track extensible plugin contract, internal Web Audio fast path, project persistence, FX Rack UI integration, studio dynamics, pedalboard, cabinet IRs, live meters and EQ. See the [FX Rack guide](FX-RACK-GUIDE.md).
 
 ---
+
+## Instruments and vocal processing
+
+Read [Instruments and vocals](INSTRUMENTS-AND-VOCALS.md) for the saved fields and limits. The note event carries the optional instrument patch and synth tempo. WebAudioSink allocates bounded track voices before routing into the same channel input used by the original instruments. Load local sampler assets with prepareAudio before rendering. The vocal worker receives a copy of the selected samples and returns a trace and optional processed audio. It runs outside the microphone and transport paths. A new take is committed only after storage succeeds and its source selection is rechecked.
 
 ## 1. Signal-Path Audit Findings
 
@@ -119,7 +123,7 @@ Every `ParameterDescriptor` explicitly declares:
 
 ## 4. Latency Compensation Gap & Safety Policy
 
-- **Current status (Waves 01–06):** **Plugin Delay Compensation (PDC) is not yet implemented** in `MixGraph`, `wav.ts`, or `stems.ts`. Parallel tracks, group buses, and shared Room/Delay returns currently assume `0`-sample insert latency.
+- **Current status (Waves 01–09):** **Plugin Delay Compensation (PDC) is not yet implemented** in `MixGraph`, `wav.ts`, or `stems.ts`. Parallel tracks, group buses, and shared Room/Delay returns currently assume `0`-sample insert latency.
 - **Guard against silent misalignment:** Every `DeviceProcessor` must report `getLatencySamples()`. `DeviceChainHost` sums chain latency and enforces `MAX_UNCOMPENSATED_LATENCY_SAMPLES = 0` (`assertSupportedLatency()`). If a future device reports `latencySamples > 0` before PDC is implemented, the host refuses to silently misalign the mix (throwing `UnsupportedLatencyError` / bypassing with an explicit warning) instead of introducing hidden phase/timing drift across tracks or stems.
 
 ---

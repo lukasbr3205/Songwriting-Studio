@@ -52,7 +52,7 @@ function expandGuitarChord(
 export function projectNoteEvents(project: Project): NoteEvent[] {
   const out: NoteEvent[] = [];
   for (const t of audibleTracks(project.tracks, project.mixer?.group)) {
-    const base = { kind: "note" as const, trackId: t.id, instrument: t.instrument, fx: t.fx, drum: t.kind === "drum", gainDb: t.gainDb, pan: t.pan };
+    const base = { kind: "note" as const, trackId: t.id, instrument: t.instrument, fx: t.fx, ...(t.synthPatch ? { synthPatch: t.synthPatch } : {}), ...(t.samplerPatch ? { samplerPatch: t.samplerPatch } : {}), drum: t.kind === "drum", gainDb: t.gainDb, pan: t.pan };
     for (const c of t.clips) {
       const clipEnd = c.startTick + c.lengthTicks;
       if (c.kind === "midi") {
@@ -95,6 +95,8 @@ export function projectNoteEvents(project: Project): NoteEvent[] {
       }
     }
   }
+  const tempo = new TempoMap(project.tempoMap);
+  for (const ev of out) if (ev.synthPatch) ev.bpm = tempo.bpmAt(ev.tick);
   return out.sort((a, b) => a.tick - b.tick);
 }
 

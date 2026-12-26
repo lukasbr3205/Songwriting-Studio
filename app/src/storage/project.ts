@@ -1,3 +1,6 @@
+import { validateVocalSuiteSettings, type VocalSuiteSettings } from "../audio/vocalEffectsEngine.ts";
+import { validateSamplerPatch, type SamplerPatch } from "../audio/samplerEngine.ts";
+import { validateSynthPatch, type SynthPatch } from "../audio/synthEngine.ts";
 // Project model (schema v2) with validation and migration.
 // Positions/durations are integer ticks (PPQ per quarter note). Tempo and meter live in maps
 // so playback, rendering and MIDI export all read the same source of truth.
@@ -57,6 +60,8 @@ export interface AudioClip extends ClipBase {
   offsetCompensationMs?: number;
   /** How latency compensation was obtained ("measured" | "reported" | "estimated" | "manual"). */
   latencySource?: LatencySource;
+  /** Intentional pitch frame offsets are scoped to this crop of this take. */
+  vocalOverrides?: { offset: number; frames: number[] };
 }
 export interface PickingStepSpec {
   /** String tokens ("1".."6", "B", "A"). Empty array = explicit rest. */
@@ -100,7 +105,7 @@ export interface ChordEvent {
   /** Optional reference to a named saved variation in Project.pickingPatterns. */
   patternId?: string;
 }
-export interface ChordClip extends ClipBase { kind: "chord"; section?: string; chords: ChordEvent[] }
+export interface ChordClip extends ClipBase { kind: "chord"; section?: string; vocalKey?: { root: string; mode: Mode }; chords: ChordEvent[] }
 export type Clip = MidiClip | AudioClip | ChordClip;
 
 export type TrackKind = "midi" | "drum" | "audio" | "chord";
@@ -249,6 +254,12 @@ export interface Track {
   fxBypass?: boolean;
   /** Ordered extensible insert device instances (Wave 01+ plugin architecture). */
   plugins?: PluginInstance[];
+  /** Wave 07 per-track expressive synthesizer patch (optional, v2 backward-compatible). */
+  synthPatch?: SynthPatch;
+  /** Wave 08 per-track local multisample patch (optional, v2 backward-compatible). */
+  samplerPatch?: SamplerPatch;
+  /** Wave 09 per-track singer-first vocal production settings (optional, v2 backward-compatible). */
+  vocalSuite?: VocalSuiteSettings;
 }
 export interface TempoChange { tick: number; bpm: number }
 export interface TimeSignature { tick: number; numerator: number; denominator: number }
@@ -618,6 +629,16 @@ export function validateProject(input: unknown): ValidationResult {
           if (c.latencySource === "measured" || c.latencySource === "reported" || c.latencySource === "estimated" || c.latencySource === "manual") latencySource = c.latencySource;
           else e.add(`${cp}.latencySource`, `invalid latencySource ${show(c.latencySource)}`);
         }
+        let vocalOverrides: AudioClip["vocalOverrides"];
+        if (c.vocalOverrides !== undefined) {
+          const v = c.vocalOverrides as Partial<NonNullable<AudioClip["vocalOverrides"]>> | null;
+          if (!v || !Array.isArray(v.frames) || v.frames.length > 24000 ||
+              !v.frames.every(n => Number.isSafeInteger(n) && n >= 0 && n < 1000000)) {
+            e.add(`${cp}.vocalOverrides`, "invalid pitch overrides");
+          } else if (typeof v.offset === "number" && v.offset === c.offsetSeconds) {
+            vocalOverrides = { offset: v.offset, frames: [...new Set(v.frames)] };
+          }
+        }
         clips.push({
           kind: "audio", id: c.id as string, startTick: c.startTick as number, lengthTicks: len,
           ...(clipName ? { name: clipName } : {}),
@@ -635,6 +656,7 @@ export function validateProject(input: unknown): ValidationResult {
           ...(fadeOutMs !== undefined ? { fadeOutMs } : {}),
           ...(fadeCurve !== undefined ? { fadeCurve } : {}),
           ...(offsetCompensationMs !== undefined ? { offsetCompensationMs } : {}),
+          ...(vocalOverrides ? { vocalOverrides } : {}),
           ...(latencySource !== undefined ? { latencySource } : {}),
         });
       } else if (c.kind === "chord") {
@@ -725,7 +747,17 @@ export function validateProject(input: unknown): ValidationResult {
             chords.push(clean);
           }
         });
-        clips.push({ kind: "chord", ...(c.section?{section:c.section as string}:{}), ...(clipName ? { name: clipName } : {}), id: c.id as string, startTick: c.startTick as number, lengthTicks: len, chords });
+        let vocalKey: ChordClip["vocalKey"];
+        if (c.vocalKey !== undefined) {
+          const key = c.vocalKey as Partial<NonNullable<ChordClip["vocalKey"]>> | null;
+          if (key && typeof key.root === "string" && key.root.length <= 3 && (key.mode === "major" || key.mode === "minor")) {
+            try {
+              pitchClass(key.root);
+              vocalKey = { root: key.root, mode: key.mode };
+            } catch { e.add(`${cp}.vocalKey`, "invalid root"); }
+          } else e.add(`${cp}.vocalKey`, "invalid key change");
+        }
+        clips.push({ kind: "chord", ...(vocalKey ? { vocalKey } : {}), ...(c.section?{section:c.section as string}:{}), ...(clipName ? { name: clipName } : {}), id: c.id as string, startTick: c.startTick as number, lengthTicks: len, chords });
       } else e.add(`${cp}.kind`, `expected "midi", "audio" or "chord", got ${show(c.kind)}`);
     });
     let trackCompGroupId: string | undefined;
@@ -909,6 +941,27 @@ export function validateProject(input: unknown): ValidationResult {
         automation = lanes;
       }
     }
+    let synthPatch: SynthPatch | undefined;
+    if (t.synthPatch !== undefined) {
+      const spRes = validateSynthPatch(t.synthPatch, `${p}.synthPatch`);
+      if (spRes.ok && spRes.value) synthPatch = spRes.value;
+      else for (const errMsg of spRes.errors) e.add(`${p}.synthPatch`, errMsg);
+    }
+    let samplerPatch: SamplerPatch | undefined;
+    if (t.samplerPatch !== undefined) {
+      const smRes = validateSamplerPatch(t.samplerPatch, `${p}.samplerPatch`);
+      if (smRes.ok && smRes.value) samplerPatch = smRes.value;
+      else for (const errMsg of smRes.errors) e.add(`${p}.samplerPatch`, errMsg);
+    }
+    let vocalSuite: VocalSuiteSettings | undefined;
+    if (t.vocalSuite !== undefined) {
+      if (typeof t.vocalSuite === "object" && t.vocalSuite !== null && !Array.isArray(t.vocalSuite)) {
+        vocalSuite = validateVocalSuiteSettings(t.vocalSuite);
+        vocalSuite.micConsentGranted = false;
+      } else {
+        e.add(`${p}.vocalSuite`, "vocalSuite must be an object");
+      }
+    }
     if (kindOk) tracks.push({
       id: t.id as string, name: t.name as string, kind: t.kind as TrackKind, instrument: t.instrument as string,
       ...(t.fx !== undefined ? { fx } : {}),
@@ -924,6 +977,9 @@ export function validateProject(input: unknown): ValidationResult {
       ...(automation !== undefined ? { automation } : {}),
       ...(fxBypass !== undefined ? { fxBypass } : {}),
       ...(plugins !== undefined ? { plugins } : {}),
+      ...(synthPatch !== undefined ? { synthPatch } : {}),
+      ...(samplerPatch !== undefined ? { samplerPatch } : {}),
+      ...(vocalSuite !== undefined ? { vocalSuite } : {}),
       gainDb: t.gainDb as number, pan: t.pan as number, mute: t.mute as boolean, solo: t.solo as boolean, clips,
     });
   });
