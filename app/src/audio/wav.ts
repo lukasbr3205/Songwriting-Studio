@@ -1,6 +1,7 @@
 import type { Project } from "../storage/project.ts";
 import { projectEndTick, projectEventProvider } from "./events.ts";
-import { WebAudioSink } from "./webAudioSink.ts";
+import { isDemoSampleAssetId } from "./samplerEngine.ts";
+import { samples, WebAudioSink } from "./webAudioSink.ts";
 import { evaluateWamExportPolicy } from "./wam/wamAdapter.ts";
 import { TempoMap } from "./tempo.ts";
 import { linearToDb, resolveMixAudibility } from "./mixGraph.ts";
@@ -15,6 +16,8 @@ export interface MixdownOptions {
   /** When false, mutes shared Room and Delay return buses. */
   includeReturns?: boolean;
   signal?: AbortSignal;
+  /** Allow exporting an aligned silent WAV when a selected stem has no clips inside a loop range. */
+  allowSilentRange?: boolean;
   /** Optional custom cabinet IR AudioBuffers keyed by asset ID. */
   irBuffers?: ReadonlyMap<string, AudioBuffer>;
 }
@@ -43,22 +46,8 @@ export function encodeWav(channels: Float32Array[], rate: number): ArrayBuffer {
   if (!channels.length || channels.length > 2 || channels.some((c) => c.length !== channels[0].length)) {
     throw new Error("WAV needs matching mono or stereo channels.");
   }
-  const size = channels[0].length * channels.length * 2;
-  const data = new ArrayBuffer(44 + size);
+  const data = pcmWavBuffer(channels[0].length, channels.length, rate);
   const view = new DataView(data);
-  const ascii = (at: number, s: string) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
-  ascii(0, "RIFF");
-  view.setUint32(4, 36 + size, true);
-  ascii(8, "WAVEfmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, channels.length, true);
-  view.setUint32(24, rate, true);
-  view.setUint32(28, rate * channels.length * 2, true);
-  view.setUint16(32, channels.length * 2, true);
-  view.setUint16(34, 16, true);
-  ascii(36, "data");
-  view.setUint32(40, size, true);
   let offset = 44;
   for (let i = 0; i < channels[0].length; i++) {
     for (const channel of channels) {
@@ -67,6 +56,28 @@ export function encodeWav(channels: Float32Array[], rate: number): ArrayBuffer {
       offset += 2;
     }
   }
+  return data;
+}
+
+// A zero-filled PCM payload is already silence. Avoid allocating two extra float
+// channels and converting millions of zeros for a long, inactive stem.
+function pcmWavBuffer(frames: number, channels: number, rate: number) {
+  const size = frames * channels * 2;
+  const data = new ArrayBuffer(44 + size);
+  const view = new DataView(data);
+  const ascii = (at: number, s: string) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  ascii(0, "RIFF");
+  view.setUint32(4, 36 + size, true);
+  ascii(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * channels * 2, true);
+  view.setUint16(32, channels * 2, true);
+  view.setUint16(34, 16, true);
+  ascii(36, "data");
+  view.setUint32(40, size, true);
   return data;
 }
 
@@ -112,6 +123,29 @@ export function decodeWav(buffer: ArrayBuffer): DecodedWav {
   return { sampleRate, channels, bitsPerSample, frameCount, dataByteLength, channelData };
 }
 
+/** Use identical tick rounding and PCM frame counts for previews, stems and stereo WAVs. */
+export function wavRange(p: Project, options: MixdownOptions = {}) {
+  const tempo = new TempoMap(p.tempoMap);
+  const projEnd = projectEndTick(p);
+  const startTick = Math.max(0, Math.min(projEnd, Math.round(options.rangeStartTick ?? 0)));
+  const endTick = Math.max(0, Math.min(projEnd, Math.round(options.rangeEndTick ?? projEnd)));
+  const ranged = options.rangeStartTick !== undefined || options.rangeEndTick !== undefined;
+  if (ranged && !(endTick > startTick)) throw Error("Choose a non-empty range inside the song.");
+  const startSec = tempo.tickToSeconds(startTick);
+  const endSec = tempo.tickToSeconds(endTick);
+  const seconds = endSec - startSec;
+  // Subtracting large absolute times can put an exact frame just above an integer.
+  const tolerance = 4 * Number.EPSILON * Math.max(1, endSec);
+  if (seconds > 600 + tolerance) throw Error("WAV export supports up to ten minutes per range.");
+  if (!Number.isFinite(options.tailSeconds ?? 2)) throw Error("Choose a finite tail length.");
+  const tail = Math.max(0, Math.min(12, options.tailSeconds ?? 2));
+  const sampleRate: 44100 | 48000 = options.sampleRate === 48000 ? 48000 : 44100;
+  const frames = (seconds + tail) * sampleRate;
+  const nearest = Math.round(frames);
+  const totalFrames = Math.max(1, Math.abs(frames - nearest) <= tolerance * sampleRate ? nearest : Math.ceil(frames));
+  return { tempo, projEnd, startTick, endTick, startSec, sampleRate, totalFrames, ranged } as const;
+}
+
 /**
  * Renders the project through the exact unified MixGraph (inserts, pan, fader, sends,
  * group bus, shared returns, master bus, and tick-based AudioParam automation) and
@@ -122,17 +156,7 @@ export async function renderMixdownDetailed(
   options: MixdownOptions = {},
 ): Promise<MixdownResult> {
   options.signal?.throwIfAborted();
-  const tempo = new TempoMap(p.tempoMap);
-  const projEnd = projectEndTick(p);
-  const startTick = Math.max(0, Math.min(projEnd, Math.round(options.rangeStartTick ?? 0)));
-  const endTick = Math.max(startTick, Math.min(projEnd, Math.round(options.rangeEndTick ?? projEnd)));
-  const startSec = tempo.tickToSeconds(startTick);
-  const endSec = tempo.tickToSeconds(endTick);
-  const rangeSec = Math.max(0, endSec - startSec);
-  const tailSeconds = Math.max(0, Math.min(12, options.tailSeconds ?? 2));
-  const totalSec = rangeSec + tailSeconds;
-
-  if (rangeSec > 600) throw new Error("Mixdown supports up to ten minutes per project.");
+  const { tempo, projEnd, startTick, endTick, startSec, sampleRate, totalFrames, ranged } = wavRange(p, options);
   // Enforce WAM 2.x offline export policy — never silently omit an active external device.
   const { trackAudible } = resolveMixAudibility(p);
   for (const tr of p.tracks) {
@@ -145,37 +169,62 @@ export async function renderMixdownDetailed(
       );
     }
   }
-  const events = projectEventProvider(p)(startTick, endTick, startTick > 0);
-  if (!events.length) throw new Error("No audible clips. Check mute and solo.");
-  if (events.length > 30000) throw new Error("Mixdown supports up to 30,000 simultaneous and scheduled voices.");
-
-  const sampleRate: 44100 | 48000 = options.sampleRate === 48000 ? 48000 : 44100;
-  const totalFrames = Math.max(1, Math.ceil(totalSec * sampleRate));
+  const provider = projectEventProvider(p);
+  const events = provider(startTick, endTick, startTick > 0);
+  const musicalEvents = events.filter((e) => e.kind !== "click");
+  if (musicalEvents.length > 30000) throw new Error("Mixdown supports up to 30,000 simultaneous and scheduled voices.");
+  if (!musicalEvents.length) {
+    // Only a part that actually plays elsewhere in the arrangement may be padded.
+    if (!ranged || !options.allowSilentRange || !provider(0, projEnd).length) {
+      throw new Error("No audible clips. Check the export range, mute and solo.");
+    }
+    return {
+      wav: pcmWavBuffer(totalFrames, 2, sampleRate),
+      peak: 0,
+      peakDb: linearToDb(0),
+      rmsDb: linearToDb(0),
+      clippedSamples: 0,
+      durationSeconds: totalFrames / sampleRate,
+      sampleRate,
+    };
+  }
+  const bpm = tempo.bpmAt(startTick);
   const context = new OfflineAudioContext(2, totalFrames, sampleRate);
   const sink = new WebAudioSink(context, 0.8, {
     bypassMasterNonlinear: options.bypassMasterNonlinear,
     includeReturns: options.includeReturns,
-    bpm: p.tempoMap[0]?.bpm ?? 120,
+    bpm,
     irBuffers: options.irBuffers,
   });
 
   let buffer: AudioBuffer;
   try {
     // Configure full mix graph (trim, inserts, pan, fader, sends, group, returns, master)
-    sink.syncProject(p);
+    sink.syncProject(p, bpm);
     // Await allowlisted async WAM 2.x AudioWorklets before offline rendering.
     await sink.preparePlugins(options.signal);
     // Schedule all tick-based automation anchored at time 0 -> startTick
     sink.scheduleAutomationWindow(p, tempo, startTick, endTick, startTick, 0);
 
-    for (const event of events) {
-      if (event.kind === "click") continue;
+    // The live sink tolerates unavailable buffers. A file must never silently omit one.
+    for (const track of p.tracks) {
+      if (!trackAudible.get(track.id) || track.wamInstrument?.enabled) continue;
+      if (track.samplerPatch?.zones.some(z => z.enabled && !isDemoSampleAssetId(z.assetId) && !samples.has(z.assetId))) {
+        throw Error(`Missing local WAV on "${track.name}". Relink the sampler or mute the track.`);
+      }
+    }
+    for (const event of musicalEvents) {
+      if (event.kind === "audio") {
+        const source = samples.get(event.audioId);
+        if (!source) throw Error("Missing local recording. Restore the recording or mute its track.");
+        if (event.offsetSeconds >= source.duration) throw Error("Recording offset is past the end of its source. Check the clip trim.");
+      }
       const when = Math.max(0, tempo.tickToSeconds(event.tick) - startSec);
       // The tail is for releases and effects, never additional source material.
       const stopTick = Math.min(endTick, event.tick + event.durationTicks);
       const dur = tempo.secondsBetween(event.tick, stopTick);
-      const bounded = event.kind === "audio" && stopTick === endTick
-        ? { ...event, endExtendSeconds: undefined }
+      const bounded = event.kind === "audio" && event.endExtendSeconds
+        ? { ...event, endExtendSeconds: Math.min(event.endExtendSeconds, tempo.secondsBetween(stopTick, endTick)) }
         : event;
       sink.schedule(bounded, when, dur);
     }
@@ -194,8 +243,9 @@ export async function renderMixdownDetailed(
   let clippedSamples = 0;
   const n = ch0.length;
   for (let i = 0; i < n; i++) {
-    const l = Number.isFinite(ch0[i]) ? ch0[i] : 0;
-    const r = Number.isFinite(ch1[i]) ? ch1[i] : 0;
+    const l = ch0[i];
+    const r = ch1[i];
+    if (!Number.isFinite(l) || !Number.isFinite(r)) throw Error("Invalid audio output. Check the effects chain.");
     const al = Math.abs(l);
     const ar = Math.abs(r);
     if (al > peak) peak = al;

@@ -10,7 +10,7 @@ const base = new URL(process.argv[2] ?? "http://127.0.0.1:4173/");
 const nestedBase = process.argv[3] ? new URL(process.argv[3]) : null;
 const shotDir = process.env.STEP10_SHOT_DIR || "/tmp";
 
-const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--disable-audio-output"] });
+const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" }), headless: true, args: ["--disable-audio-output"] });
 
 try {
   // =========================================================================

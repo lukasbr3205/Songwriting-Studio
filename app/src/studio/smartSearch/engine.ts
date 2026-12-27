@@ -2,7 +2,7 @@
 // 100% local-first, zero-API-key, zero-DOM-dependency search across all studio
 // Tone & Rig Recipes, Instruments, Guided Lessons, Session Videos, and Gear Guide sections.
 
-import { TONE_RECIPES, type ToneRecipe } from "./toneRecipes.ts";
+import { ALL_SMART_RECIPES, type ToneRecipe } from "./toneRecipes.ts";
 import { lessons } from "../lessons.ts";
 import { sessions, type SessionVideo } from "../curriculum/sessions.ts";
 import { GUIDE_SECTIONS, type GuideSection } from "../guide.ts";
@@ -17,11 +17,13 @@ import {
   type CompModel,
 } from "../../audio/ampRack.ts";
 import { effectRanges, type Effects } from "../../storage/project.ts";
+import { defaultPluginRegistry, type DeviceDefinition } from "../../audio/plugin/index.ts";
 
 export type SearchCategoryFilter =
   | "all"
   | "recipe"
   | "instrument"
+  | "effect"
   | "lesson"
   | "session"
   | "guide";
@@ -42,6 +44,8 @@ export interface SearchResultItem {
   readonly tags: readonly string[];
   readonly score: number;
   readonly matchedTerms: readonly string[];
+  /** Transparent plain-language reasons explaining why this item matched. */
+  readonly reasons?: readonly string[];
 
   // Tone recipe fields (flat for direct UI access + nested payload)
   readonly artist?: string;
@@ -72,6 +76,10 @@ export interface SearchResultItem {
   readonly durationSeconds?: number;
   readonly session?: SessionVideo;
 
+  // Effect fields (Wave 11 separated effect results)
+  readonly effectTypeId?: string;
+  readonly effectDevice?: DeviceDefinition;
+
   // Guide fields
   readonly sectionId?: string;
   readonly anchor?: string;
@@ -101,11 +109,14 @@ export interface SmartSearchResponse {
   aiSuggestion: SynthesizedRig | null;
   results: SearchResultItem[];
   counts: Record<SearchCategoryFilter, number>;
+  /** Helpful plain-language guidance when a query is ambiguous or yields no matches. */
+  fallbackGuidance?: string;
 }
 
 export interface SearchIndexInput {
   readonly recipes?: readonly ToneRecipe[];
   readonly instruments?: readonly InstrumentMeta[];
+  readonly effects?: readonly DeviceDefinition[];
   readonly lessons?: readonly LessonEntry[];
   readonly sessions?: readonly SessionVideo[];
   readonly guideSections?: readonly GuideSection[];
@@ -239,6 +250,20 @@ export const MUSICAL_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   lyrics: ["rhyme", "hook", "story", "verse", "chorus"],
   mix: ["eq", "compressor", "reverb", "hpf", "limiter", "balance"],
   mixing: ["eq", "compressor", "reverb", "hpf", "limiter", "balance"],
+  inversion: ["slash", "bass", "voicing", "chord", "triad", "inversions"],
+  inversions: ["slash", "bass", "voicing", "chord", "triad", "inversion"],
+  deesser: ["sibilance", "vocal", "harsh", "dynamics"],
+  sibilance: ["deesser", "vocal", "harsh", "dynamics"],
+  tremolo: ["pulse", "amplitude", "vintage", "surf", "modulation"],
+  flanger: ["jet", "sweep", "modulation", "chorus"],
+  wah: ["filter", "funk", "envelope", "guitar"],
+  fuzz: ["distortion", "drive", "grunge", "psychedelic"],
+  limiter: ["ceiling", "loudness", "mastering", "dynamics"],
+  transient: ["punch", "attack", "sustain", "drums", "tight"],
+  airy: ["shimmer", "pad", "bright", "reverb", "chorus", "open"],
+  male: ["vocal", "baritone", "chest", "voice", "lead"],
+  dry: ["tight", "punchy", "close", "short", "indie"],
+  picked: ["pick", "plectrum", "attack", "bass", "guitar"],
 };
 
 // ---------------------------------------------------------------------------
@@ -298,6 +323,8 @@ const STOPWORDS = new Set([
   "best",
   "good",
   "nice",
+  "something",
+  "please",
 ]);
 
 const LEARNING_INTENT_WORDS = new Set([
@@ -310,6 +337,8 @@ const LEARNING_INTENT_WORDS = new Set([
   "learn",
   "tutorial",
   "lesson",
+  "lessons",
+  "teach",
   "practice",
   "guide",
   "work",
@@ -335,8 +364,12 @@ function normalizeText(raw: string): string {
     .toLowerCase()
     .replace(/lo[\s-]+fi/g, "lofi")
     .replace(/r&b/g, "rnb")
+    .replace(/\bvocals\b/g, "vocal")
+    .replace(/\be[\s-]?piano\b/g, "electric piano")
+    .replace(/\bfinger[\s-]?(?:pick(?:ing|ed)?|style)\b/g, "fingerstyle")
     .replace(/['’`]/g, "")
-    .replace(/(\d)\/(\d)/g, "$1/$2")
+    // Separate artist/title pairs, retaining slash chords and time signatures.
+    .replace(/([a-z]{3})\/(?=[a-z]{3})/g, "$1 ")
     .replace(/[^a-z0-9/\s-]/g, " ")
     .replace(/(^|\s)\/+|\/+(\s|$)/g, " ")
     .replace(/\s+/g, " ")
@@ -359,6 +392,12 @@ function boundedEditDistance(a: string, b: string, maxDist: number): number {
   const lb = b.length;
   if (Math.abs(la - lb) > maxDist) return maxDist + 1;
   if (a === b) return 0;
+  // An adjacent letter swap ("paino") is a common single typing error.
+  if (la === lb) {
+    let i = 0;
+    while (a[i] === b[i]) i++;
+    if (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2)) return 1;
+  }
 
   let prev = new Array<number>(lb + 1);
   let curr = new Array<number>(lb + 1);
@@ -389,16 +428,14 @@ interface QueryAnalysis {
   meaningfulTokens: string[];
   synonymTokens: string[];
   hasLearningIntent: boolean;
-  isPureQuestion: boolean;
+  wantsLesson: boolean;
 }
 
 function analyzeQuery(raw: string): QueryAnalysis {
   const normalized = normalizeText(raw);
   const allTokens = tokenize(raw);
   const meaningful = allTokens.filter((t) => !STOPWORDS.has(t) && t.length > 0);
-  const meaningfulTokens = uniqueStrings(
-    meaningful.length > 0 ? meaningful : allTokens,
-  );
+  const meaningfulTokens = uniqueStrings(meaningful);
 
   const expanded: string[] = [];
   for (const tok of meaningfulTokens) {
@@ -424,9 +461,7 @@ function analyzeQuery(raw: string): QueryAnalysis {
     raw.trim().endsWith("?") ||
     allTokens.some((t) => LEARNING_INTENT_WORDS.has(t));
 
-  const startsWithQuestion =
-    /^(how|what|why|when|where|explain|can you explain)\b/.test(normalized);
-  const isPureQuestion = startsWithQuestion || raw.trim().endsWith("?");
+  const wantsLesson = allTokens.some((t) => ["lesson", "lessons", "practice", "learn", "teach"].includes(t));
 
   return {
     raw,
@@ -435,7 +470,7 @@ function analyzeQuery(raw: string): QueryAnalysis {
     meaningfulTokens,
     synonymTokens,
     hasLearningIntent,
-    isPureQuestion,
+    wantsLesson,
   };
 }
 
@@ -502,12 +537,16 @@ function buildRecipeDocument(
   const secondaryRaw = `${domain} ${instLabel} ${instId} ${tags.join(" ")} ${recipe.key ?? ""}`;
   const bodyRaw = `${description} ${recipe.playingTip} ${recipe.progression ?? ""}`;
 
+  const work = normalizeText(recipe.songOrStyle.split("(")[0]);
   const exactAliases = uniqueStrings(
     [
       normalizeText(displayTitle),
       normalizeText(recipe.songOrStyle),
       // The source includes a production subtitle, e.g. "Gravity (Continuum Clean Blues)".
-      ...recipe.songOrStyle.split("(")[0].split("/").map(normalizeText).filter((s) => s.length >= 3),
+      // Multiple references like "Abbey Road / Rubber Soul" remain searchable,
+      // but do not outrank a recipe dedicated to one of those works.
+      work,
+      artist && work ? normalizeText(`${artist} ${work}`) : "",
       artist ? normalizeText(`${artist} ${recipe.songOrStyle}`) : "",
       artist ? normalizeText(artist) : "",
     ].filter(Boolean),
@@ -741,6 +780,10 @@ function scoreDocument(
   let score = 0;
   const matchedTerms: string[] = [];
 
+  // Filler alone is insufficient evidence, even if included in a description.
+  if (!qa.meaningfulTokens.length && !doc.exactAliases.includes(qa.normalized)) {
+    return { score: 0, matchedTerms };
+  }
   if (qa.normalized.length >= 3) {
     if (doc.exactAliases.includes(qa.normalized)) {
       score += doc.item.kind === "recipe" ? 160 : 125;
@@ -788,7 +831,7 @@ function scoreDocument(
 
   if (qa.hasLearningIntent) {
     if (doc.item.kind === "guide") score += 28;
-    else if (doc.item.kind === "lesson") score += 20;
+    else if (doc.item.kind === "lesson") score += qa.wantsLesson ? 96 : 20;
     else if (doc.item.kind === "session") score += 10;
   } else if (doc.item.kind === "recipe" && primaryHits >= 1) {
     score += 12;
@@ -836,7 +879,7 @@ function pickAvailableInstrument(
   for (const id of candidates) {
     if (availableIds.has(id)) return id;
   }
-  return availableIds.has(fallback) ? fallback : Array.from(availableIds)[0] ?? "piano";
+  return availableIds.has(fallback) ? fallback : "";
 }
 
 function hasAny(text: string, tokens: Set<string>, words: readonly string[]): boolean {
@@ -863,7 +906,7 @@ export function synthesizeCustomRig(
   instruments: readonly InstrumentMeta[] = INSTRUMENT_CATALOG,
 ): SynthesizedRig | null {
   const qa = analyzeQuery(query);
-  if (!qa.normalized || qa.meaningfulTokens.length === 0 || !instruments.length) return null;
+  if (qa.hasLearningIntent || !qa.meaningfulTokens.length || !instruments.length) return null;
 
   const text = qa.normalized;
   const tokSet = new Set(qa.allTokens);
@@ -995,7 +1038,8 @@ export function synthesizeCustomRig(
 
   const hasFxCue = wantsChorus || wantsPhaser || wantsDelay || wantsReverb;
 
-  if (qa.isPureQuestion && !hasInstrumentCue && !hasVibeCue) {
+  // A generated MIDI part cannot fulfill a vocal recording request.
+  if (!hasInstrumentCue && hasAny(text, tokSet, ["vocal", "singing", "voice"])) {
     return null;
   }
   if (!hasInstrumentCue && !hasVibeCue && !hasFxCue) {
@@ -1006,7 +1050,8 @@ export function synthesizeCustomRig(
   let instrumentId: string;
   let family: "guitar-electric" | "guitar-acoustic" | "keys" | "synth" | "bass" | "orchestral" | "drums";
 
-  if (soloInstrument && availIds.has(soloInstrument)) {
+  if (soloInstrument && !availIds.has(soloInstrument)) return null;
+  if (soloInstrument) {
     family = "orchestral";
     instrumentId = soloInstrument;
   } else if (wantsBass || wantsSubBass || wantsUprightBass || wantsPickedBass) {
@@ -1108,6 +1153,7 @@ export function synthesizeCustomRig(
     instrumentId = pickAvailableInstrument(["guitar-clean", "piano"], availIds, "guitar-clean");
   }
 
+  if (!instrumentId) return null;
   const instLabel = instMap.get(instrumentId)?.label ?? instrumentId;
 
   // 2. Choose Amp Model & Gain
@@ -1428,8 +1474,54 @@ export function synthesizeCustomRig(
 // 5. Unified Smart Search Entry Points
 // ---------------------------------------------------------------------------
 
+function buildEffectDocument(def: DeviceDefinition): SearchDocument {
+  const paramSummary = def.parameters
+    .slice(0, 4)
+    .map((p) => (p.unit && p.unit !== "bool" && p.unit !== "enum" ? `${p.label} (${p.unit})` : p.label))
+    .join(" · ");
+  const desc = `${def.name} (${def.category}) insert processor by ${def.vendor}.`;
+  const layoutText = def.channelLayouts.join("/");
+  const tags = [def.category, def.kind, def.typeId, ...def.parameters.map((p) => p.label.toLowerCase())];
+  const item: SearchResultItem = {
+    id: `effect:${def.typeId}`,
+    kind: "effect",
+    title: def.name,
+    subtitle: `Insert Effect · ${def.category} · ${layoutText}`,
+    description: desc,
+    summary: paramSummary ? `${desc} Controls: ${paramSummary}.` : desc,
+    category: def.category,
+    badge: "Effect",
+    tags,
+    score: 0,
+    matchedTerms: [],
+    effectTypeId: def.typeId,
+    effectDevice: def,
+  };
+  const primaryText = `${def.name} ${def.typeId}`;
+  const secondaryText = `${def.category} ${def.kind} effect plugin insert`;
+  const bodyText = `${desc} ${paramSummary}`;
+  const exactAliases = [normalizeText(def.name), normalizeText(def.typeId)].filter(Boolean);
+  return {
+    item,
+    primaryText: normalizeText(primaryText),
+    secondaryText: normalizeText(secondaryText),
+    bodyText: normalizeText(bodyText),
+    primaryTokens: tokenize(primaryText),
+    secondaryTokens: tokenize(secondaryText),
+    bodyTokens: tokenize(bodyText),
+    exactAliases,
+  };
+}
+
+function effectDocuments(definitions = defaultPluginRegistry.list()): SearchDocument[] {
+  return definitions
+    .filter((d) => !d.metadataOnly && (d.kind === "effect" || d.kind === "utility") &&
+      d.capabilities.syncFastPath && d.capabilities.offlineCapable)
+    .map(buildEffectDocument);
+}
+
 function buildCorpus(input?: SearchIndexInput): SearchDocument[] {
-  const recipeList = input?.recipes ?? TONE_RECIPES;
+  const recipeList = input?.recipes ?? ALL_SMART_RECIPES;
   const instrumentList = input?.instruments ?? INSTRUMENT_CATALOG;
   const lessonList = input?.lessons ?? lessons;
   const sessionList = input?.sessions ?? sessions;
@@ -1443,6 +1535,7 @@ function buildCorpus(input?: SearchIndexInput): SearchDocument[] {
   for (const l of lessonList) docs.push(buildLessonDocument(l));
   for (const s of sessionList) docs.push(buildSessionDocument(s));
   for (const g of guideList) docs.push(buildGuideDocument(g));
+  docs.push(...effectDocuments(input?.effects));
   return docs;
 }
 
@@ -1518,7 +1611,9 @@ function fitRecipeIndex(corpus: readonly SearchDocument[]) {
   };
 }
 
-const DEFAULT_CORPUS: readonly SearchDocument[] = buildCorpus();
+// Registry entries may be registered after this module loads. Keep the static
+// catalogue fitted once, and read the current insert definitions at query time.
+const DEFAULT_CORPUS: readonly SearchDocument[] = buildCorpus({ effects: [] });
 const DEFAULT_RECIPE_INDEX = fitRecipeIndex(DEFAULT_CORPUS);
 
 function emptyCounts(): Record<SearchCategoryFilter, number> {
@@ -1526,6 +1621,7 @@ function emptyCounts(): Record<SearchCategoryFilter, number> {
     all: 0,
     recipe: 0,
     instrument: 0,
+    effect: 0,
     lesson: 0,
     session: 0,
     guide: 0,
@@ -1541,11 +1637,12 @@ export function smartSearch(
   const hasCustomData =
     opts.recipes !== undefined ||
     opts.instruments !== undefined ||
+    opts.effects !== undefined ||
     opts.lessons !== undefined ||
     opts.sessions !== undefined ||
     opts.guideSections !== undefined;
 
-  const corpus = hasCustomData ? buildCorpus(opts) : DEFAULT_CORPUS;
+  const corpus = hasCustomData ? buildCorpus(opts) : [...DEFAULT_CORPUS, ...effectDocuments()];
   const trimmed = query.trim();
   const counts = emptyCounts();
 
@@ -1581,13 +1678,38 @@ export function smartSearch(
   for (const doc of corpus) {
     const lexical = scoreDocument(doc, qa);
     const { matchedTerms } = lexical;
-    const score = lexical.score + (recipeMatches.get(doc.item.id)?.boost ?? 0);
-    if (qa.normalized.length >= 3 && doc.exactAliases.includes(qa.normalized)) exact.add(doc.item.id);
+    const rm = recipeMatches.get(doc.item.id);
+    const score = lexical.score + (rm?.boost ?? 0);
+    const isExact = qa.normalized.length >= 3 && doc.exactAliases.includes(qa.normalized);
+    if (isExact) exact.add(doc.item.id);
     if (score > 0) {
+      const reasons: string[] = [];
+      if (qa.wantsLesson && doc.item.kind === "lesson") reasons.push("You asked for a lesson");
+      if (isExact) {
+        reasons.push("Exact title or artist match");
+      } else if (rm?.named) {
+        reasons.push("Strong artist/song title match");
+      }
+      if (matchedTerms.length > 0) {
+        const direct = matchedTerms.filter((t) => qa.allTokens.includes(t));
+        const expanded = matchedTerms.filter((t) => !qa.allTokens.includes(t));
+        if (direct.length > 0) {
+          reasons.push(`Matched: ${direct.slice(0, 4).join(", ")}`);
+        }
+        if (expanded.length > 0) {
+          reasons.push(`Related musical terms: ${expanded.slice(0, 3).join(", ")}`);
+        }
+      } else if (rm && rm.boost > 0) {
+        reasons.push("Matched distinctive tone descriptors");
+      }
+      if (doc.item.kind === "recipe" && doc.item.artist && doc.item.artist !== "Pocket Rehearsal") {
+        reasons.push("Original Pocket Rehearsal interpretation");
+      }
       scored.push({
         ...doc.item,
         score,
         matchedTerms,
+        reasons,
       });
     }
   }
@@ -1618,7 +1740,12 @@ export function smartSearch(
     (top.kind === "instrument" || top.kind === "recipe") &&
     meaningfulTokens.every((t: string) => (top.matchedTerms ?? []).some((m: string) => m.toLowerCase().includes(t) || t.includes(m.toLowerCase()))),
   );
-  const known = Boolean(top && (exact.has(top.id) || recipeMatches.get(top.id)?.named || topMatchedAll));
+  // Keep a strongly matching authored chain visible when a user adds a mood
+  // word to an otherwise complete description (e.g. "dreamy airy chorus pad").
+  const titleTokens = top?.kind === "recipe" ? tokenize(top.title) : [];
+  const strongRecipe = meaningfulTokens.length >= 4 &&
+    meaningfulTokens.filter((term) => titleTokens.includes(term)).length >= meaningfulTokens.length - 1;
+  const known = Boolean(top && (exact.has(top.id) || recipeMatches.get(top.id)?.named || topMatchedAll || strongRecipe));
   const shouldSynthesize =
     !known && !qa.hasLearningIntent &&
     opts.includeAiSuggestion !== false &&
@@ -1628,12 +1755,18 @@ export function smartSearch(
     ? synthesizeCustomRig(trimmed, opts.instruments ?? INSTRUMENT_CATALOG)
     : null;
 
+  const fallbackGuidance =
+    filtered.length === 0 && !aiSuggestion
+      ? "No exact match found. Try describing the instrument, mood, or playing technique — for example: 'clean fingerstyle guitar with space for vocals', 'soft electric piano', 'dry indie drums', 'intimate male vocal', or 'lesson on inversions'."
+      : undefined;
+
   return {
     query: trimmed,
     filter,
     aiSuggestion,
     results: filtered,
     counts,
+    fallbackGuidance,
   };
 }
 

@@ -9,7 +9,7 @@ const { chromium } = createRequire(import.meta.url)("playwright-core");
 
 const url = new URL(process.argv[2] ?? "http://127.0.0.1:4173");
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname), "Use a local preview.");
-const browser = await chromium.launch({ channel: "chrome", args: ["--disable-audio-output"] });
+const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" }), args: ["--disable-audio-output"] });
 try {
   const errors = [];
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });

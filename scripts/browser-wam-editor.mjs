@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 
-const browser = await chromium.launch({ channel: "chrome", args: ["--disable-audio-output"] });
+const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" }), args: ["--disable-audio-output"] });
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
@@ -15,7 +15,7 @@ try {
     await page.click('[data-fx-view="wam"]');
   };
   const load = async () => {
-    await page.goto("http://127.0.0.1:4173/", { waitUntil: "networkidle" });
+    await page.goto(process.argv[2] ?? "http://127.0.0.1:4173/", { waitUntil: "networkidle" });
     await rack();
   };
   const expectGain = value => page.waitForFunction(v =>

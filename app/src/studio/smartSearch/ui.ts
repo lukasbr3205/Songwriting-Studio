@@ -1,12 +1,28 @@
-import type { Effects } from "../../storage/project.ts";
+import type { Effects, Track } from "../../storage/project.ts";
+import type { DeviceDefinition } from "../../audio/plugin/types.ts";
+import type { ToneRecipe } from "./toneRecipes.ts";
+import {
+  buildTrackApplyPlan,
+  resolveRecipeChain,
+  type ApplyMode,
+  type FormattedParam,
+  type ResolvedRecipeChain,
+} from "./recipeChain.ts";
 
-// Pure, 100% XSS-safe HTML renderers for the Universal AI Smart Search Bar
+export function formatRecipeParam({label, value, unit}: FormattedParam): string {
+  const display = typeof value === "number" ? Number(value.toFixed(3))
+    : typeof value === "boolean" ? (value ? "On" : "Off") : value;
+  return `${label}: ${display}${unit ? " " + unit : ""}`;
+}
+
+// HTML renderers for the Smart Search Bar
 // and Interactive Command Palette Overlay. Zero DOM dependencies.
 
 export type SearchCategoryFilter =
   | "all"
   | "recipe"
   | "instrument"
+  | "effect"
   | "lesson"
   | "session"
   | "guide";
@@ -55,6 +71,9 @@ export interface SearchResultItem {
   score?: number;
   tags?: readonly string[];
   matchedTerms?: readonly string[];
+  reasons?: readonly string[];
+  effectTypeId?: string;
+  effectDevice?: DeviceDefinition;
 
   // Tone recipe fields (flat or nested under `recipe`)
   artist?: string;
@@ -67,7 +86,7 @@ export interface SearchResultItem {
   progression?: string;
   bpm?: number;
   key?: string;
-  recipe?: ToneRecipePayload;
+  recipe?: ToneRecipePayload | ToneRecipe;
 
   // Instrument fields
   category?: string;
@@ -98,6 +117,15 @@ export interface SmartSearchResponse {
   counts?: Partial<Record<SearchCategoryFilter, number>>;
   totalCount?: number;
   aiSuggestion?: SynthesizedRig | null;
+  fallbackGuidance?: string;
+}
+
+export interface SmartSearchModalViewOptions {
+  activeTrack?: Track;
+  allTracks?: readonly Track[];
+  applyMode?: ApplyMode;
+  macroValues?: readonly [number, number];
+  previewPhase?: "idle" | "playing" | "dry" | "wet";
 }
 
 export interface QuickPromptChip {
@@ -122,6 +150,7 @@ const CATEGORY_TABS: readonly {
   { id: "all", label: "All" },
   { id: "recipe", label: "Tone Rigs" },
   { id: "instrument", label: "Instruments" },
+  { id: "effect", label: "Effects" },
   { id: "lesson", label: "Lessons" },
   { id: "session", label: "Sessions" },
   { id: "guide", label: "Gear Guide" },
@@ -355,6 +384,7 @@ function computeCounts(response: SmartSearchResponse): Record<SearchCategoryFilt
     all: response.results.length,
     recipe: 0,
     instrument: 0,
+    effect: 0,
     lesson: 0,
     session: 0,
     guide: 0,
@@ -383,6 +413,7 @@ function computeCounts(response: SmartSearchResponse): Record<SearchCategoryFilt
           : derived.all,
     recipe: typeof provided.recipe === "number" ? provided.recipe : derived.recipe,
     instrument: typeof provided.instrument === "number" ? provided.instrument : derived.instrument,
+    effect: typeof provided.effect === "number" ? provided.effect : derived.effect,
     lesson: typeof provided.lesson === "number" ? provided.lesson : derived.lesson,
     session: typeof provided.session === "number" ? provided.session : derived.session,
     guide: typeof provided.guide === "number" ? provided.guide : derived.guide,
@@ -424,7 +455,7 @@ function renderRow(entry: SelectableEntry, isSelected: boolean): string {
     const title = r?.title ?? item.title;
     const artist = r?.artist ?? item.artist ?? item.subtitle ?? "";
     const instrumentId = r?.instrument ?? item.instrument ?? item.instrumentId ?? "electric-clean";
-    const instrumentLabel = r?.instrumentLabel ?? item.instrumentLabel;
+    const instrumentLabel = (r && "instrumentLabel" in r ? r.instrumentLabel : undefined) ?? item.instrumentLabel;
     const fx = r?.fx ?? item.fx;
     const stages = extractChainStages(instrumentId, instrumentLabel, fx);
     const cue = summarizeTonalCue(stages, r?.whyItSoundsLikeIt ?? item.description);
@@ -459,6 +490,22 @@ function renderRow(entry: SelectableEntry, isSelected: boolean): string {
     <span class="ss-row-cue">${esc(cue)}</span>
   </button>
   <button type="button" tabindex="${rowTabIndex}" class="ss-row-action ss-row-audition" data-act="ss-audition" data-instrument="${esc(instrumentId)}" aria-label="Audition ${esc(item.title)}">▶ ${auditionLabel}</button>
+</div>`;
+  }
+
+  if (item.kind === "effect") {
+    const typeId = item.effectTypeId ?? item.id.replace(/^effect:/, "");
+    const cat = item.category ?? "Effect";
+    const cue = item.summary ?? item.description ?? item.subtitle ?? "Built-in insert effect";
+    return `<div class="ss-row ss-row--effect${isSelected ? " is-selected" : ""}" data-ss-row="${esc(entry.key)}">
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-select" data-act="ss-select-result" data-ss-key="${esc(entry.key)}" aria-current="${isSelected ? "true" : "false"}">
+    <span class="ss-row-top">
+      <span class="ss-row-title">${esc(item.title)}</span>
+      <span class="ss-kind-pill ss-kind-pill--effect">${esc(cat)}</span>
+    </span>
+    <span class="ss-row-cue">${esc(cue)}</span>
+  </button>
+  <button type="button" tabindex="${rowTabIndex}" class="ss-row-action ss-row-open" data-act="ss-add-effect" data-plugin-type="${esc(typeId)}" aria-label="Insert ${esc(item.title)}">Insert</button>
 </div>`;
   }
 
@@ -529,6 +576,7 @@ function renderDetailPane(
   entry: SelectableEntry,
   activeTrackName?: string,
   activeTrackKind?: TargetTrackKind | null,
+  viewOpts?: SmartSearchModalViewOptions,
 ): string {
   const trimmedTrack = activeTrackName?.trim() ?? "";
   const targetKindLabel = activeTrackKind ? TRACK_KIND_LABELS[activeTrackKind] : "";
@@ -570,7 +618,7 @@ function renderDetailPane(
     <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-custom="true" data-instrument="${esc(rig.instrument)}">▶ ${rig.instrument === "audio" ? "Preview FX on choir" : "Audition"}</button>
     ${
       compatible
-        ? `<button type="button" class="ss-btn ss-btn--primary" data-act="ss-apply-custom">${esc(applyLabel)}</button>
+        ? `<button type="button" class="ss-btn ss-btn--primary" ${viewOpts?.activeTrack && (viewOpts.activeTrack.samplerPatch || viewOpts.activeTrack.synthPatch || viewOpts.activeTrack.wamInstrument || viewOpts.activeTrack.fx?.cabIrAssetId) ? 'disabled title="Create a track to protect this custom sound"' : ""} data-act="ss-apply-custom">${esc(applyLabel)}</button>
            <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-new-track-custom">Create track</button>`
         : `<button type="button" class="ss-btn ss-btn--primary" data-act="ss-new-track-custom">Create track</button>
            ${trimmedTrack ? `<button type="button" class="ss-btn ss-btn--disabled" disabled title="Incompatible with ${esc(trimmedTrack)} (${esc(targetKindLabel)})">${esc(applyLabel)}</button>` : ""}`
@@ -589,7 +637,7 @@ function renderDetailPane(
     const artist = r?.artist ?? item.artist ?? item.subtitle ?? "";
     const domain = r?.domain ?? item.domain ?? item.category ?? "Tone Rig";
     const instrumentId = r?.instrument ?? item.instrument ?? item.instrumentId ?? "electric-clean";
-    const instrumentLabel = r?.instrumentLabel ?? item.instrumentLabel;
+    const instrumentLabel = (r && "instrumentLabel" in r ? r.instrumentLabel : undefined) ?? item.instrumentLabel;
     const fx = r?.fx ?? item.fx;
     const why = r?.whyItSoundsLikeIt ?? item.whyItSoundsLikeIt ?? item.description ?? item.summary ?? "";
     const tip = r?.playingTip ?? item.playingTip ?? "";
@@ -615,6 +663,71 @@ function renderDetailPane(
         ? `<strong>${esc(trimmedTrack)}</strong> is a ${esc(targetKindLabel || "different")} track. Use <strong>Create track</strong> to add this ${esc(TRACK_KIND_LABELS[rigKind])} rig without altering ${esc(trimmedTrack)}.`
         : `No active track selected. <strong>Create track</strong> adds a new track with this tone rig.`;
 
+    const applyMode: ApplyMode = viewOpts?.applyMode ?? "replace";
+    const previewPhase = viewOpts?.previewPhase ?? "idle";
+    const isFullRecipe = Boolean(r && "whyItSoundsLikeIt" in r && "tags" in r && "lessonIds" in r);
+    const resolved: ResolvedRecipeChain | null = isFullRecipe
+      ? resolveRecipeChain(r as ToneRecipe, { macroValues: viewOpts?.macroValues })
+      : null;
+    const plan = resolved && viewOpts?.activeTrack
+      ? buildTrackApplyPlan(viewOpts.activeTrack, resolved, applyMode, { allTracks: viewOpts.allTracks })
+      : null;
+
+    const reasonsHtml = item.reasons && item.reasons.length > 0
+      ? `<div class="ss-reasons" aria-label="Match rationale">${item.reasons.map((rsn) => `<span class="ss-reason-chip">${esc(rsn)}</span>`).join("")}</div>`
+      : "";
+
+    const chainDevicesHtml = resolved
+      ? `<div class="ss-w11-chain" aria-label="Ordered signal chain">
+          <div class="ss-w11-chain-head">
+            <span class="ss-w11-interp">${esc(resolved.interpretationLabel)}</span>
+            <span class="ss-w11-comp">Output trim: <strong>${resolved.outputCompensationDb >= 0 ? "+" : ""}${resolved.outputCompensationDb.toFixed(1)} dB</strong></span>
+          </div>
+          ${resolved.instrumentSubstitutedFrom ? `<p>Using ${esc(resolved.instrumentLabel)} in place of ${esc(resolved.instrumentSubstitutedFrom)}</p>` : ""}
+          <ol class="ss-w11-devices">
+            ${resolved.devices.map((slot) => {
+              const badge =
+                slot.status === "substituted"
+                  ? `<span class="ss-sub-badge is-sub" title="${esc(slot.substitutionReason ?? "Substituted")}">Substituted</span>`
+                  : slot.status === "unavailable"
+                    ? `<span class="ss-sub-badge is-unavail" title="${esc(slot.substitutionReason ?? "Unavailable")}">Unavailable</span>`
+                    : "";
+              const paramsStr = slot.formattedParams
+                .map(formatRecipeParam).join(" · ");
+              return `<li class="ss-w11-device"><strong>${esc(slot.name)}</strong> ${badge}<span class="ss-w11-params">${esc(paramsStr)}</span></li>`;
+            }).join("")}
+          </ol>
+          <p class="ss-w11-listening"><strong>Listening note:</strong> ${esc(resolved.listeningNote)}</p>
+          ${resolved.alternative ? `<p class="ss-w11-alt"><strong>Alternative (${esc(resolved.alternative.label)}):</strong> ${esc(resolved.alternative.description)}</p>` : ""}
+        </div>`
+      : "";
+
+    const macrosHtml = resolved
+      ? `<div class="ss-w11-macros" aria-label="Editable tone macros">
+          ${resolved.macros.map((m, idx) => {
+            const cur = resolved.macroValues[idx];
+            return `<label class="ss-macro-row">
+              <span class="ss-macro-label">${esc(m.label)}</span>
+              <input type="range" class="ss-macro-slider" data-ss-macro="${idx}" data-recipe="${esc(recipeId)}" min="${m.min}" max="${m.max}" step="${m.max - m.min <= 15 ? "0.5" : "1"}" value="${cur}" aria-label="${esc(m.label)}" />
+              <output class="ss-macro-val">${cur}${m.unit ? ` ${esc(m.unit)}` : ""}</output>
+            </label>`;
+          }).join("")}
+        </div>`
+      : "";
+
+    const modeAndDiffHtml = compatible && trimmedTrack
+      ? `<div class="ss-apply-mode-bar" role="group" aria-label="Apply mode">
+          <button type="button" class="ss-mode-btn${applyMode === "replace" ? " is-active" : ""}" data-act="ss-apply-mode" data-mode="replace" aria-pressed="${applyMode === "replace" ? "true" : "false"}">Replace chain</button>
+          <button type="button" class="ss-mode-btn${applyMode === "append" ? " is-active" : ""}" data-act="ss-apply-mode" data-mode="append" aria-pressed="${applyMode === "append" ? "true" : "false"}">Append inserts</button>
+        </div>
+        ${plan ? `<div class="ss-diff-preview${plan.budgetOk ? "" : " is-warn"}">
+          <span><strong>Change preview:</strong> ${plan.mode === "replace" ? "Replace" : "Append"} (${plan.insertDelta.beforeCount} → ${plan.insertDelta.afterCount} inserts${plan.instrumentChange ? ` · ${esc(plan.instrumentChange)}` : ""}). ${esc(plan.preservedSummary)}</span>
+          ${plan.stripFxChanges.length ? `<details><summary>Channel strip changes (${plan.stripFxChanges.length})</summary>${plan.stripFxChanges.map(esc).join(" · ")}</details>` : ""}
+          ${!plan.compatible && plan.incompatibilityReason ? `<span class="ss-diff-warn">${esc(plan.incompatibilityReason)}</span>` : ""}
+          ${!plan.budgetOk && plan.budgetReason ? `<span class="ss-diff-warn">${esc(plan.budgetReason)}</span>` : ""}
+        </div>` : ""}`
+      : "";
+
     const disclosure = renderDisclosure("Tone notes, playing tip & match rationale", [
       why ? `<p class="ss-detail-note">${esc(why)}</p>` : "",
       tip ? `<p class="ss-detail-tip"><strong>Playing tip:</strong> ${esc(tip)}</p>` : "",
@@ -631,24 +744,34 @@ function renderDetailPane(
       ${metaBits.map((m) => `<span class="ss-meta-pill">${esc(m)}</span>`).join("")}
     </div>
     <h3 id="ss-selection-title" class="ss-detail-title">${artist && !title.toLowerCase().includes(artist.toLowerCase()) ? `<span class="ss-detail-artist">${esc(artist)}</span> · ` : ""}${esc(title)}</h3>
+    ${reasonsHtml}
   </div>
   ${renderChainDiagram(stages, false)}
-  <p class="ss-consequence-note${compatible ? "" : " is-warn"}">${consequence}</p>
+  ${macrosHtml}
   <div class="ss-detail-actions">
-    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-recipe="${esc(recipeId)}" data-instrument="${esc(instrumentId)}">▶ ${instrumentId === "audio" ? "Preview FX on choir" : "Audition"}</button>
+    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-audition" data-recipe="${esc(recipeId)}" data-instrument="${esc(instrumentId)}">▶ ${instrumentId === "audio" ? "Preview FX on choir" : "Preview"}</button>
+    <button type="button" class="ss-btn ss-btn--ghost" data-act="ss-preview-stop"${previewPhase === "idle" ? " disabled" : ""}>■ Stop</button>
+    <button type="button" class="ss-btn ss-btn--ghost${previewPhase === "dry" ? " is-active" : ""}" data-act="ss-compare-dry" data-recipe="${esc(recipeId)}" data-instrument="${esc(instrumentId)}" aria-pressed="${previewPhase === "dry" ? "true" : "false"}">Compare dry</button>
+  </div>
+  ${modeAndDiffHtml}
+  <p class="ss-consequence-note${compatible ? "" : " is-warn"}">${plan && compatible ? "Preview plays the recipe on an isolated source. Append adds only its inserts." : consequence}</p>
+  <div class="ss-detail-actions">
     ${
       compatible
-        ? `<button type="button" class="ss-btn ss-btn--primary" data-act="ss-apply-recipe" data-recipe="${esc(recipeId)}">${esc(applyLabel)}</button>
+        ? `<button type="button" class="ss-btn ss-btn--primary" data-act="ss-apply-recipe" data-recipe="${esc(recipeId)}" data-mode="${applyMode}"${plan && (!plan.compatible || !plan.budgetOk) ? " disabled" : ""}>${esc(applyMode === "append" ? `Append to ${trimmedTrack}` : applyLabel)}</button>
            <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-new-track-recipe" data-recipe="${esc(recipeId)}">Create track</button>`
         : `<button type="button" class="ss-btn ss-btn--primary" data-act="ss-new-track-recipe" data-recipe="${esc(recipeId)}">Create track</button>
            ${trimmedTrack ? `<button type="button" class="ss-btn ss-btn--disabled" disabled title="Incompatible with ${esc(trimmedTrack)} (${esc(targetKindLabel)})">${esc(applyLabel)}</button>` : ""}`
     }
+    <button type="button" class="ss-btn ss-btn--secondary" data-act="ss-save-preset" data-recipe="${esc(recipeId)}">Save insert preset</button>
+    <span role="status" id="ss-preset-notice"></span>
     ${
       progression
         ? `<button type="button" class="ss-btn ss-btn--accent" data-act="ss-load-chords" data-recipe="${esc(recipeId)}" title="Append ${esc(progression)} to your Chords track${tempoChange}">Load chords${tempoChange}</button>`
         : ""
     }
   </div>
+  ${chainDevicesHtml}
   ${disclosure}
 </section>`;
   }
@@ -698,7 +821,32 @@ function renderDetailPane(
 </section>`;
   }
 
-  if (item.kind === "lesson") {
+  if (item.kind === "effect") {
+    const typeId = item.effectTypeId ?? item.id.replace(/^effect:/, "");
+    const dev = item.effectDevice;
+    const cat = item.category ?? dev?.category ?? "Effect";
+    const desc = item.summary ?? item.description ?? "";
+    const reasonsHtml = item.reasons && item.reasons.length > 0
+      ? `<div class="ss-reasons">${item.reasons.map((rsn) => `<span class="ss-reason-chip">${esc(rsn)}</span>`).join("")}</div>`
+      : "";
+    const paramsHtml = dev?.parameters?.length
+      ? `<ul class="ss-w11-devices">${dev.parameters.slice(0, 6).map((pm) => `<li class="ss-w11-device"><strong>${esc(pm.label)}</strong> <span class="ss-w11-params">Default: ${esc(String(pm.defaultValue))}${pm.unit && pm.unit !== "bool" && pm.unit !== "enum" ? ` ${esc(pm.unit)}` : ""}</span></li>`).join("")}</ul>`
+      : "";
+    return `<section class="ss-detail-card ss-detail-card--effect" aria-label="Selected result details">
+  <div class="ss-detail-head">
+    <div class="ss-detail-pills"><span class="ss-kind-pill ss-kind-pill--effect">${esc(cat)}</span><span class="ss-meta-pill">Insert Effect</span></div>
+    <h3 id="ss-selection-title" class="ss-detail-title">${esc(item.title)}</h3>
+    ${reasonsHtml}
+  </div>
+  <p class="ss-detail-note">${esc(desc)}</p>
+  ${paramsHtml}
+  <div class="ss-detail-actions">
+    <button type="button" class="ss-btn ss-btn--primary" data-act="ss-add-effect" data-plugin-type="${esc(typeId)}"${trimmedTrack ? "" : " disabled"}>${trimmedTrack ? `Insert on ${esc(trimmedTrack)}` : "Select a track to insert"}</button>
+  </div>
+</section>`;
+  }
+
+    if (item.kind === "lesson") {
     const pillParts = [item.category ?? item.domain, item.level].filter(
       (v): v is string => Boolean(v && v.trim()),
     );
@@ -808,6 +956,7 @@ export function renderSmartSearchModal(
   activeTrackName?: string,
   selectedResultKey?: string | null,
   activeTrackKind?: TargetTrackKind | null,
+  viewOpts?: SmartSearchModalViewOptions,
 ): string {
   const query = response.query ?? "";
   const trimmedQuery = query.trim();
@@ -852,7 +1001,7 @@ export function renderSmartSearchModal(
     ${entries.map((entry) => renderRow(entry, entry.key === selectedEntry.key)).join("")}
   </div>
   <aside class="ss-detail-pane">
-    ${renderDetailPane(selectedEntry, activeTrackName, activeTrackKind)}
+    ${renderDetailPane(selectedEntry, activeTrackName, activeTrackKind, viewOpts)}
   </aside>
 </div>`
       : "";
@@ -863,7 +1012,7 @@ export function renderSmartSearchModal(
       ? `${lowConfBanner}${splitHtml}`
       : `<div class="ss-empty" role="status">
           <p class="ss-empty-title">No exact matches for &ldquo;${esc(trimmedQuery)}&rdquo;</p>
-          <p class="ss-empty-hint">Try an artist or song (&ldquo;John Mayer Gravity&rdquo;), a sound texture (&ldquo;warm felt piano&rdquo;), or a studio topic (&ldquo;compressor&rdquo;).</p>
+          <p class="ss-empty-hint">${esc(response.fallbackGuidance ?? 'Try an artist or song ("John Mayer Gravity"), a sound texture ("warm felt piano"), or a studio topic ("compressor").')}</p>
           ${renderQuickPrompts()}
         </div>`;
 

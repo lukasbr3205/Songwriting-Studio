@@ -11,17 +11,31 @@ export function showStems(
   save: (zip: Blob) => void,
   dialogOpts: StemDialogOptions = {},
 ) {
-  const stems = stemPlan(project);
+  const hasLoop = Boolean(dialogOpts.loopRange && dialogOpts.loopRange.endTick > dialogOpts.loopRange.startTick);
+  let fullExceedsLimit = false;
+  let stems;
+  try {
+    stems = stemPlan(project);
+  } catch (err) {
+    if (hasLoop && dialogOpts.loopRange) {
+      stems = stemPlan(project, {
+        rangeStartTick: dialogOpts.loopRange.startTick,
+        rangeEndTick: dialogOpts.loopRange.endTick,
+      });
+      fullExceedsLimit = true;
+    } else {
+      throw err;
+    }
+  }
   if (!stems.length)
     throw Error("Add notes or a recording before exporting tracks.");
-  const hasLoop = Boolean(dialogOpts.loopRange && dialogOpts.loopRange.endTick > dialogOpts.loopRange.startTick);
   const dialog = document.createElement("dialog");
   dialog.className = "stem-dialog";
   dialog.setAttribute("aria-labelledby", "stem-title");
   dialog.innerHTML = `<form>
     <small id="stem-format-badge">EXPORT · 44.1 kHz / 16-bit PCM stereo WAV</small>
     <h2 id="stem-title">Separate WAV tracks</h2>
-    <p>All stems share the exact same time origin (0:00) and tail so you can drag them onto bar 1 in any DAW in sync.</p>
+    <p>All stems start together at the beginning of the song or loop. Parts that rest through the loop export as silent tracks.</p>
     <fieldset><legend>Choose tracks</legend>
       <div class="stem-picks">
         <button type="button" value="audible">Audible</button>
@@ -38,8 +52,8 @@ export function showStems(
         </label>
         <label class="stem-opt">Range
           <select id="stem-range">
-            <option value="full" selected>Full song</option>
-            ${hasLoop ? `<option value="loop">Loop region</option>` : ""}
+            ${fullExceedsLimit ? `<option value="full" disabled>Full song (over 10 min)</option>` : `<option value="full" selected>Full song</option>`}
+            ${hasLoop ? `<option value="loop"${fullExceedsLimit ? " selected" : ""}>Loop region</option>` : ""}
           </select>
         </label>
         <label class="stem-opt">Tail length
@@ -60,7 +74,7 @@ export function showStems(
       <ol>
         <li>Export this WAV ZIP and, if you want editable MIDI parts, export <strong>MIDI (.mid)</strong> from the same menu.</li>
         <li>Create a new session in Logic, Reaper, Ableton, or GarageBand at the same tempo and sample rate (note: this exports standard WAV + MIDI files, not a native GarageBand project bundle).</li>
-        <li>Unzip and drop all WAV stems onto separate audio tracks aligned at <strong>bar 1, beat 1 (0:00)</strong>, then drop the <code>.mid</code> file at bar 1 if needed.</li>
+        <li>Place full-song WAVs and MIDI at bar 1. Place loop WAVs at the original loop start when combining them with full-song MIDI.</li>
       </ol>
     </details>
     <progress hidden></progress>
@@ -115,7 +129,14 @@ export function showStems(
     if (!fx.checked) returnsBox.checked = false;
     const opts = currentExportOptions();
     badge.textContent = `EXPORT · ${opts.sampleRate === 48000 ? "48 kHz" : "44.1 kHz"} / 16-bit PCM stereo WAV`;
-    const bytes = stemSize(project, opts);
+    let bytes;
+    try {
+      bytes = stemSize(project, opts);
+    } catch (e) {
+      submit.disabled = true;
+      message.textContent = e instanceof Error ? e.message : String(e);
+      return;
+    }
     const n = selection().length;
     const size = (bytes * n) / (1024 * 1024);
     submit.disabled = !n || size > 512;
@@ -169,7 +190,9 @@ export function showStems(
         tracks: selected.map(({ track }) => ({
           ...track,
           mute: false,
-          solo: false,
+          // Each checked track is rendered in solo, even on a muted group.
+          // Verify its local recordings and sampler assets under the same rules.
+          solo: true,
         })),
       });
       const zip = await renderStems(
