@@ -106,7 +106,19 @@ function ensureMixer(p: Project) {
 const fxAbState = new Map<string, { activeB: boolean; savedGainDb: number; savedBypass: boolean }>();
 const collapsedPluginIds = new Set<string>();
 let focusedPluginId: string | null = null;
-let fxViewMode: "rack" | "pedalboard" | "synth" | "sampler" | "vocal" = "rack";
+let fxViewMode: "rack" | "pedalboard" | "synth" | "sampler" | "vocal" | "wam" = "rack";
+const wamGuiController = new WamGuiMountController();
+type WamProcessor = NonNullable<ReturnType<WebAudioSink["getWamEffectProcessor"]>>;
+interface WamEditor {
+  trackId: string;
+  instrument: boolean;
+  processor: WamProcessor;
+  events: AbortController;
+  error?: string;
+}
+let wamEditor: WamEditor | undefined;
+let wamSubscriptions: (() => void)[] = [];
+let wamRenderQueued = false;
 const vocalTraceByTrack = new Map<string, VocalPitchTrace>();
 
 const vocalLastRenderByTrack = new Map<string, string>();
@@ -354,6 +366,10 @@ import { LiveInputSession, classifyInputError } from "../audio/liveInput.ts";
 import { cropVocal, vocalSource, vocalSends, runVocalJob } from "./vocalTake.ts";
 import { updateVocalPlayhead } from "./vocalSuiteUi.ts";
 import { renderVocalSuitePanel, type VocalMicOwner } from "./vocalSuiteUi.ts";
+import { WAM_ALLOWLIST, WAM_STATE_VERSION, isWamTypeId, resolveAllowlistedWam } from "../audio/wam/wamAllowlist.ts";
+import { isWamRuntimeSupported } from "../audio/wam/wamHost.ts";
+import { evaluateWamExportPolicy } from "../audio/wam/wamAdapter.ts";
+import { renderWamSuiteHtml, WamGuiMountController, type WamParameterView, type WamSlotView, type WamInstrumentView } from "./wamUi.ts";
 import {
   addTrackDevice,
   applyDeviceParamsToTrack,
@@ -660,6 +676,7 @@ function applyRackPreset(tid: string, preset: Parameters<typeof instantiateRackP
 }
 
 function selectCatalogInstrument(t: Track, id: string) {
+  delete t.wamInstrument;
   t.instrument = id;
   delete t.synthPatch;
   delete t.samplerPatch;
@@ -1159,6 +1176,7 @@ function sync(old?: Project) {
   updateLoop();
 }
 function clearRackSession() {
+  closeWamEditor();
   stopVocalSession();
   vocalConsent = vocalTraceKey = "";
   vocalTraceByTrack.clear();
@@ -1620,7 +1638,10 @@ async function play() {
       if (tick() < r.startTick || tick() >= r.endTick) seek(r.startTick);
     } else if (tick() >= endTick() && endTick() > 0) seek(0);
     transport.setEndTick(endTick() > 0 ? endTick() : PPQ * 16);
-    sink?.syncProject(project);
+    const session = project;
+    sink?.syncProject(session);
+    await sink?.preparePlugins();
+    if (!audioOwner.isCurrent(token) || session !== project || document.querySelector("#record-dialog[open]")) return;
     sink?.applyAutomationAtTick(project, tick());
     transport.play();
     status("Playing");
@@ -2824,6 +2845,122 @@ function renderStudio() {
                       lastRenderSummary: vocalLastRenderByTrack.get(tr.id) ?? null,
                     });
                   })() : undefined,
+                  wamHtml: fxViewMode === "wam" && track() ? (() => {
+                    const tr = track()!;
+                    const activeCtx = sink?.ctx ?? null;
+                    const runtimeCheck = isWamRuntimeSupported(activeCtx);
+                    const wamRuntimeOk = activeCtx ? runtimeCheck.supported : (typeof AudioWorkletNode !== "undefined" && typeof AudioContext !== "undefined" && "audioWorklet" in AudioContext.prototype);
+                    const wamRuntimeReason = activeCtx ? runtimeCheck.reason : (!wamRuntimeOk ? "AudioWorklet is not supported in this browser." : undefined);
+                    const catalog = WAM_ALLOWLIST.map((entry) => ({
+                      typeId: entry.typeId,
+                      name: entry.name,
+                      vendor: entry.vendor,
+                      description: "Insert a gain effect or play a velocity-sensitive synth. Edit gain in the WAM panel or draw an insert gain lane in Mixer.",
+                      version: entry.version,
+                      license: entry.license,
+                      capabilities: [
+                        ...(entry.supportsEffect ? ["effect" as const] : []),
+                        ...(entry.supportsInstrument ? ["instrument" as const] : []),
+                        ...(entry.supportsMidi ? ["midi" as const] : []),
+                        ...(entry.supportsGui ? ["gui" as const] : []),
+                        ...(entry.offlineCapable ? ["offline" as const] : []),
+                      ],
+                      supportsEffect: entry.supportsEffect,
+                      supportsInstrument: entry.supportsInstrument,
+                      supportsMidi: entry.supportsMidi,
+                      hasGui: entry.supportsGui,
+                      offlineCapable: entry.offlineCapable,
+                    }));
+                    const mapWamParams = (
+                      savedParams: Record<string, number | boolean | string>,
+                      proc: ReturnType<WebAudioSink["getWamEffectProcessor"]>,
+                    ): WamParameterView[] => {
+                      if (proc) wamSubscriptions.push(proc.onStatusChange(queueWamRender));
+                      const live = proc?.getStatus().parameters ?? [];
+                      if (live.length > 0) {
+                        return live.map((lp) => ({
+                          id: lp.id,
+                          label: lp.label,
+                          type: lp.type === "boolean" ? "boolean" : lp.type === "choice" ? "enum" : "number",
+                          value: savedParams[lp.id] ?? lp.value,
+                          defaultValue: lp.defaultValue,
+                          min: lp.minValue,
+                          max: lp.maxValue,
+                          step: lp.type === "int" ? 1 : 0.01,
+                          unit: lp.units,
+                          enumValues: lp.choices?.map((c, i) => ({ value: String(i), label: c })),
+                        }));
+                      }
+                      return [];
+                    };
+                    const wi = tr.wamInstrument;
+                    let wamInstrumentView: WamInstrumentView | null = null;
+                    if (wi && wi.enabled) {
+                      const allow = resolveAllowlistedWam(wi.typeId, wi.stateVersion);
+                      const proc = sink?.getWamInstrumentProcessor(tr.id) ?? null;
+                      const st = proc?.getStatus();
+                      const missing = !allow;
+                      wamInstrumentView = {
+                        instanceId: wi.instanceId,
+                        typeId: wi.typeId,
+                        name: allow?.name ?? wi.label ?? wi.typeId,
+                        vendor: allow?.vendor,
+                        version: allow?.version,
+                        status: missing ? "unavailable" : !wamRuntimeOk ? "unavailable" : (st?.status ?? "idle"),
+                        guiOpen: wamEditor?.processor === proc,
+                        missing,
+                        unallowlisted: missing,
+                        errorMessage: missing ? `No approved module for saved state version ${wi.stateVersion}.` : st?.error ?? wamRuntimeReason,
+                        offlineCapable: allow?.offlineCapable ?? false,
+                        hasGui: allow?.supportsGui ?? false,
+                        parameters: missing ? [] : mapWamParams(wi.params, proc),
+                        savedParamsJson: missing ? JSON.stringify(wi.params, null, 2) : undefined,
+                      };
+                    }
+                    const effectSlots: WamSlotView[] = (tr.plugins ?? [])
+                      .filter((pl) => isWamTypeId(pl.typeId))
+                      .map((pl) => {
+                        const allow = resolveAllowlistedWam(pl.typeId, pl.stateVersion);
+                        const proc = sink?.getWamEffectProcessor(tr.id, pl.instanceId) ?? null;
+                        const st = proc?.getStatus();
+                        const missing = !allow;
+                        return {
+                          instanceId: pl.instanceId,
+                          typeId: pl.typeId,
+                          name: allow?.name ?? pl.label ?? pl.typeId,
+                          vendor: allow?.vendor,
+                          version: allow?.version,
+                          label: pl.label,
+                          status: missing ? "unavailable" : !wamRuntimeOk ? "unavailable" : (st?.status ?? "idle"),
+                          bypass: pl.bypass,
+                          guiOpen: wamEditor?.processor === proc,
+                          missing,
+                          unallowlisted: missing,
+                          errorMessage: missing ? `No approved module for saved state version ${pl.stateVersion}.` : st?.error ?? wamRuntimeReason,
+                          offlineCapable: allow?.offlineCapable ?? false,
+                          hasGui: allow?.supportsGui ?? false,
+                          parameters: missing ? [] : mapWamParams(pl.params, proc).filter(param => param.id !== "bypass"),
+                          savedParamsJson: missing ? JSON.stringify(pl.params, null, 2) : undefined,
+                        };
+                      });
+                    const expEval = evaluateWamExportPolicy(tr.plugins ?? [], tr.wamInstrument ?? null);
+                    return renderWamSuiteHtml({
+                      trackId: tr.id,
+                      trackName: tr.name,
+                      catalog,
+                      wamInstrument: wamInstrumentView,
+                      effectSlots,
+                      activeGuiInstanceId: wamEditor?.processor.instanceId,
+                      activeGuiName: wamEditor?.processor.getStatus().entry?.name,
+                      guiError: wamEditor?.error,
+                      audioTrack: tr.kind === "audio",
+                      stripBypassed: tr.fxBypass,
+                      runtimeSupported: wamRuntimeOk,
+                      runtimeUnsupportedReason: wamRuntimeReason ?? null,
+                      offlineSupported: expEval.allowed,
+                      blockOfflineExport: !expEval.allowed || (!wamRuntimeOk && (!!wamInstrumentView || effectSlots.some(slot => !slot.bypass))),
+                    });
+                  })() : undefined,
                   tunerOpen: pedalTunerOpen,
                   tunerMuted: pedalTunerMuted,
                   looper: pedalTools.looper.getMetrics(new TempoMap(project.tempoMap).bpmAt(0)),
@@ -3092,6 +3229,24 @@ function renderJournal() {
   return songbook(project, journals[project.id] ?? "") + renderSongwritingNotebook(project, practiceStore.links, notebookGroupBy);
 }
 function render() {
+  for (const unsubscribe of wamSubscriptions) unsubscribe();
+  wamSubscriptions = [];
+  const visible = view === "studio" && dock === "FX Rack" && fxViewMode === "wam";
+  const selected = visible ? track() : undefined;
+  if (wamEditor && (selected?.id !== wamEditor.trackId || currentWamProcessor(wamEditor) !== wamEditor.processor)) closeWamEditor();
+  // Reopening a song in a fresh window has no audio graph until a user action.
+  if (selected && typeof AudioContext !== "undefined" && (
+    (selected.wamInstrument?.enabled && resolveAllowlistedWam(selected.wamInstrument.typeId, selected.wamInstrument.stateVersion) && !sink?.getWamInstrumentProcessor(selected.id)) ||
+    selected.plugins?.some(p => resolveAllowlistedWam(p.typeId, p.stateVersion) && !sink?.getWamEffectProcessor(selected.id, p.instanceId))
+  )) {
+    try {
+      const s = ensureSink();
+      void s.resume().catch(fail);
+      s.syncProject(project);
+    } catch (err) { fail(err); }
+  }
+  const guiFocus = document.querySelector("[data-wam-gui-host]")?.firstElementChild?.shadowRoot?.activeElement as HTMLElement | null;
+  const hostFocused = document.activeElement?.matches("[data-wam-gui-host]");
   if (view !== "studio" || dock !== "FX Rack" || fxViewMode !== "vocal" || (vocalOwner && trackId !== vocalOwner)) {
     stopVocalSession();
     vocalConsent = "";
@@ -3191,6 +3346,16 @@ function render() {
         : view === "ear"
           ? renderEarLabPanel(earLab, renderFunctionalEarPanel(fetState, { history: fetHistory, singBackActive: fetSingBackActive, singBackStatus: fetSingBackStatus }))
           : renderJournal();
+  if (wamEditor) {
+    const host = document.querySelector<HTMLElement>("[data-wam-gui-host]");
+    if (host) {
+      wamGuiController.reattach(wamEditor.processor.instanceId, host);
+      const bypass = host.firstElementChild?.shadowRoot?.querySelector<HTMLInputElement>("#bypass-control");
+      if (bypass && !wamEditor.instrument) bypass.checked = wamEditor.processor.getState().bypass;
+      if (guiFocus?.isConnected) guiFocus.focus({ preventScroll: true });
+      else if (hostFocused) host.focus({ preventScroll: true });
+    } else closeWamEditor();
+  }
   const tunerVisible = Boolean(document.querySelector("[data-pedal-tuner-readout]"));
   if (!tunerVisible) pedalTunerOpen = pedalTunerMuted = false;
   pedalTools.tuner(pedalTunerOpen && tunerVisible ? ensureSink() : undefined, track(), pedalTunerMuted);
@@ -3858,6 +4023,7 @@ async function action(a: string, b: HTMLElement) {
       break;
     }
     case "stop":
+      audioOwner.release("transport");
       stopVocalSession();
       if (fxViewMode === "vocal") render();
       pedalTools.stop();
@@ -6068,7 +6234,13 @@ async function action(a: string, b: HTMLElement) {
           if (endTick <= startTick) return;
           const s = ensureSink();
           await s.resume();
-          await prepareAudio(project, db);
+          const session = project;
+          const token = auditionToken;
+          await prepareAudio(session, db);
+          if (token !== auditionToken || session !== project) return;
+          s.syncProject(session);
+          await s.preparePlugins();
+          if (token !== auditionToken || session !== project) return;
           seek(startTick);
           if (transport) {
             transport.setEndTick(endTick);
@@ -7893,6 +8065,13 @@ $("context").addEventListener("keydown", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
+  if (wamEditor && (e.target as HTMLElement)?.closest?.("[data-wam-gui-shell]")) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeWamEditor(true);
+    }
+    return;
+  }
   if (e.key === "Escape") {
     if (document.querySelector("dialog[open]")) return;
     if (smartSearchOpen) {
@@ -8392,6 +8571,7 @@ const frame = () => {
   requestAnimationFrame(frame);
 };
 window.addEventListener("pagehide", () => {
+  closeWamEditor();
   stopVocalSession();
   liveRackMeters.stop();
   pedalTools.stop();
@@ -8452,7 +8632,7 @@ void bootSession();
 
 function activeLiveTargetTrack(): Track | undefined {
   const cur = track();
-  if (cur && (cur.kind === "midi" || cur.kind === "drum" || (cur.kind === "chord" && (cur.synthPatch || cur.samplerPatch)))) return cur;
+  if (cur && (cur.kind === "midi" || cur.kind === "drum" || (cur.kind === "chord" && (cur.synthPatch || cur.samplerPatch || cur.wamInstrument?.enabled)))) return cur;
   return project.tracks.find((t) => t.kind === "midi" || t.kind === "drum");
 }
 
@@ -8484,6 +8664,14 @@ function liveNoteOn(pitch: number, vel = liveVelocity, eventPerfMs?: number) {
   updateLiveKeyVisual(p, true);
   void s.resume().then(() => {
     if (!liveActivePitches.has(p)) return;
+    if (tr?.wamInstrument?.enabled) {
+      if (activeLiveTargetTrack() !== tr) return;
+      if (!s.getWamInstrumentProcessor(tr.id)) s.syncProject(project);
+      if (s.getWamInstrumentProcessor(tr.id)?.getStatus().status !== "ready") {
+        status("Instrument is not ready. Check WAM in FX Rack.", true);
+        return;
+      }
+    }
     if (tr?.plugins?.length) s.graph.ensureTrackChannel(tr.id, { ...tr, gainDb: Math.min(-3, tr.gainDb) });
     s.noteOn({
       pitch: p,
@@ -8586,7 +8774,12 @@ async function startMidiRecording() {
     return;
   }
   const s = ensureSink();
+  const session = project;
   await s.resume();
+  if (session !== project) return;
+  s.syncProject(project);
+  await s.preparePlugins();
+  if (session !== project || activeLiveTargetTrack() !== tr) return;
   midiRecordTrackId = tr.id;
   const curClip = clip();
   midiRecordTargetClipId = curClip && curClip.kind === "midi" && trackId === tr.id ? curClip.id : "";
@@ -8654,7 +8847,7 @@ document.addEventListener("keydown", (e) => {
   const target = e.target as HTMLElement | null;
   if (
     !target ||
-    target.closest("input,textarea,select,[contenteditable]") ||
+    target.closest("input,textarea,select,[contenteditable],[data-wam-gui-shell]") ||
     document.querySelector("dialog[open]") ||
     smartSearchOpen ||
     view !== "studio"
@@ -8943,6 +9136,13 @@ document.addEventListener("click", (e) => {
     restoreFocusAfterRender("#sound-browser-search");
     return;
   }
+  const wamFocus = el?.closest<HTMLButtonElement>("[data-act='wam-focus']")?.dataset.pluginInstance;
+  if (wamFocus) {
+    fxViewMode = "wam";
+    render();
+    document.querySelector<HTMLElement>(`[data-wam-effect-slot="${CSS.escape(wamFocus)}"] [data-wam-action="toggle-bypass"]`)?.focus();
+    return;
+  }
   const pluginFocusBtn = el?.closest<HTMLButtonElement>("[data-act='plugin-focus']");
   if (pluginFocusBtn) {
     const instId = pluginFocusBtn.dataset.pluginInstance;
@@ -9188,10 +9388,11 @@ document.addEventListener("click", (e) => {
   const fxViewBtn = el?.closest<HTMLButtonElement>("[data-act='fx-view-mode']");
   if (fxViewBtn) {
     const rawView = fxViewBtn.dataset.fxView;
-    const nextView: "rack" | "pedalboard" | "synth" | "sampler" | "vocal" = rawView === "pedalboard" ? "pedalboard" : rawView === "synth" ? "synth" : rawView === "sampler" ? "sampler" : rawView === "vocal" ? "vocal" : "rack";
+    const nextView: "rack" | "pedalboard" | "synth" | "sampler" | "vocal" | "wam" = rawView === "pedalboard" ? "pedalboard" : rawView === "synth" ? "synth" : rawView === "sampler" ? "sampler" : rawView === "vocal" ? "vocal" : rawView === "wam" ? "wam" : "rack";
     if (fxViewMode !== nextView) {
       fxViewMode = nextView;
       render();
+      document.querySelector<HTMLElement>(`[role="tab"][data-fx-view="${nextView}"]`)?.focus({ preventScroll: true });
     }
     return;
   }
@@ -9787,6 +9988,7 @@ document.addEventListener("pointerdown", (e) => {
 // ─── Wave 07: Expressive Synthesizer Patch Editor Handlers ──────────────────
 function ensureTrackSynthPatch(t: Track): SynthPatch {
   delete t.samplerPatch;
+  delete t.wamInstrument;
   t.instrument = "synth";
   if (!t.synthPatch) t.synthPatch = getDefaultSynthPatch();
   return t.synthPatch;
@@ -10283,6 +10485,7 @@ function commitSampler(tid: string, patch: SamplerPatch, message: string) {
   const prior = project.tracks.find(t => t.id === tid)?.samplerPatch;
   editTrack(tid, t => {
     delete t.synthPatch;
+    delete t.wamInstrument;
     t.samplerPatch = checked.value;
     t.instrument = "piano";
   }, message);
@@ -10692,7 +10895,12 @@ async function previewVocal(tr: Track, audio: AudioBuffer, dry: Float32Array | u
   let wet: AudioBuffer;
   try {
     const solo: Track = { ...tr, mute: false, solo: false, gainDb: 0, outputBus: "master", pan: 0 };
+    const policy = evaluateWamExportPolicy(solo.plugins ?? [], solo.wamInstrument);
+    if (!policy.allowed) throw Error(policy.blockedDevices[0].reason);
     rack.syncProject({ ...project, tracks: [solo], mixer: defaultProjectMixer() }, new TempoMap(project.tempoMap).bpmAt(vocalSource(tr, clipId)?.startTick ?? 0));
+    await rack.preparePlugins(signal);
+    await rack.flushPluginEvents(signal);
+    signal.throwIfAborted();
     const src = ctx.createBufferSource();
     src.buffer = audio;
     src.connect(rack.graph.ensureTrackChannel(tr.id).input);
@@ -10952,4 +11160,169 @@ document.addEventListener("change", e => {
     }, "Edited vocal settings");
     restoreFocusAfterRender(`[${attr.name}="${CSS.escape(attr.value)}"]`);
   } catch (err) { fail(err); }
+});
+
+// The graph owns processors. An editor follows one processor, even when an undo
+// or a chain rebuild reuses its saved instance ID.
+function currentWamProcessor(editor: WamEditor) {
+  return editor.instrument ? sink?.getWamInstrumentProcessor(editor.trackId)
+    : sink?.getWamEffectProcessor(editor.trackId, editor.processor.instanceId);
+}
+
+function queueWamRender() {
+  if (wamRenderQueued) return;
+  wamRenderQueued = true;
+  queueMicrotask(() => {
+    wamRenderQueued = false;
+    if (view === "studio" && dock === "FX Rack" && fxViewMode === "wam") render();
+  });
+}
+
+function closeWamEditor(restore = false) {
+  const editor = wamEditor;
+  if (!editor) return;
+  wamEditor = undefined;
+  editor.events.abort();
+  const id = editor.processor.instanceId;
+  wamGuiController.closeGui(id);
+  if (restore) {
+    render();
+    document.querySelector<HTMLElement>(`[data-wam-action="open-gui"][data-wam-instance="${CSS.escape(id)}"]`)?.focus();
+  }
+}
+
+function updateWamControl(input: HTMLInputElement | HTMLSelectElement, commit: boolean) {
+  const { wamParam: id, wamInstance: instance, wamScope, trackId: tid } = input.dataset;
+  if (!id || !instance || !tid || tid !== trackId || input.disabled) return;
+  const instrument = wamScope === "instrument";
+  const proc = instrument ? sink?.getWamInstrumentProcessor(tid) : sink?.getWamEffectProcessor(tid, instance);
+  if (!proc || proc.instanceId !== instance) return;
+  const descriptor = proc.getStatus().parameters.find(p => p.id === id);
+  if (!descriptor) return;
+  const value = input instanceof HTMLInputElement && input.type === "checkbox" ? input.checked : Number(input.value);
+  if (!Number.isFinite(Number(value))) return;
+  const readout = input.parentElement?.querySelector("[data-wam-readout]");
+  if (readout) readout.textContent = typeof value === "boolean" ? (value ? "On" : "Off")
+    : descriptor.choices?.[value] ?? [value, descriptor.units].filter(x => x !== undefined).join(" ").trim();
+  if (wamEditor?.processor === proc) {
+    const control = document.querySelector("[data-wam-gui-host]")?.firstElementChild?.shadowRoot?.getElementById(id + "-control");
+    if (control instanceof HTMLInputElement) {
+      if (typeof value === "boolean") control.checked = value;
+      else {
+        control.value = String(value);
+        const display = control.parentElement?.querySelector("output");
+        if (display) display.value = value.toFixed(2);
+      }
+    }
+  }
+  // Preview during a pointer drag. A single change commits the undo frame.
+  if (!commit) {
+    proc.updateParam(id, value);
+    return;
+  }
+  const slot = instrument ? track()?.wamInstrument : track()?.plugins?.find(p => p.instanceId === instance);
+  if (!slot || slot.instanceId !== instance || slot.params[id] === value) return;
+  editTrack(tid, t => {
+    const target = instrument ? t.wamInstrument : t.plugins?.find(p => p.instanceId === instance);
+    if (target) target.params[id] = value;
+  }, `Updated WAM ${descriptor.label}`);
+}
+
+async function openWamEditor(processor: WamProcessor, instrument: boolean) {
+  closeWamEditor();
+  const editor: WamEditor = { processor, instrument, trackId, events: new AbortController() };
+  wamEditor = editor;
+  render();
+  const host = document.querySelector<HTMLElement>("[data-wam-gui-host]");
+  if (!host || wamEditor !== editor) return;
+  host.focus();
+  const id = processor.instanceId;
+  const result = await wamGuiController.openGui(id, host, processor, null, () => {
+    if (wamEditor === editor) closeWamEditor(true);
+  });
+  if (wamEditor !== editor) return;
+  if (!result.ok) {
+    editor.error = result.error ?? "Native GUI unavailable.";
+    render();
+    document.querySelector<HTMLElement>("[data-wam-gui-shell] button")?.focus();
+    return;
+  }
+  // The pinned Example Template exposes these controls in its open shadow root.
+  // Mirror actual user gestures only. Automation must never write to the song.
+  if (processor.typeId !== "wam.webaudiomodules.example-template") return;
+  const root = document.querySelector("[data-wam-gui-host]")?.firstElementChild?.shadowRoot;
+  for (const param of ["gain", "bypass"]) {
+    const native = root?.querySelector<HTMLInputElement>(`#${param}-control`);
+    if (!native) continue;
+    const mirror = (event: Event) => {
+      if (wamEditor !== editor || currentWamProcessor(editor) !== processor) return;
+      if (!instrument && param === "bypass") {
+        const slot = track()?.plugins?.find(p => p.instanceId === id);
+        if (slot && slot.bypass !== native.checked) {
+          editTrack(trackId, t => { toggleTrackDeviceBypass(t, id); }, "Toggled WAM bypass");
+        }
+        return;
+      }
+      const input = document.querySelector<HTMLInputElement>(`[data-wam-instance="${CSS.escape(id)}"][data-wam-param="${param}"][data-wam-scope="${instrument ? "instrument" : "effect"}"]`);
+      if (!input) return;
+      if (param === "gain") input.value = native.value;
+      else input.checked = native.checked;
+      updateWamControl(input, event.type === "change");
+    };
+    if (param === "gain") native.addEventListener("input", mirror, { signal: editor.events.signal });
+    native.addEventListener("change", mirror, { signal: editor.events.signal });
+  }
+}
+
+document.addEventListener("click", (ev) => {
+  const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-wam-action]");
+  if (!btn || btn.disabled) return;
+  const { wamAction: action, trackId: tid, wamTypeId: typeId, wamInstance: id } = btn.dataset;
+  if (!tid || tid !== trackId) return;
+  try {
+    if (action === "add-effect" || action === "use-instrument") {
+      const entry = resolveAllowlistedWam(typeId ?? "");
+      const instrument = action === "use-instrument";
+      if (!entry || (instrument ? !entry.supportsInstrument || track()?.kind === "audio" : !entry.supportsEffect)) return;
+      if (!instrument) {
+        const budget = checkPluginBudget(project.tracks, tid, 1);
+        if (!budget.ok) return status(budget.message);
+      }
+      const s = ensureSink();
+      void s.resume().catch(fail);
+      const slot = {
+        instanceId: `wam-${instrument ? "inst" : "fx"}-${crypto.randomUUID()}`,
+        typeId: entry.typeId,
+        stateVersion: WAM_STATE_VERSION,
+        params: { ...entry.defaultParams },
+      };
+      editTrack(tid, t => {
+        if (instrument) t.wamInstrument = { ...slot, enabled: true, label: entry.name };
+        else t.plugins = [...(t.plugins ?? []), { ...slot, bypass: false }];
+      }, `Added WAM ${entry.name}`);
+      return;
+    }
+    if (!id) return;
+    if (action === "detach-instrument") {
+      if (track()?.wamInstrument?.instanceId === id) editTrack(tid, t => { delete t.wamInstrument; }, "Detached WAM instrument");
+    } else if (action === "toggle-bypass") {
+      editTrack(tid, t => { toggleTrackDeviceBypass(t, id); }, "Toggled WAM bypass");
+    } else if (action === "remove-effect") {
+      editTrack(tid, t => { removeTrackDevice(t, id); }, "Removed WAM effect");
+    } else if (action === "close-gui") {
+      closeWamEditor(true);
+    } else {
+      const instrument = action === "retry-instrument" || btn.dataset.wamScope === "instrument";
+      const proc = instrument ? sink?.getWamInstrumentProcessor(tid) : sink?.getWamEffectProcessor(tid, id);
+      if (!proc || proc.instanceId !== id) return;
+      if (action === "open-gui") void openWamEditor(proc, instrument).catch(fail);
+      else if (action === "retry-effect" || action === "retry-instrument") void proc.retry().catch(fail);
+    }
+  } catch (error) { fail(error); }
+});
+
+for (const event of ["input", "change"]) document.addEventListener(event, ev => {
+  const input = ev.target;
+  if (!(input instanceof HTMLInputElement || input instanceof HTMLSelectElement) || !input.dataset.wamParam) return;
+  try { updateWamControl(input, event === "change"); } catch (error) { fail(error); }
 });

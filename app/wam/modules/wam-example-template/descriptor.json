@@ -1,0 +1,15 @@
+{
+    "identifier": "com.webaudiomodules.wam-examples.template",
+    "name": "WamExampleTemplate",
+    "vendor": "WebAudioModule",
+    "description": "Pocket Rehearsal adaptation with stereo gain and a velocity-sensitive polyphonic synth.",
+    "version": "1.0.0",
+    "apiVersion": "2.0.0",
+    "thumbnail": "",
+    "keywords": [],
+    "website": "",
+    "isInstrument": true,
+	"hasMidiInput": true,
+    "hasAudioInput": true,
+	"hasAudioOutput": true
+}

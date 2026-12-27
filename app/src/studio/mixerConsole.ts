@@ -1,3 +1,4 @@
+import { resolveAllowlistedWam } from "../audio/wam/wamAllowlist.ts";
 import { defaultPluginRegistry } from "../audio/plugin/index.ts";
 // Multi-Track Mixing Console UI (Step 06).
 // Pure string HTML renderer with full XSS escaping, preserving all legacy selectors
@@ -50,6 +51,10 @@ function activeInsertBadges(track: Track): string {
   if (track.plugins?.length) {
     for (const inst of track.plugins) {
       const def = defaultPluginRegistry.getForState(inst.typeId, inst.stateVersion);
+      if (resolveAllowlistedWam(inst.typeId, inst.stateVersion)?.supportsEffect) {
+        tags.push(inst.bypass ? "WAM (byp)" : "WAM");
+        continue;
+      }
       if (!def || def.metadataOnly || def.kind === "instrument") { tags.push("Unavailable"); continue; }
       const label = def?.shortName ?? def?.name ?? "FX";
       tags.push(inst.bypass ? `${label} (byp)` : label);

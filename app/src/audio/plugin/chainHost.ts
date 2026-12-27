@@ -20,6 +20,8 @@ import {
   defaultPluginRegistry,
   type PluginRegistry,
 } from "./registry.ts";
+import { resolveAllowlistedWam } from "../wam/wamAllowlist.ts";
+import { createWamDeviceProcessor, WamDeviceProcessor } from "../wam/wamAdapter.ts";
 import {
   isOfflineAudioContext,
   type DeviceAutomationKeyframe,
@@ -43,7 +45,7 @@ function structureSignature(instances: readonly PluginInstance[], registry: Plug
     seen.add(i.instanceId);
     const def = registry.getForState(i.typeId, i.stateVersion);
     return [i.instanceId, i.typeId, i.stateVersion, i.label, i.assets, def?.version,
-      !def || def.metadataOnly || def.kind === "instrument" ? i.params : null];
+      (!def && !resolveAllowlistedWam(i.typeId, i.stateVersion)?.supportsEffect) || def?.metadataOnly || def?.kind === "instrument" ? i.params : null];
   }));
 }
 
@@ -147,6 +149,13 @@ export class DeviceChainHost {
         proc.setTempo?.(this.bpm);
         const current = proc.getState();
         if (current.bypass !== inst.bypass) proc.setBypass(inst.bypass);
+        if (proc instanceof WamDeviceProcessor) {
+          const defaults = proc.getStatus().entry?.defaultParams;
+          for (const [k, v] of Object.entries({ ...defaults, ...inst.params })) {
+            if (k !== "bypass" && v !== current.params[k]) proc.updateParam(k, v);
+          }
+          continue;
+        }
         if (proc.isPlaceholder) continue;
         const def = this.registry.getForState(inst.typeId, inst.stateVersion)!;
         const { params, issues } = validateParamsAgainstDefinition(def, inst.params, inst.stateVersion);
@@ -185,6 +194,11 @@ export class DeviceChainHost {
       nextBranch.branchOut.gain.setValueAtTime(0, now);
       nextBranch.branchOut.gain.linearRampToValueAtTime(1, now + LIVE_CROSSFADE_SECONDS);
 
+      // A pending module has no wet signal to fade. Abort it before it
+      // can finish loading and attach to a branch that has been removed.
+      for (const proc of oldBranch.processors) {
+        if (proc instanceof WamDeviceProcessor && proc.getStatus().status === "loading") proc.dispose();
+      }
       this.retiringBranches.add(oldBranch);
       const timer = setTimeout(() => {
         this.pendingDisposeTimers.delete(timer);
@@ -207,6 +221,12 @@ export class DeviceChainHost {
     if (this.disposed) return false;
     const proc = this.byId.get(instanceId);
     if (!proc || proc.isPlaceholder || (atTime !== undefined && !Number.isFinite(atTime))) return false;
+    if (proc instanceof WamDeviceProcessor) {
+      const entry = proc.getStatus().entry;
+      if (!entry || paramId === "bypass" || !Object.hasOwn(entry.defaultParams, paramId)) return false;
+      proc.updateParam(paramId, value, atTime);
+      return true;
+    }
     const def = this.registry.get(proc.typeId);
     if (!def || !def.parameters.some((p) => p.id === paramId)) return false;
     if (validateParamsAgainstDefinition(def, { [paramId]: value }).issues.length) return false;
@@ -224,6 +244,13 @@ export class DeviceChainHost {
     if (this.disposed) return false;
     const proc = this.byId.get(instanceId);
     if (!proc || proc.isPlaceholder) return false;
+    if (proc instanceof WamDeviceProcessor) {
+      const entry = proc.getStatus().entry;
+      if (!entry?.supportsAutomation || paramId === "bypass" || !Object.hasOwn(entry.defaultParams, paramId)) return false;
+      if (keyframes.some(kf => !Number.isFinite(kf.time) || !Number.isFinite(kf.value))) return false;
+      proc.scheduleAutomation(paramId, keyframes, windowStartSeconds);
+      return true;
+    }
     const desc = this.registry.get(proc.typeId)?.parameters.find(p => p.id === paramId);
     if (!desc?.automatable || desc.type !== "number") return false;
     if (keyframes.some(kf => !Number.isFinite(kf.time) || !Number.isFinite(kf.value) ||
@@ -239,6 +266,22 @@ export class DeviceChainHost {
       return true;
     }
     return false;
+  }
+
+  getProcessor(instanceId: string): DeviceProcessor | undefined {
+    return this.byId.get(instanceId);
+  }
+
+  async prepareAsyncDevices(signal?: AbortSignal): Promise<void> {
+    if (this.disposed) return;
+    const tasks: Promise<void>[] = [];
+    for (const proc of this.processors) {
+      if (proc instanceof WamDeviceProcessor && proc.getState().bypass) continue;
+      if (typeof proc.prepare === "function") {
+        tasks.push(proc.prepare(signal));
+      }
+    }
+    if (tasks.length > 0) await Promise.all(tasks);
   }
 
   cancelScheduled(atTime?: number): void {
@@ -276,7 +319,15 @@ export class DeviceChainHost {
     let branchOut: GainNode | null = null;
     try {
       // Validate latency and wire the outputs before attaching any source.
-      for (const inst of instances) created.push(this.registry.createProcessor(host, inst));
+      for (const inst of instances) {
+        if (resolveAllowlistedWam(inst.typeId, inst.stateVersion)?.supportsEffect && !this.liveInput) {
+          const wamProc = createWamDeviceProcessor(host, inst);
+          if (!this.isOffline) void wamProc.prepare();
+          created.push(wamProc);
+        } else {
+          created.push(this.registry.createProcessor(host, inst));
+        }
+      }
       for (let i = 1; i < created.length; i++) {
         created[i - 1].output.connect(created[i].input);
       }

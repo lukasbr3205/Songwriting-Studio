@@ -43,6 +43,7 @@ import type {
   TrackSend,
 } from "../storage/project.ts";
 import { defaultProjectMixer, parsePluginAutomationParam } from "../storage/project.ts";
+import { WamDeviceProcessor } from "./wam/wamAdapter.ts";
 import { impulse } from "./mix.ts";
 import { buildPluginChain, type PluginChainHandle } from "./plugins.ts";
 import { getCabinetIrCacheVersion } from "./cabinetIr.ts";
@@ -455,7 +456,9 @@ export class TrackMixChannel {
       this.scheduledDeviceLanes.delete(key);
       if (!inst) continue;
       const proc = this.deviceChain.getProcessors().find(p => p.instanceId === inst.instanceId);
-      const base = proc?.getState().params[parsed.paramId];
+      if (proc instanceof WamDeviceProcessor) proc.clearQueuedEvents();
+      const base = inst.params[parsed.paramId] ?? (proc instanceof WamDeviceProcessor
+        ? proc.getStatus().entry?.defaultParams[parsed.paramId] : proc?.getState().params[parsed.paramId]);
       if (typeof base === "number") this.deviceChain.setLiveParam(inst.instanceId, parsed.paramId, base, now);
     }
   }
@@ -914,6 +917,15 @@ export class MixGraph {
     return this.channels.get(trackId)?.getPluginChainHost();
   }
 
+  async prepareAsyncDevices(signal?: AbortSignal, tracks?: ReadonlySet<string>): Promise<void> {
+    const tasks: Promise<void>[] = [];
+    for (const [id, ch] of this.channels) {
+      if (tracks && !tracks.has(id)) continue;
+      tasks.push(ch.getPluginChainHost().prepareAsyncDevices(signal));
+    }
+    if (tasks.length > 0) await Promise.all(tasks);
+  }
+
   setLiveBusParam(busId: "group" | "room" | "delay" | "master", param: "gainDb" | "pan", value: number): void {
     if (this.disposed) return;
     const now = this.ctx.currentTime;
@@ -1005,10 +1017,18 @@ export class MixGraph {
     return this.masterMeter.read(masterGr);
   }
 
-  /** Retires all track channels (used on transport silence/reset). */
-  resetTrackChannels(delayDisconnectMs = 0): void {
-    const retired = [...this.channels.values()];
-    this.channels.clear();
+  /** Keep prepared worklets and their input connections alive across transport resets. */
+  resetTrackChannels(delayDisconnectMs = 0, instrumentTracks?: ReadonlySet<string>): void {
+    const retired: TrackMixChannel[] = [];
+    for (const [id, channel] of this.channels) {
+      const chain = channel.getPluginChainHost();
+      if (instrumentTracks?.has(id) || chain.getProcessors().some(p => p instanceof WamDeviceProcessor)) {
+        chain.cancelScheduled(this.ctx.currentTime);
+      } else {
+        retired.push(channel);
+        this.channels.delete(id);
+      }
+    }
     if (!retired.length) return;
     if (this.isOffline || delayDisconnectMs <= 0 || typeof setTimeout === "undefined") {
       for (const ch of retired) ch.disconnect();

@@ -18,5 +18,9 @@
     "fake-indexeddb": "^6.2.9",
     "playwright-core": "1.66.0",
     "typescript": "^5.6.0"
+  },
+  "dependencies": {
+    "@webaudiomodules/api": "2.0.0-alpha.6",
+    "@webaudiomodules/sdk": "0.0.12"
   }
 }

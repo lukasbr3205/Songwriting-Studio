@@ -16,7 +16,11 @@ import { isGuitarVoice, renderGuitarVoice } from "./guitarVoices.ts";
 import { renderBankVoice } from "./instrumentBank.ts";
 import type { Effects, Project } from "../storage/project.ts";
 import type { TempoMap } from "./tempo.ts";
-import { MixGraph, type MixGraphOptions, type StereoMeterReading } from "./mixGraph.ts";
+import { MixGraph, resolveMixAudibility, type MixGraphOptions, type StereoMeterReading } from "./mixGraph.ts";
+import { WamMidi } from "./wam/wamMidi.ts";
+import { resolveAllowlistedWam, isWamTypeId } from "./wam/wamAllowlist.ts";
+import { createWamDeviceProcessor, WamDeviceProcessor } from "./wam/wamAdapter.ts";
+import { isOfflineAudioContext, type PluginInstance } from "./plugin/types.ts";
 export const samples = new Map<string, AudioBuffer>();
 type AudioEv = Extract<TransportEvent, { kind: "audio" }>;
 type NoteEv = Extract<TransportEvent, { kind: "note" }>;
@@ -37,6 +41,14 @@ export class WebAudioSink implements Sink {
   private samplerTrackVoices = new Map<string, Voice[]>();
   private samplerChokeVoices = new Map<string, Voice[]>();
   private samplerRrState = new Map<string, number>();
+  private wamInstruments = new Map<string, {
+    sig: string;
+    proc: WamDeviceProcessor | null;
+    midi?: WamMidi;
+    silence?: ConstantSourceNode;
+  }>();
+  private project?: Project;
+  private disposed = false;
   private sustainDown = false;
   private openHatVoices = new Map<string, Voice>();
   private scheduledPitchVoices = new Map<string, Voice>();
@@ -67,6 +79,10 @@ export class WebAudioSink implements Sink {
     }
     const t = Math.max(when, now);
     if (ev.kind === "note" && !(ev.velocity > 0)) return { end: t, stop() {} };
+    if (ev.kind === "note" && this.wamInstruments.has(ev.trackId)) {
+      const end = when + durationSeconds;
+      return end > t ? this.wamNote(ev, t, end) : { end: t, stop() {} };
+    }
     const voice = ev.kind === "audio" ? this.sample(ev, t, durationSeconds, t - when) : ev.kind === "click" ? this.click(ev.accent, t, ev.gain ?? 1) : ev.drum ? this.drum(ev, t) : this.tone(ev, t, durationSeconds);
     if (voice.end > t) this.voices.add(voice);
     return voice;
@@ -91,12 +107,16 @@ export class WebAudioSink implements Sink {
     this.samplerRrState.clear();
     this.lastTrackPitch.clear();
     this.scheduledGuitarVoices.clear();
-    this.graph.resetTrackChannels(110);
+    for (const entry of this.wamInstruments.values()) entry.midi?.silence();
+    this.graph.resetTrackChannels(110, new Set(this.wamInstruments.keys()));
   }
 
   resetTracks() { this.silence(); }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.project = undefined;
     const t = this.ctx.currentTime;
     for (const v of this.voices) v.stop(t);
     this.voices.clear();
@@ -112,11 +132,146 @@ export class WebAudioSink implements Sink {
     this.samplerTrackVoices.clear();
     this.samplerChokeVoices.clear();
     this.samplerRrState.clear();
+    for (const id of this.wamInstruments.keys()) this.removeInstrument(id);
     this.graph.dispose();
   }
 
+  private removeInstrument(trackId: string): void {
+    const entry = this.wamInstruments.get(trackId);
+    if (!entry) return;
+    this.wamInstruments.delete(trackId);
+    entry.silence?.stop();
+    entry.silence?.disconnect();
+    entry.midi?.silence();
+    entry.proc?.dispose();
+  }
+
   syncProject(project: Project, bpm?: number): void {
+    if (this.disposed) return;
     this.graph.syncProject(project, bpm);
+    this.project = project;
+    const activeIds = new Set<string>();
+    const effectiveBpm = bpm ?? project.tempoMap[0]?.bpm ?? 120;
+    const offline = isOfflineAudioContext(this.ctx);
+
+    for (const tr of project.tracks) {
+      const wi = tr.wamInstrument;
+      if (!wi || !wi.enabled) continue;
+      activeIds.add(tr.id);
+      const sig = JSON.stringify([wi.instanceId, wi.typeId, wi.stateVersion]);
+      const existing = this.wamInstruments.get(tr.id);
+      if (existing && existing.sig === sig) {
+        if (existing.proc) {
+          const current = existing.proc.getState().params;
+          const defaults = existing.proc.getStatus().entry?.defaultParams;
+          for (const [k, v] of Object.entries({ ...defaults, ...wi.params })) {
+            if (current[k] !== v) existing.proc.updateParam(k, v);
+          }
+        }
+        continue;
+      }
+      if (existing) this.removeInstrument(tr.id);
+
+      if (!resolveAllowlistedWam(wi.typeId, wi.stateVersion)?.supportsInstrument) {
+        // Missing/unallowlisted WAM instrument: NEVER silently replace with a built-in instrument.
+        this.wamInstruments.set(tr.id, { sig, proc: null });
+        continue;
+      }
+
+      const inst: PluginInstance = {
+        instanceId: wi.instanceId,
+        typeId: wi.typeId,
+        stateVersion: wi.stateVersion,
+        bypass: false,
+        params: { ...wi.params },
+        ...(wi.label !== undefined ? { label: wi.label } : {}),
+      };
+      const proc = createWamDeviceProcessor(
+        { context: this.ctx, sampleRate: this.ctx.sampleRate, isOffline: offline, bpm: effectiveBpm },
+        inst, { instrument: true },
+      );
+      const ch = this.graph.ensureTrackChannel(tr.id, { fx: tr.fx, gainDb: tr.gainDb, pan: tr.pan, plugins: tr.plugins });
+      // The dual-purpose template processes MIDI only when input and output
+      // channel counts match. The adapter input is explicitly stereo.
+      const silence = this.ctx.createConstantSource();
+      silence.offset.value = 0;
+      silence.connect(proc.input);
+      silence.start();
+      proc.output.connect(ch.input);
+      this.wamInstruments.set(tr.id, { sig, proc, silence, midi: new WamMidi(proc, () => this.now()) });
+      if (!offline) void proc.prepare();
+    }
+
+    for (const tid of this.wamInstruments.keys()) {
+      if (!activeIds.has(tid)) this.removeInstrument(tid);
+    }
+  }
+
+  private activeWams(inserts?: Set<string>): { proc: WamDeviceProcessor; track: string; instrument: boolean }[] {
+    const devices: { proc: WamDeviceProcessor; track: string; instrument: boolean }[] = [];
+    if (!this.project) return devices;
+    const { trackAudible } = resolveMixAudibility(this.project);
+    for (const tr of this.project.tracks) {
+      if (!trackAudible.get(tr.id)) continue;
+      if (!tr.fxBypass) inserts?.add(tr.id);
+      for (const inst of tr.fxBypass ? [] : tr.plugins ?? []) {
+        if (inst.bypass || !isWamTypeId(inst.typeId)) continue;
+        const proc = this.getWamEffectProcessor(tr.id, inst.instanceId);
+        if (!proc) throw new Error(`Missing or incompatible effect on “${tr.name}”. Bypass or remove the effect.`);
+        devices.push({ proc, track: tr.name, instrument: false });
+      }
+      if (tr.wamInstrument?.enabled) {
+        const proc = this.getWamInstrumentProcessor(tr.id);
+        if (!proc) throw new Error(`Missing or incompatible instrument on “${tr.name}”. Restore the instrument or mute the track.`);
+        devices.push({ proc, track: tr.name, instrument: true });
+      }
+    }
+    return devices;
+  }
+
+  async preparePlugins(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    const inserts = new Set<string>();
+    const devices = this.activeWams(inserts);
+    await Promise.all([
+      this.graph.prepareAsyncDevices(signal, inserts),
+      ...devices.filter(d => d.instrument).map(d => d.proc.prepare(signal)),
+    ]);
+    signal?.throwIfAborted();
+    this.assertReady();
+  }
+
+  private assertReady(): void {
+    if (this.disposed) throw new Error("Audio session ended.");
+    for (const { proc, track, instrument } of this.activeWams()) {
+      const { status, error, entry } = proc.getStatus();
+      if (this.graph.isOffline && !entry?.offlineCapable) {
+        throw new Error(`WAM on “${track}” cannot render offline. Bypass the effect or mute the track.`);
+      }
+      if (status === "ready" && !proc.isDisposed) continue;
+      const action = instrument ? "Restore the instrument or mute the track." : "Retry, bypass or remove the effect.";
+      throw new Error(`WAM on “${track}” is ${status}. ${error ?? ""} ${action}`);
+    }
+  }
+
+  async flushPluginEvents(signal?: AbortSignal): Promise<void> {
+    // Let any batched MIDI replans finish before posting a FIFO barrier on
+    // each worklet's MessagePort. Rendering cannot outrun queued events.
+    await Promise.resolve();
+    signal?.throwIfAborted();
+    this.assertReady();
+    await Promise.all(this.activeWams().map(({ proc }) => proc.flushEvents(signal)));
+    signal?.throwIfAborted();
+    this.assertReady();
+  }
+
+  getWamEffectProcessor(trackId: string, instanceId: string): WamDeviceProcessor | null {
+    const proc = this.graph.getTrackPluginChainHost(trackId)?.getProcessor(instanceId);
+    return proc instanceof WamDeviceProcessor ? proc : null;
+  }
+
+  getWamInstrumentProcessor(trackId: string): WamDeviceProcessor | null {
+    return this.wamInstruments.get(trackId)?.proc ?? null;
   }
 
   setLiveTrackParam(trackId: string, param: "gainDb" | "pan" | "inputTrimDb" | "sendRoom" | "sendDelay", value: number, preFader = false): void {
@@ -204,9 +359,10 @@ export class WebAudioSink implements Sink {
       ...(opts.synthPatch ? { synthPatch: cloneSynthPatch(opts.synthPatch), bpm: opts.bpm, modWheel: opts.modWheel, aftertouch: opts.aftertouch } : {}),
       ...(opts.samplerPatch ? { samplerPatch: cloneSamplerPatch(opts.samplerPatch) } : {}),
     };
-    const voice = ev.drum ? this.drum(ev, when) : this.tone(ev, when, 12);
-    if (voice.end > when) this.voices.add(voice);
-    if (!ev.drum) {
+    const wam = this.wamInstruments.has(ev.trackId);
+    const voice = wam ? this.wamNote(ev, when) : ev.drum ? this.drum(ev, when) : this.tone(ev, when, 12);
+    if (!wam && voice.end > when) this.voices.add(voice);
+    if (!ev.drum || wam) {
       this.liveVoices.set(pitch, voice);
       this.liveOrder.push(pitch);
       this.heldPitches.add(pitch);
@@ -380,6 +536,12 @@ export class WebAudioSink implements Sink {
     };
     sources[0].onended = () => { for (const n of nodes) n.disconnect(); this.voices.delete(voice); };
     return voice;
+  }
+
+  private wamNote(ev: NoteEv, at: number, end?: number): Voice {
+    const entry = this.wamInstruments.get(ev.trackId);
+    if (!entry?.midi || entry.proc?.getStatus().status !== "ready") return { stop() {}, end: at };
+    return entry.midi.schedule(ev.pitch, ev.velocity / 127, at, end);
   }
 
   private tone(ev: NoteEv, at: number, dur: number): Voice {

@@ -1,8 +1,9 @@
 import type { Project } from "../storage/project.ts";
 import { projectEndTick, projectEventProvider } from "./events.ts";
 import { WebAudioSink } from "./webAudioSink.ts";
+import { evaluateWamExportPolicy } from "./wam/wamAdapter.ts";
 import { TempoMap } from "./tempo.ts";
-import { linearToDb } from "./mixGraph.ts";
+import { linearToDb, resolveMixAudibility } from "./mixGraph.ts";
 
 export interface MixdownOptions {
   sampleRate?: 44100 | 48000;
@@ -132,6 +133,18 @@ export async function renderMixdownDetailed(
   const totalSec = rangeSec + tailSeconds;
 
   if (rangeSec > 600) throw new Error("Mixdown supports up to ten minutes per project.");
+  // Enforce WAM 2.x offline export policy — never silently omit an active external device.
+  const { trackAudible } = resolveMixAudibility(p);
+  for (const tr of p.tracks) {
+    if (!trackAudible.get(tr.id)) continue;
+    const policy = evaluateWamExportPolicy(tr.fxBypass ? [] : tr.plugins ?? [], tr.wamInstrument ?? null);
+    if (!policy.allowed) {
+      const first = policy.blockedDevices[0];
+      throw new Error(
+        `Offline export blocked on track "${tr.name}": ${first.reason} Alternatives: ${first.alternatives.join(" or ")}.`,
+      );
+    }
+  }
   const events = projectEventProvider(p)(startTick, endTick, startTick > 0);
   if (!events.length) throw new Error("No audible clips. Check mute and solo.");
   if (events.length > 30000) throw new Error("Mixdown supports up to 30,000 simultaneous and scheduled voices.");
@@ -150,6 +163,8 @@ export async function renderMixdownDetailed(
   try {
     // Configure full mix graph (trim, inserts, pan, fader, sends, group, returns, master)
     sink.syncProject(p);
+    // Await allowlisted async WAM 2.x AudioWorklets before offline rendering.
+    await sink.preparePlugins(options.signal);
     // Schedule all tick-based automation anchored at time 0 -> startTick
     sink.scheduleAutomationWindow(p, tempo, startTick, endTick, startTick, 0);
 
@@ -165,7 +180,7 @@ export async function renderMixdownDetailed(
       sink.schedule(bounded, when, dur);
     }
 
-    options.signal?.throwIfAborted();
+    await sink.flushPluginEvents(options.signal);
     buffer = await context.startRendering();
     options.signal?.throwIfAborted();
   } finally {
