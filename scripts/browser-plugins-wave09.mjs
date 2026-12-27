@@ -56,7 +56,10 @@ try {
   await waves.first().waitFor({ state: "attached" });
   await page.click('[data-act="dock"][data-name="FX Rack"]');
   await page.click('[data-act="fx-view-mode"][data-fx-view="vocal"]');
-  assert.equal(await page.locator(".fx-view-switch .fx-view-tab").count(), 5);
+  const modes = await page.locator(".fx-view-switch .fx-view-tab").evaluateAll(tabs => tabs.map(t => t.dataset.fxView));
+  for (const mode of ["rack", "pedalboard", "synth", "sampler", "vocal"]) {
+    assert.equal(modes.filter(m => m === mode).length, 1, "Expected one tab for " + mode);
+  }
   assert.equal(await page.getAttribute("[data-vocal-suite]", "data-monitor-enabled"), "false");
   assert.ok(await page.isDisabled('[data-act="vocal-monitor-toggle"]'));
   await page.check("[data-vocal-mic-consent]");

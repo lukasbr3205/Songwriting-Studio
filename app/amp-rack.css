@@ -1865,3 +1865,64 @@ html[data-theme="light"] .pedalboard-shell select { background: white; color: #2
   .sampler-editor .sampler-title-group label { width: 100%; }
   .sampler-editor [data-sampler-patch-param="name"] { width: 100%; }
 }
+
+/* Wave 10 — WAM 2.0 Interoperability Suite */
+.wam-suite { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: 10px; background: var(--pr-panel, rgba(255,255,255,0.03)); border: 1px solid var(--pr-border, rgba(255,255,255,0.12)); max-width: 100%; box-sizing: border-box; }
+.wam-header { display: flex; flex-direction: column; gap: 6px; }
+.wam-title { margin: 0; font-size: 14px; font-weight: 600; }
+.wam-security-banner { margin: 0; font-size: 12px; line-height: 1.45; padding: 8px 10px; border-radius: 8px; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.35); color: inherit; }
+.wam-section { display: flex; flex-direction: column; gap: 8px; }
+.wam-section-title { margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.85; display: flex; align-items: center; gap: 6px; }
+.wam-catalog-grid, .wam-effects-list { display: flex; flex-direction: column; gap: 10px; }
+.wam-catalog-card, .wam-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid var(--pr-border, rgba(255,255,255,0.12)); }
+.wam-catalog-head, .wam-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.wam-catalog-identity, .wam-card-title-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wam-catalog-name, .wam-card-title { font-size: 13px; font-weight: 600; word-break: break-word; }
+.wam-catalog-vendor, .wam-card-meta { font-size: 11px; opacity: 0.78; word-break: break-word; }
+.wam-catalog-meta, .wam-cap-row, .wam-catalog-actions, .wam-card-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wam-version-badge, .wam-license-badge, .wam-cap-pill, .wam-count-badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.16); border: 1px solid rgba(148, 163, 184, 0.3); }
+.wam-status-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.35); }
+.wam-status-pill.is-ready { background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.45); }
+.wam-status-pill.is-loading { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.45); }
+.wam-status-pill.is-unavailable { background: rgba(251, 191, 36, 0.18); border-color: rgba(251, 191, 36, 0.5); }
+.wam-status-pill.is-failed { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.5); }
+.wam-btn { min-height: 30px; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; border: 1px solid var(--pr-border, rgba(255,255,255,0.2)); background: rgba(255,255,255,0.06); color: inherit; }
+.wam-btn-primary { background: var(--pr-accent, #7c3aed); border-color: transparent; color: #fff; }
+.wam-btn-danger { border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+.wam-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.wam-warning-banner { padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.45; background: rgba(251, 191, 36, 0.14); border: 1px solid rgba(251, 191, 36, 0.45); }
+.wam-error-banner { padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.45; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.45); }
+.wam-generic-params { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--pr-border, rgba(255,255,255,0.1)); }
+.wam-generic-params-title { font-size: 11px; font-weight: 600; opacity: 0.75; }
+.wam-param-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.wam-param-label { font-size: 12px; min-width: 90px; }
+.wam-param-control { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 140px; }
+.wam-range { flex: 1; min-width: 90px; }
+.wam-param-readout { font-size: 11px; font-family: ui-monospace, monospace; min-width: 48px; text-align: right; }
+.wam-gui-mount-shell { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 8px; background: rgba(0,0,0,0.28); border: 1px solid var(--pr-border, rgba(255,255,255,0.16)); }
+.wam-gui-mount-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wam-gui-host { overflow: auto; max-width: 100%; min-height: 120px; padding: 8px; border-radius: 6px; background: #0f131c; }
+.wam-export-notice { font-size: 12px; line-height: 1.45; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.1); }
+.wam-export-notice.is-blocked { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.14); }
+.wam-empty { margin: 0; font-size: 12px; opacity: 0.72; }
+[data-theme="light"] .wam-suite { background: #f8fafc; border-color: #cbd5e1; color: #0f172a; }
+[data-theme="light"] .wam-catalog-card, [data-theme="light"] .wam-card { background: #ffffff; border-color: #cbd5e1; }
+[data-theme="light"] .wam-btn { background: #f1f5f9; border-color: #cbd5e1; color: #0f172a; }
+[data-theme="light"] .wam-btn-primary { background: #6d28d9; color: #ffffff; }
+[data-theme="light"] .wam-btn-danger { color: #b91c1c; border-color: #fca5a5; }
+[data-theme="light"] .wam-gui-mount-shell { background: #e2e8f0; border-color: #cbd5e1; }
+
+.wam-suite { min-width: 0; overflow-wrap: anywhere; }
+.wam-suite :is(.wam-section, .wam-card, .wam-param-control, .wam-range, .wam-gui-host) { min-width: 0; }
+.wam-param-control { flex: 1 1 150px; }
+.wam-range { max-width: 100%; }
+.wam-gui-host { display: grid; justify-items: center; color: #f8fafc; }
+.wam-gui-host:empty { display: none; }
+.wam-gui-host:focus-visible { outline: 2px solid var(--amp-accent, #38bdf8); }
+.wam-saved-params pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wam-btn.is-bypassed { border-color: #d97706; font-weight: 700; }
+@media (max-width: 600px) {
+  .wam-suite, .wam-card, .wam-catalog-card, .wam-gui-mount-shell { padding: 8px; }
+  .wam-btn { min-height: 40px; }
+  .wam-gui-mount-bar { flex-wrap: wrap; }
+}

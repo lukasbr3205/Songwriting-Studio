@@ -39,6 +39,7 @@ import {
   parsePluginAutomationParam,
   type Track,
 } from "../storage/project.ts";
+import { isWamTypeId, resolveAllowlistedWam } from "../audio/wam/wamAllowlist.ts";
 import { renderEq8InteractiveCurve } from "./mixingSuiteUi.ts";
 import type { ClipMemoryState, LoudnessReading, MeterFrame } from "../audio/metering.ts";
 import {
@@ -65,10 +66,11 @@ export interface DeviceChainUiOptions {
   readonly storage?: Storage | null;
   readonly trackName?: string;
   readonly stripBypassed?: boolean;
-  readonly viewMode?: "rack" | "pedalboard" | "synth" | "sampler" | "vocal";
+  readonly viewMode?: "rack" | "pedalboard" | "synth" | "sampler" | "vocal" | "wam";
   readonly synthHtml?: string;
   readonly samplerHtml?: string;
   readonly vocalHtml?: string;
+  readonly wamHtml?: string;
   readonly tunerOpen?: boolean;
   readonly tunerMuted?: boolean;
   readonly looper?: import("../audio/looper.ts").LooperMetrics;
@@ -206,7 +208,7 @@ export function toggleTrackDeviceBypass(track: Track, instanceId: string): boole
   let changed = false;
   track.plugins = list.map((inst) => {
     if (inst.instanceId !== instanceId) return inst;
-    if (!insertDefinition(inst)) return inst;
+    if (!insertDefinition(inst) && !isWamTypeId(inst.typeId)) return inst;
     changed = true;
     return { ...inst, bypass: !inst.bypass };
   });
@@ -421,10 +423,11 @@ export function renderDeviceChainSection(
     const seen = (typeSeen.get(inst.typeId) ?? 0) + 1;
     typeSeen.set(inst.typeId, seen);
     const multi = (typeTotals.get(inst.typeId) ?? 0) > 1;
+    const device = def ?? resolveAllowlistedWam(inst.typeId, inst.stateVersion);
     displayNames.set(
       inst.instanceId,
-      def
-        ? inst.label ?? (multi ? `${def.name} #${seen}` : def.name)
+      device
+        ? inst.label ?? (multi ? `${device.name} #${seen}` : device.name)
         : inst.label ?? "Unavailable device",
     );
   }
@@ -440,7 +443,8 @@ export function renderDeviceChainSection(
             const def = insertDefinition(inst);
             const name = escapeHtml(displayNames.get(inst.instanceId) ?? inst.typeId);
             const isFocused = focusedId === inst.instanceId;
-            const cls = !def
+            const wam = isWamTypeId(inst.typeId);
+            const cls = !def && !resolveAllowlistedWam(inst.typeId, inst.stateVersion)
               ? "is-unavailable"
               : inst.bypass || options.stripBypassed
                 ? "is-bypassed"
@@ -448,7 +452,7 @@ export function renderDeviceChainSection(
             return (
               `<span class="signal-flow-arrow" aria-hidden="true">→</span>` +
               `<button type="button" class="signal-flow-node ${cls}${isFocused ? " is-focused" : ""}"` +
-              ` data-act="plugin-focus" data-plugin-instance="${escapeHtml(inst.instanceId)}" data-track="${safeTrackId}"` +
+              ` data-act="${wam ? "wam-focus" : "plugin-focus"}" data-plugin-instance="${escapeHtml(inst.instanceId)}" data-track="${safeTrackId}"` +
               ` aria-pressed="${isFocused ? "true" : "false"}"` +
               ` title="Focus ${name} (slot ${idx + 1})">` +
               `<span class="signal-flow-idx">${idx + 1}</span>` +
@@ -514,6 +518,22 @@ export function renderDeviceChainSection(
             const moveButtons =
               `<button type="button" class="device-btn device-btn--icon" data-plugin-move="${safeInstId}" data-dir="-1" data-track="${safeTrackId}"${isFirst ? " disabled" : ""} aria-label="Move ${displayName} earlier in signal chain" title="Move earlier">←</button>` +
               `<button type="button" class="device-btn device-btn--icon" data-plugin-move="${safeInstId}" data-dir="1" data-track="${safeTrackId}"${isLast ? " disabled" : ""} aria-label="Move ${displayName} later in signal chain" title="Move later">→</button>`;
+
+            if (isWamTypeId(inst.typeId)) {
+              const available = !!resolveAllowlistedWam(inst.typeId, inst.stateVersion);
+              return (
+                `<article class="device-card${available ? "" : " is-unavailable"}" role="listitem" draggable="true"` +
+                ` data-plugin-instance="${safeInstId}" data-plugin-type="${safeTypeId}" data-plugin-index="${idx}">` +
+                `<div class="device-card-head"><div class="device-card-title-group">` +
+                `<span class="device-slot-index">${idx + 1}</span><span class="device-card-title">${displayName}</span>` +
+                `<span class="device-state-pill">${available ? "WAM" : "WAM unavailable"}</span></div>` +
+                `<div class="device-card-actions">${moveButtons}` +
+                `<button type="button" class="device-btn" data-act="wam-focus" data-plugin-instance="${safeInstId}">Edit WAM</button>` +
+                `<button type="button" class="amp-bypass-btn device-btn" data-plugin-bypass="${safeInstId}" data-track="${safeTrackId}" aria-pressed="${inst.bypass}">${inst.bypass ? "Bypassed" : "Bypass"}</button>` +
+                `<button type="button" class="device-btn device-btn--remove" data-plugin-remove="${safeInstId}" data-track="${safeTrackId}">Remove</button>` +
+                `</div></div></article>`
+              );
+            }
 
             if (!def) {
               const reason = defaultPluginRegistry.get(inst.typeId)?.metadataOnly

@@ -42,4 +42,8 @@ cpSync("app/songbook.css", "dist/songbook.css");
 for (const file of ["notes.html", "notes.css"]) {
   cpSync("app/" + file, "dist/" + file);
 }
+mkdirSync("dist/wam/sdk", { recursive: true });
+cpSync("node_modules/@webaudiomodules/sdk/dist/index.js", "dist/wam/sdk/index.js");
+cpSync("app/wam/modules/wam-example-template/LICENSE", "dist/wam/sdk/LICENSE");
+cpSync("app/wam/modules", "dist/wam/modules", { recursive: true });
 console.log("Built dist/ — serve using any static HTTP server.");

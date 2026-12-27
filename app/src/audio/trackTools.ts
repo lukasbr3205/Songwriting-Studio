@@ -19,6 +19,7 @@ async function captureTrack(p: Project, start: number, end: number, frames: numb
   const sink = new WebAudioSink(ctx, 0.8, { includeReturns: false });
   try {
     sink.syncProject(p, tempo.bpmAt(start));
+    await sink.preparePlugins();
     sink.graph.masterInput.disconnect(sink.graph.masterGain);
     sink.graph.masterInput.connect(ctx.destination);
     sink.scheduleAutomationWindow(p, tempo, start, end, start, 0);
@@ -27,6 +28,7 @@ async function captureTrack(p: Project, start: number, end: number, frames: numb
       const bounded = event.kind === "audio" && stop === end ? { ...event, endExtendSeconds: undefined } : event;
       sink.schedule(bounded, Math.max(0, tempo.secondsBetween(start, event.tick)), tempo.secondsBetween(event.tick, stop));
     }
+    await sink.flushPluginEvents();
     const rendered = await ctx.startRendering();
     const channels = [rendered.getChannelData(0), rendered.getChannelData(1)];
     let audible = false;

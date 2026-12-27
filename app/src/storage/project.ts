@@ -1,4 +1,5 @@
 import { validateVocalSuiteSettings, type VocalSuiteSettings } from "../audio/vocalEffectsEngine.ts";
+import { isWamTypeId, validateWamSavedParams, WAM_TYPE_ID_PATTERN, type WamParamPrimitive } from "../audio/wam/wamAllowlist.ts";
 import { validateSamplerPatch, type SamplerPatch } from "../audio/samplerEngine.ts";
 import { validateSynthPatch, type SynthPatch } from "../audio/synthEngine.ts";
 // Project model (schema v2) with validation and migration.
@@ -220,6 +221,15 @@ export interface ProjectMixer {
   delay?: BusConfig;
   master?: MasterBusConfig;
 }
+export interface WamInstrumentSlot {
+  instanceId: string;
+  typeId: string;
+  stateVersion: number;
+  enabled: boolean;
+  params: Record<string, WamParamPrimitive>;
+  label?: string;
+}
+
 export interface Track {
   fx?: Effects;
   id: string;
@@ -260,6 +270,7 @@ export interface Track {
   samplerPatch?: SamplerPatch;
   /** Wave 09 per-track singer-first vocal production settings (optional, v2 backward-compatible). */
   vocalSuite?: VocalSuiteSettings;
+  wamInstrument?: WamInstrumentSlot;
 }
 export interface TempoChange { tick: number; bpm: number }
 export interface TimeSignature { tick: number; numerator: number; denominator: number }
@@ -842,6 +853,11 @@ export function validateProject(input: unknown): ValidationResult {
           }
           const savedParams = readPluginParams(rawInst.params, `${pp}.params`, e);
           if (!savedParams) return;
+          if (okType && isWamTypeId(rawInst.typeId as string)) {
+            const { issues } = validateWamSavedParams(savedParams);
+            for (const issue of issues) e.add(`${pp}.params`, issue);
+            if (issues.length) return;
+          }
           // A known type with a newer or unmigratable state is just as opaque
           // as a missing device. Never downgrade it or apply today's defaults.
           const def = okType && okVer
@@ -953,6 +969,35 @@ export function validateProject(input: unknown): ValidationResult {
       if (smRes.ok && smRes.value) samplerPatch = smRes.value;
       else for (const errMsg of smRes.errors) e.add(`${p}.samplerPatch`, errMsg);
     }
+    let wamInstrument: WamInstrumentSlot | undefined;
+    if (t.wamInstrument !== undefined) {
+      if (typeof t.wamInstrument === "object" && t.wamInstrument !== null && !Array.isArray(t.wamInstrument)) {
+        const wi = t.wamInstrument as Record<string, unknown>;
+        const { instanceId, typeId, stateVersion, enabled, label } = wi;
+        const slotPath = `${p}.wamInstrument`;
+        const okId = e.str(`${slotPath}.instanceId`, instanceId, 128);
+        if (plugins?.some((device) => device.instanceId === instanceId)) {
+          e.add(`${slotPath}.instanceId`, "duplicates an insert on this track");
+        }
+        const okType = e.str(`${slotPath}.typeId`, typeId, 128);
+        if (okType && (!WAM_TYPE_ID_PATTERN.test(typeId) || !isWamTypeId(typeId))) {
+          e.add(`${slotPath}.typeId`, "must be a valid wam.* namespaced typeId");
+        }
+        const okVersion = e.int(`${slotPath}.stateVersion`, stateVersion, 1, 1000);
+        const okEnabled = e.bool(`${slotPath}.enabled`, enabled);
+        if (label !== undefined) e.str(`${slotPath}.label`, label, 128);
+        const paramRes = validateWamSavedParams(wi.params);
+        for (const issue of paramRes.issues) e.add(`${slotPath}.params`, issue);
+        if (okId && okType && okVersion && okEnabled && !paramRes.issues.length) {
+          wamInstrument = {
+            instanceId, typeId, stateVersion, enabled, params: paramRes.params,
+            ...(typeof label === "string" ? { label } : {}),
+          };
+        }
+      } else {
+        e.add(`${p}.wamInstrument`, "wamInstrument must be an object");
+      }
+    }
     let vocalSuite: VocalSuiteSettings | undefined;
     if (t.vocalSuite !== undefined) {
       if (typeof t.vocalSuite === "object" && t.vocalSuite !== null && !Array.isArray(t.vocalSuite)) {
@@ -980,6 +1025,7 @@ export function validateProject(input: unknown): ValidationResult {
       ...(synthPatch !== undefined ? { synthPatch } : {}),
       ...(samplerPatch !== undefined ? { samplerPatch } : {}),
       ...(vocalSuite !== undefined ? { vocalSuite } : {}),
+      ...(wamInstrument !== undefined ? { wamInstrument } : {}),
       gainDb: t.gainDb as number, pan: t.pan as number, mute: t.mute as boolean, solo: t.solo as boolean, clips,
     });
   });

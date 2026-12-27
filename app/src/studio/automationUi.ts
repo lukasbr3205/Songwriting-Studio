@@ -1,3 +1,4 @@
+import { resolveAllowlistedWam } from "../audio/wam/wamAllowlist.ts";
 /**
  * Interactive Tick-Based Automation Lane Editor (Step 06, extended Wave 03).
  * Supports Volume (dB), Pan, Room Send (%), Delay Send (%), and any automatable
@@ -81,6 +82,13 @@ export function listTrackAutomationParams(track: Track | undefined): AutomationP
     const def = defaultPluginRegistry.getForState(inst.typeId, inst.stateVersion);
     const idx = (seen.get(inst.typeId) ?? 0) + 1;
     seen.set(inst.typeId, idx);
+    const wam = resolveAllowlistedWam(inst.typeId, inst.stateVersion);
+    if (wam?.supportsAutomation && wam.supportsEffect && typeof wam.defaultParams.gain === "number") {
+      const label = inst.label ?? (totals.get(inst.typeId)! > 1 ? `${wam.name} #${idx}` : wam.name);
+      out.push({ param: makePluginAutomationParam(inst.instanceId, "gain"), label: `${label} · Gain`,
+        unit: "", min: 0, max: 2, step: 0.01, isPlugin: true });
+      continue;
+    }
     if (!def || def.metadataOnly || def.kind === "instrument" || !def.capabilities.automatable) continue;
     const devLabel = inst.label ?? ((totals.get(inst.typeId) ?? 0) > 1 ? `${def.name} #${idx}` : def.name);
     for (const p of def.parameters) {
@@ -140,6 +148,10 @@ export function trackFallbackValue(track: Track, param: AutomationParam): number
     const inst = track.plugins.find((pl) => pl.instanceId === parsed.instanceId);
     if (inst) {
       const def = defaultPluginRegistry.getForState(inst.typeId, inst.stateVersion);
+      const wam = resolveAllowlistedWam(inst.typeId, inst.stateVersion);
+      if (wam?.supportsAutomation && parsed.paramId === "gain" && typeof wam.defaultParams.gain === "number") {
+        return typeof inst.params.gain === "number" ? inst.params.gain : wam.defaultParams.gain;
+      }
       const desc = def?.parameters.find((p) => p.id === parsed.paramId);
       if (!desc?.automatable || desc.type !== "number" || !def?.capabilities.automatable) return 0;
       const val = inst.params[parsed.paramId];
