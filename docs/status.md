@@ -2,13 +2,10 @@
 
 Keep one short snapshot here. Replace it at task completion and preserve lasting details in the relevant guide. Git retains earlier snapshots.
 
-## Latest task
+## Latest application review
 
-- Added a task index and focused guides on `docs/task-context` for review against `feat/plugin-instruments-vocals`. Only Markdown changed. Existing handoff notes remain available.
-- Checked local links, test paths, the index length and the staged diff. Awaiting owner review before merge.
-
-## Reviewed application
-
-- Plugin Waves 7–9 (CP09) are on [PR #17](https://github.com/lukasbr3205/Songwriting-Studio/pull/17) at `8cc2a39e596455bdfda36318c6df67ebb5fc7aae`, stacked on [PR #16](https://github.com/lukasbr3205/Songwriting-Studio/pull/16). Verify live heads before choosing a base.
-- Prior CP09 checks passed TypeScript, 365 tests, 44 Chrome suites, production build and GitHub Actions. Physical audio/MIDI devices, acoustic feedback and mobile touch and audio unlock still need hands-on checks. [Vocal correction](INSTRUMENTS-AND-VOCALS.md) works offline on monophonic takes and shifts formants.
-- Next planned plugin work is Wave 10 alone, then Waves 11–12 together. The earlier [Wave 7](WAVE-7.md), [Wave 8](WAVE-8.md), [Waves 9–11](WAVES-9-11.md) and [handoff notes](handoff/) describe the studio development history.
+- Plugin Wave 10 (CP10) is on [feat/plugin-wam](https://github.com/lukasbr3205/Songwriting-Studio/tree/feat/plugin-wam), based on [CP09 PR #17](https://github.com/lukasbr3205/Songwriting-Studio/pull/17) at `8cc2a39e596455bdfda36318c6df67ebb5fc7aae`. Verify live GitHub heads before choosing a base. The CP10 branch supersedes CP09 examples in older contributor notes.
+- [WAM host and verification](https://github.com/lukasbr3205/Songwriting-Studio/blob/feat/plugin-wam/docs/WAM-HOST.md) covers the one reviewed module, pitched synthesis, automation, editor recovery and offline export. CP10 passed TypeScript, 388 tests, 47 Chrome suites and production compilation on macOS.
+- Safari, Firefox, physical mobile devices, audio interfaces, feedback and hardware MIDI remain unverified. CP09 vocal correction stays offline and monophonic without formant preservation.
+- The [task index and focused guides](https://github.com/lukasbr3205/Songwriting-Studio/pull/18) are a separate documentation review. Earlier studio wave numbers and handoff notes are historical.
+- Next planned plugin work is Wave 11 followed by Wave 12 in one checkpoint. Use the reviewed CP10 Start-Here packet and its exact manifest. Wait for owner approval before merging or deploying.
