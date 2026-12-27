@@ -37,7 +37,7 @@ export function buildInstrumentPreviewPhrase(
   instrumentId: string,
   phrase: AuditionPhrase = "arpeggio",
 ): { notes: PreviewNote[]; isDrum: boolean; totalDurationSec: number } {
-  const meta = getInstrumentMeta(instrumentId === "audio" ? "piano-felt" : instrumentId);
+  const meta = getInstrumentMeta(instrumentId === "audio" ? "pad-choir" : instrumentId);
   const isDrum = Boolean(meta.isDrum || instrumentId === "drums");
   const isBass = meta.category === "Bass";
 
@@ -204,6 +204,7 @@ export class DevicePreviewEngine {
       try { this.previewSink?.cancel(h); } catch {}
     }
     this.previewHandles = [];
+    this.previewSink?.resetTracks();
 
     for (const fn of this.activeStopFns) {
       try { fn(); } catch {}
@@ -293,6 +294,7 @@ export class DevicePreviewEngine {
     fxOverride?: Effects,
     phrase: AuditionPhrase = "arpeggio",
     quietAlongsideTransport = false,
+    inserts?: PluginInstance[],
   ): Promise<void> {
     this.stop();
     const myToken = this.token;
@@ -300,8 +302,8 @@ export class DevicePreviewEngine {
       await this.ctx.resume();
     }
     if (myToken !== this.token) return;
-    const resolvedId = instrumentId === "audio" ? "piano-felt" : instrumentId;
-    this.previewInstrument(resolvedId, resolvedId, phrase, fxOverride, quietAlongsideTransport ? 0.65 : 1.0, myToken);
+    const resolvedId = instrumentId === "audio" ? "pad-choir" : instrumentId;
+    this.previewInstrument(resolvedId, resolvedId, phrase, fxOverride, quietAlongsideTransport ? 0.65 : 1.0, myToken, inserts);
   }
 
   private previewInstrument(
@@ -311,6 +313,7 @@ export class DevicePreviewEngine {
     fx: Effects | undefined,
     gainScale: number,
     myToken: number,
+    inserts?: PluginInstance[],
   ): void {
     const meta = getInstrumentMeta(instrumentId);
     const { notes, isDrum, totalDurationSec } = buildInstrumentPreviewPhrase(meta.id, phrase);
@@ -319,6 +322,11 @@ export class DevicePreviewEngine {
     s.resetTracks();
     const t0 = this.ctx.currentTime + (this.isOffline ? 0 : 0.02);
     const gainDb = gainScale < 1 ? -8 : -4;
+    // Build the same strip and ordered inserts as the applied recipe, on the
+    // isolated preview bus. The dry comparison uses the same voice and phrase.
+    if (inserts?.length) {
+      s.graph.ensureTrackChannel("__device_preview__", { gainDb, pan: 0, fx, plugins: inserts });
+    }
 
     for (const n of notes) {
       const handle = s.schedule(

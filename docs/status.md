@@ -1,11 +1,8 @@
 # Current handoff
 
-Keep one short snapshot here. Replace it at task completion and preserve lasting details in the relevant guide. Git retains earlier snapshots.
+Plugin Waves 11 and 12 are on [feat/plugin-recipes-audit](https://github.com/lukasbr3205/Songwriting-Studio/tree/feat/plugin-recipes-audit), based on [CP10 PR #19](https://github.com/lukasbr3205/Songwriting-Studio/pull/19) at `f7a5a496defb313341d57b033de21145aeea156d`. Verify live branch heads before editing. Older contributor examples are historical.
 
-## Latest application review
-
-- Plugin Wave 10 (CP10) is on [feat/plugin-wam](https://github.com/lukasbr3205/Songwriting-Studio/tree/feat/plugin-wam), based on [CP09 PR #17](https://github.com/lukasbr3205/Songwriting-Studio/pull/17) at `8cc2a39e596455bdfda36318c6df67ebb5fc7aae`. Verify live GitHub heads before choosing a base. The CP10 branch supersedes CP09 examples in older contributor notes.
-- [WAM host and verification](https://github.com/lukasbr3205/Songwriting-Studio/blob/feat/plugin-wam/docs/WAM-HOST.md) covers the one reviewed module, pitched synthesis, automation, editor recovery and offline export. CP10 passed TypeScript, 388 tests, 47 Chrome suites and production compilation on macOS.
-- Safari, Firefox, physical mobile devices, audio interfaces, feedback and hardware MIDI remain unverified. CP09 vocal correction stays offline and monophonic without formant preservation.
-- The [task index and focused guides](https://github.com/lukasbr3205/Songwriting-Studio/pull/18) are a separate documentation review. Earlier studio wave numbers and handoff notes are historical.
-- Next planned plugin work is Wave 11 followed by Wave 12 in one checkpoint. Use the reviewed CP10 Start-Here packet and its exact manifest. Wait for owner approval before merging or deploying.
+- [CP12 audit](https://github.com/lukasbr3205/Songwriting-Studio/blob/feat/plugin-recipes-audit/docs/RELEASE-AUDIT-CP12.md) covers Smart Search ranking, editable audio previews, non-destructive recipe application, aligned loop stems and cross-profile recovery.
+- TypeScript, 408 tests, 52 Chrome suites and production build passed on macOS. Physical audio and mobile devices, Safari, Firefox and long sessions remain unverified. See the audit for export and portability limits.
+- The [task index and focused guides](https://github.com/lukasbr3205/Songwriting-Studio/pull/18) remain a separate documentation review.
+- Next step is owner review and independent verification of CP12. No further wave, merge or deployment is authorized.

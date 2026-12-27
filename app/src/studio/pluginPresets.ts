@@ -22,8 +22,8 @@ import {
 } from "../audio/plugin/index.ts";
 
 export const PLUGIN_PRESETS_STORAGE_KEY = "ss-plugin-presets-v1";
-const MAX_NAME_LEN = 64;
-const MAX_PRESETS = 100;
+export const MAX_PRESET_NAME_LENGTH = 64;
+export const MAX_PRESETS = 100;
 
 export interface DevicePreset {
   readonly id: string;
@@ -224,7 +224,7 @@ function readPresetState(obj: Record<string, unknown>): Pick<DevicePreset, "type
 }
 
 function sanitizeName(name: unknown): string {
-  const s = typeof name === "string" ? name.trim().slice(0, MAX_NAME_LEN) : "";
+  const s = typeof name === "string" ? name.trim().slice(0, MAX_PRESET_NAME_LENGTH) : "";
   return s;
 }
 

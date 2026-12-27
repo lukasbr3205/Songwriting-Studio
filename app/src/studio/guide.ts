@@ -1132,6 +1132,97 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     proTip: "Peak level tells you whether you'll clip; RMS and LUFS tell you how loud the song actually feels."
   },
 
+  {
+    id: "first-guitar-chain",
+    title: "Five-Minute First Guitar Chain (Amp, Cabinet, Pedals & Looper)",
+    category: "Amps & Color",
+    plainEnglish: "Build a responsive guitar tone in minutes using a channel amp followed by editable inserts.",
+    whatItDoes: "Combines the Wave 04 Amp & Cabinet Studio with Wave 05 Pedalboard inserts and the transport-locked Looper so you can audition, adjust, and record clean or edge-of-breakup guitar parts without external software.",
+    controls: [
+      { name: "1. Pick a Base Voice", description: "Choose a guitar track (such as Strat Neck Clean or Electric Guitar) or use Smart Search (⌘K / Ctrl+K) to load an editable tone recipe." },
+      { name: "2. Shape the Insert Chain", description: "The channel amp comes first. Add a compressor or overdrive in the FX Rack, then use the arrows to move it before your other inserts." },
+      { name: "3. Set Amp & Cabinet", description: "Choose a clean or crunch amp model and pair it with a 1×12 or 2×12 cabinet (or import your own WAV impulse response)." },
+      { name: "4. Add Space & Loop", description: "Place Chorus, Studio Delay, or Spring/Plate Reverb after the amp, then use the Looper to practice rhythm and lead layers in sync with the bar grid." }
+    ],
+    whenToUse: "Use when starting a guitar sketch, dialing a clean-to-edge rhythm part, or building a rehearsal loop.",
+    safeStartingSettings: "Clean Twin amp at 25–35% Drive, 1×12 Open cab, Optical Compressor at 3:1, and 20–30% Reverb Mix with output trim keeping peaks below -6 dBFS.",
+    proTip: "Compare your wet chain against dry at matched loudness using A/B or bypass before raising drive—louder always fools the ear at first."
+  },
+  {
+    id: "vocal-chain-quickstart",
+    title: "Vocal Chain Quickstart & Safe Recording Defaults",
+    category: "Studio Tools",
+    plainEnglish: "Record vocals cleanly with live monitoring off by default, then shape clarity, sibilance, and optional offline pitch or harmony.",
+    whatItDoes: "Keeps raw microphone takes completely dry and un-normalized in storage while letting you audition and mix with High-Pass EQ, Optical Compression, De-Esser, Plate Reverb, and the Wave 09 Vocal Suite.",
+    controls: [
+      { name: "Monitoring Off by Default", description: "Pocket Rehearsal never turns on live mic monitoring automatically and never applies destructive normalization to live input." },
+      { name: "Core Vocal Inserts", description: "Start with Parametric EQ-8 (high-pass around 80–100 Hz), De-Esser (6–8 kHz), Optical Compressor (3–5 dB GR), and subtle Plate Reverb." },
+      { name: "Vocal Suite Pitch & Harmony", description: "Run opt-in offline pitch trace and gentle correction on a recorded take, or add a stereo doubler and key-aware harmony voice without overwriting your original audio." }
+    ],
+    whenToUse: "Use whenever recording lead vocals, doubles, or scratch harmonies on an Audio track.",
+    safeStartingSettings: "Aim for vocal peaks around -12 dBFS when recording. Keep De-Esser gentle (3–4 dB max reduction) and Reverb Mix around 12–18%.",
+    proTip: "If you hear echoes or feedback while recording, keep software monitoring off and use closed-back headphones."
+  },
+  {
+    id: "sampler-import-guide",
+    title: "Importing WAV Samples & Relinking Missing Assets",
+    category: "Instruments",
+    plainEnglish: "Load local WAV files into the Sampler or Cabinet IR loader safely without inflating project JSON or silently altering your peaks.",
+    whatItDoes: "Decodes PCM16 and Float32 WAV files into IndexedDB binary assets linked by ID, flags clipped samples honestly without silent normalization, and bundles all linked WAVs into portable .pocket backups.",
+    controls: [
+      { name: "Bounded WAV Import", description: "Validates WAV headers, sample rates, and size bounds before storing binary audio separately from project JSON." },
+      { name: "Clipping Notice", description: "Samples that hit 0 dBFS display a clear warning so you can trim gain yourself rather than having dynamics silently reshaped." },
+      { name: "Missing-Asset Relink", description: "Restore a complete .pocket backup to recover linked WAV files. With only a project JSON, load the original local WAV into the missing zone again." }
+    ],
+    whenToUse: "Use when importing drum one-shots, melodic samples, or custom guitar cabinet IRs.",
+    safeStartingSettings: "Export .pocket backups whenever moving projects between browsers so all linked recordings, sampler zones, and IRs travel together.",
+    proTip: "Never paste base64 audio into project JSON—Pocket Rehearsal rejects embedded base64 blobs to keep autosave fast and reliable."
+  },
+  {
+    id: "preset-recovery-limits",
+    title: "Preset Recovery, Compatibility Limits & Safe Budgets",
+    category: "Studio Tools",
+    plainEnglish: "Save reusable chains without overwriting existing presets, stay within real-time insert budgets, and keep future or unknown devices safe.",
+    whatItDoes: "Enforces per-track (8) and per-project (48) authoring insert budgets, protects user presets with automatic collision-safe naming, and preserves unknown or newer-version device state opaquely across save, reload, and backup.",
+    controls: [
+      { name: "Collision-Safe Presets", description: "Use Save insert preset in Smart Search. A duplicate name gets a suffix. In FX Rack, choose the saved rack to recall its inserts. The source instrument and channel strip are separate. Keep a .pocket backup of the song." },
+      { name: "Insert & CPU Budgets", description: "Up to 8 inserts per track and 48 per project for new edits. Incompatible track targets (such as a vocal audio chain on a MIDI track) are blocked cleanly before mutating clips." },
+      { name: "Opaque Preservation", description: "Unknown or future plugin versions remain inert and editable-disabled rather than crashing playback or losing saved parameters." }
+    ],
+    whenToUse: "Use when saving custom tone chains, troubleshooting a budget cap, or reopening a project shared from another version.",
+    safeStartingSettings: "Keep active chains focused (3–5 inserts per track) and export a .pocket backup before major arrangement overhauls.",
+    proTip: "Every Smart Search recipe apply, Replace, or Append is a single atomic undoable edit—press Ctrl/⌘+Z to revert the entire chain in one step."
+  },
+  {
+    id: "developer-adding-device",
+    title: "Adding a Device, Browser Support & Runtime Permissions",
+    category: "Studio Tools",
+    plainEnglish: "Understand what browsers Pocket Rehearsal supports, which permissions are optional, and how built-in devices and WAMs plug into the host.",
+    whatItDoes: "Documents the browser Web Audio + AudioWorklet requirements, offline same-origin security boundaries, and the PluginRegistry / DeviceChainHost contract for adding new DSP processors.",
+    controls: [
+      { name: "Browser Support", description: "The desktop checks use Chrome. Test other browsers and physical devices before a session. The WAM host requires AudioWorklet and a secure context. Built-in instruments remain available without WAM." },
+      { name: "Runtime Permissions", description: "Microphone tools request access when enabled. Leave monitoring off unless you need it. Hardware MIDI is optional. Projects and WAV assets use local IndexedDB." },
+      { name: "Adding a Built-In Device", description: "Register a PluginDefinition in app/src/audio/plugin/registry.ts with bounded parameter specs, liveInputSafe/offlineCapable flags, and a deterministic processor factory in DeviceChainHost." }
+    ],
+    whenToUse: "Reference when checking browser compatibility, troubleshooting mic/MIDI permissions, or extending the plugin catalog.",
+    safeStartingSettings: "Serve dist/ from localhost or HTTPS so AudioWorklet, getUserMedia, and IndexedDB work without secure-context blocks.",
+    proTip: "All DSP, Smart Search, and bundled WAM modules run 100% locally with zero third-party CDN calls at runtime."
+  },
+  {
+    id: "verified-plugins-licensing-desktop",
+    title: "Verified Plugin List, Licensing & Desktop DAW Boundary",
+    category: "Studio Tools",
+    plainEnglish: "See exactly which external Web Audio Module is verified, how open-source licenses are respected, and what requires a desktop DAW.",
+    whatItDoes: "States the exact verified WAM 2.x inventory, open-source license attributions, and the honest architectural boundary between browser Web Audio and native desktop plugin formats.",
+    controls: [
+      { name: "Verified External WAM", description: "wam.webaudiomodules.example-template (v1, MIT license) powered by pinned @webaudiomodules/sdk@0.0.12, bundled locally on a strict allowlist with offline-export policy enforcement." },
+      { name: "Built-In Catalog", description: "The Device Browser lists 91 instruments and 68 presets. Smart Search includes the 60 classic tone recipes plus 11 more, and shows usable registered effects separately." },
+      { name: "Desktop Boundary (VST3 / AU / CLAP)", description: "Web browsers cannot directly load native desktop VST3, Audio Unit (AU), or CLAP binaries. Use Export WAV Stems + Standard MIDI to move your Pocket Rehearsal arrangement seamlessly into Logic Pro, Ableton Live, Reaper, or Pro Tools." }
+    ],
+    whenToUse: "Read when checking external plugin compatibility, open-source licensing, or moving a finished sketch into a desktop DAW.",
+    safeStartingSettings: "Export Dry Linear Stems (effects unchecked) plus Standard MIDI when handing off tracks to a desktop DAW with native VST3/AU/CLAP plugins.",
+    proTip: "Align the left edges at bar 1 for full-song stems or at the loop start for range exports. MIDI carries note timing but omits recorded sound, plugin processing and the sampler’s audio files."
+  },
 ] as const;
 
 const CATEGORY_BADGE_CLASS: Readonly<Record<GuideCategory, string>> = {

@@ -1,10 +1,8 @@
 import {
   audibleTracks,
-  projectEndTick,
   projectEventProvider,
 } from "./events.ts";
-import { TempoMap } from "./tempo.ts";
-import { mixdown, type MixdownOptions } from "./wav.ts";
+import { mixdown, wavRange, type MixdownOptions } from "./wav.ts";
 import type { Project, Track } from "../storage/project.ts";
 
 // Store uncompressed stereo PCM in a standard ZIP. Blobs let the browser retain
@@ -72,17 +70,18 @@ export interface Stem {
   filename: string;
 }
 
-export function stemPlan(project: Project): Stem[] {
-  if (new TempoMap(project.tempoMap).tickToSeconds(projectEndTick(project)) > 600)
-    throw Error("WAV export supports arrangements up to ten minutes long.");
+export function stemPlan(
+  project: Project,
+  options?: Pick<StemExportOptions, "rangeStartTick" | "rangeEndTick">,
+): Stem[] {
+  const { projEnd } = wavRange(project, options);
   const audible = new Set(audibleTracks(project.tracks, project.mixer?.group));
-  const end = projectEndTick(project);
   return project.tracks.flatMap((track, index) => {
     const source = {
       ...project,
       tracks: [{ ...track, mute: false, solo: true }],
     };
-    if (!projectEventProvider(source)(0, end).length) return [];
+    if (!projectEventProvider(source)(0, projEnd).length) return [];
     const name =
       Array.from(
         track.name.replace(/[^\p{Letter}\p{Number} _-]+/gu, "-").trim(),
@@ -109,14 +108,7 @@ export interface StemExportOptions {
 }
 
 export function stemSize(project: Project, options: StemExportOptions = {}) {
-  const tempo = new TempoMap(project.tempoMap);
-  const projEnd = projectEndTick(project);
-  const start = Math.max(0, Math.min(projEnd, options.rangeStartTick ?? 0));
-  const end = Math.max(start, Math.min(projEnd, options.rangeEndTick ?? projEnd));
-  const seconds = Math.max(0, tempo.tickToSeconds(end) - tempo.tickToSeconds(start));
-  const tail = Math.max(0, Math.min(12, options.tailSeconds ?? 2));
-  const rate = options.sampleRate === 48000 ? 48000 : 44100;
-  return Math.ceil((seconds + tail) * rate) * 4 + 44;
+  return wavRange(project, options).totalFrames * 4 + 44;
 }
 
 export async function renderStems(
@@ -128,14 +120,17 @@ export async function renderStems(
   render: (p: Project, opts?: MixdownOptions) => Promise<ArrayBuffer> = mixdown,
   options?: StemExportOptions,
 ) {
+  signal.throwIfAborted();
   if (!selected.length) throw Error("Select at least one track.");
   if (stemSize(project, options) * selected.length > 512 * 1024 * 1024)
     throw Error("Choose fewer tracks per ZIP to stay under 512 MiB.");
   const archive = new WavArchive();
+  const isRanged = options?.rangeStartTick !== undefined || options?.rangeEndTick !== undefined;
   const mixOpts: MixdownOptions = {
     ...options,
     includeReturns: includeEffects && (options?.includeReturns ?? false),
     bypassMasterNonlinear: !includeEffects || (options?.bypassMasterNonlinear ?? false),
+    allowSilentRange: isRanged,
     signal,
   };
   const mixer = structuredClone(project.mixer);
@@ -153,8 +148,9 @@ export async function renderStems(
       solo: t.id === track.id,
       mute: t.id !== track.id,
       soloIsolate: false,
-      fx: includeEffects ? t.fx : undefined,
-      plugins: includeEffects ? t.plugins : undefined,
+      fx: includeEffects && t.id === track.id ? t.fx : undefined,
+      plugins: includeEffects && t.id === track.id ? t.plugins : undefined,
+      wamInstrument: t.id === track.id ? t.wamInstrument : undefined,
       ...(includeEffects ? {} : { sends: undefined }),
     }));
     const stemProj: Project = { ...project, mixer, tracks };

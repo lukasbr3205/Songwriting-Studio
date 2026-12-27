@@ -267,9 +267,17 @@ import {
 } from "./mixerConsole.ts";
 import { isGuitarVoice } from "../audio/guitarVoices.ts";
 import { INSTRUMENT_CATALOG, renderInstrumentOptionsHtml, getInstrumentMeta } from "../audio/instrumentBank.ts";
-import { TONE_RECIPES } from "./smartSearch/toneRecipes.ts";
+import { ALL_SMART_RECIPES } from "./smartSearch/toneRecipes.ts";
+import {
+  applyPlanToTrack,
+  buildTrackApplyPlan,
+  instantiateResolvedDevices,
+  resolveRecipeChain,
+  saveResolvedChainAsPreset,
+  type ApplyMode,
+} from "./smartSearch/recipeChain.ts";
 import { runSmartSearch, type SearchCategoryFilter, type SmartSearchResponse } from "./smartSearch/engine.ts";
-import { renderSmartSearchModal, smartSearchItemKey } from "./smartSearch/ui.ts";
+import { formatRecipeParam, renderSmartSearchModal, smartSearchItemKey } from "./smartSearch/ui.ts";
 import { type AuditionPhrase } from "./soundBrowser.ts";
 import {
   buildDeviceCatalog,
@@ -612,6 +620,9 @@ let smartSearchQuery = "";
 let smartSearchFilter: SearchCategoryFilter = "all";
 let smartSearchSelectedKey: string | null = null;
 let lastSmartSearchResponse: SmartSearchResponse | null = null;
+let smartSearchApplyMode: ApplyMode = "replace";
+let smartSearchPreviewPhase: "idle" | "playing" | "dry" | "wet" = "idle";
+const smartSearchMacros = new Map<string, [number, number]>();
 const deviceCatalog = buildDeviceCatalog();
 let devicePreview: DevicePreviewEngine | null = null;
 function ensureDevicePreview(): DevicePreviewEngine {
@@ -623,6 +634,7 @@ function ensureDevicePreview(): DevicePreviewEngine {
       defaultPluginRegistry,
       {
         onStateChange: (playingId, playingPhase) => {
+          if (playingPhase === "idle" && smartSearchPreviewPhase !== "idle") setSearchPreviewPhase("idle");
           if (soundBrowserState.playingId === playingId && soundBrowserState.playingPhase === playingPhase) return;
           soundBrowserState = { ...soundBrowserState, playingId, playingPhase };
           if (view === "studio" && dock === "Sounds") render();
@@ -1395,6 +1407,7 @@ function ensureSink(): WebAudioSink {
   return sink;
 }
 function stopAudition(releaseOwner = true) {
+  setSearchPreviewPhase("idle");
   stopVocalPreview();
   previewRevision++;
   samplerPreview?.sink.cancel(samplerPreview.handle);
@@ -1426,6 +1439,18 @@ function stopAudition(releaseOwner = true) {
   // preview so changed amp and EQ settings are audible on the same track.
   if (transport?.state !== "playing") sink?.resetTracks();
 }
+function setSearchPreviewPhase(phase: typeof smartSearchPreviewPhase) {
+  smartSearchPreviewPhase = phase;
+  const root = document.getElementById("smart-search-host");
+  const stop = root?.querySelector<HTMLButtonElement>('[data-act="ss-preview-stop"]');
+  if (stop) stop.disabled = phase === "idle";
+  for (const [action, state] of [["ss-compare-dry", "dry"], ["ss-audition", "wet"]]) {
+    const button = root?.querySelector<HTMLElement>(`.ss-detail-card [data-act="${action}"]`);
+    button?.classList.toggle("is-active", phase === state);
+    button?.setAttribute("aria-pressed", String(phase === state));
+  }
+}
+
 function getSmartSearchEntryKeys(resp: SmartSearchResponse): string[] {
   const activeFilter = resp.filter ?? "all";
   const keys: string[] = [];
@@ -1454,7 +1479,8 @@ function renderSmartSearchHost(focusInput = false, focusSelector?: string) {
     }
     return;
   }
-  if (!host.firstElementChild) searchReturnFocus = activeEl;
+  const opening = !host.firstElementChild;
+  if (opening) searchReturnFocus = activeEl;
   const resp = runSmartSearch(smartSearchQuery, smartSearchFilter);
   lastSmartSearchResponse = resp;
   const entryKeys = getSmartSearchEntryKeys(resp);
@@ -1462,7 +1488,24 @@ function renderSmartSearchHost(focusInput = false, focusSelector?: string) {
     smartSearchSelectedKey = entryKeys[0] ?? null;
   }
   const curTrack = track();
-  host.innerHTML = renderSmartSearchModal({ ...resp, query: smartSearchQuery }, true, curTrack?.name, smartSearchSelectedKey, curTrack?.kind ?? null);
+  const selectedRecipeId = resp.results.find(item =>
+    item.kind === "recipe" && smartSearchItemKey(item.kind, item.id) === smartSearchSelectedKey
+  )?.recipe?.id;
+  host.innerHTML = renderSmartSearchModal(
+    { ...resp, query: smartSearchQuery },
+    true,
+    curTrack?.name,
+    smartSearchSelectedKey,
+    curTrack?.kind ?? null,
+    {
+      activeTrack: curTrack,
+      allTracks: project.tracks,
+      applyMode: smartSearchApplyMode,
+      macroValues: selectedRecipeId ? smartSearchMacros.get(selectedRecipeId) : undefined,
+      previewPhase: smartSearchPreviewPhase,
+    },
+  );
+  if (!opening) host.querySelector<HTMLElement>(".ss-dialog")?.style.setProperty("animation", "none");
   const nextList = host.querySelector<HTMLElement>(".ss-list-pane");
   if (nextList && prevListScroll > 0) nextList.scrollTop = prevListScroll;
   if (focusSelector) {
@@ -1487,20 +1530,26 @@ async function auditionInstrument(
   instrumentId: string,
   fxOverride?: Effects,
   phrase: AuditionPhrase = soundBrowserState.auditionPhrase ?? "arpeggio",
+  inserts?: Parameters<DevicePreviewEngine["previewInstrumentId"]>[4],
+  phase?: "wet" | "dry",
 ) {
   stopAudition();
   const token = auditionToken;
-  const meta = getInstrumentMeta(instrumentId === "audio" ? "piano-felt" : instrumentId);
+  const meta = getInstrumentMeta(instrumentId === "audio" ? "pad-choir" : instrumentId);
   recordRecentSound(meta.id);
   const preview = ensureDevicePreview();
   if (token !== auditionToken) return;
-  await preview.previewInstrumentId(
-    meta.id,
-    fxOverride,
-    phrase,
-    transport?.state === "playing",
-  );
-  status("Auditioning " + meta.label);
+  try {
+    const pending = preview.previewInstrumentId(meta.id, fxOverride, phrase, transport?.state === "playing", inserts);
+    if (phase) setSearchPreviewPhase(phase);
+    await pending;
+    if (token === auditionToken) status((phase === "dry" ? "Dry · " : "Auditioning ") + meta.label);
+  } catch (err) {
+    if (token === auditionToken) {
+      stopAudition();
+      throw err;
+    }
+  }
 }
 async function auditionDeviceEntry(entry: DeviceBrowserEntry) {
   stopAudition();
@@ -4253,7 +4302,7 @@ async function action(a: string, b: HTMLElement) {
       const snapshot = structuredClone(project);
       showStems(snapshot, p => prepareAudio(p, db, true), zip => {
         download(fileName(snapshot.name) + "-tracks.zip", zip, "application/zip");
-        status("Exported separate WAV tracks · Align at bar 1");
+        status("Exported separate WAV tracks · Align at the start of the exported range");
       }, { loopRange: loop ? selectedRange() : null });
       break;
     }
@@ -6325,16 +6374,29 @@ async function action(a: string, b: HTMLElement) {
     case "ss-select-result": {
       const key = b.dataset.ssKey ?? null;
       if (key) {
+        if (smartSearchSelectedKey !== key) stopAudition();
         smartSearchSelectedKey = key;
         renderSmartSearchHost(false, `.ss-row-select[data-ss-key="${CSS.escape(key)}"]`);
       }
       break;
     }
+    case "ss-compare-dry":
     case "ss-audition": {
-      const inst = b.dataset.instrument ?? "piano";
-      const recId = b.dataset.recipe ?? "";
-      const recipe = recId ? TONE_RECIPES.find((r) => r.id === recId) : undefined;
-      await auditionInstrument(inst, b.dataset.custom ? lastSmartSearchResponse?.aiSuggestion?.fx : recipe?.fx);
+      const recipe = ALL_SMART_RECIPES.find(r => r.id === b.dataset.recipe);
+      if (b.dataset.recipe && !recipe) throw Error("This recipe is unavailable.");
+      if (recipe) {
+        const row = b.closest<HTMLElement>("[data-ss-row]");
+        if (row?.dataset.ssRow && row.dataset.ssRow !== smartSearchSelectedKey) {
+          smartSearchSelectedKey = row.dataset.ssRow;
+          renderSmartSearchHost(false, `[data-ss-row="${CSS.escape(smartSearchSelectedKey)}"] .ss-row-audition`);
+        }
+        const dry = a === "ss-compare-dry";
+        const chain = resolveRecipeChain(recipe, { macroValues: smartSearchMacros.get(recipe.id) });
+        await auditionInstrument(chain.instrument, dry ? undefined : chain.fx, undefined,
+          dry ? undefined : instantiateResolvedDevices(chain), dry ? "dry" : "wet");
+      } else {
+        await auditionInstrument(b.dataset.instrument ?? "piano", b.dataset.custom ? lastSmartSearchResponse?.aiSuggestion?.fx : undefined);
+      }
       break;
     }
     case "ss-use-instrument": {
@@ -6389,29 +6451,106 @@ async function action(a: string, b: HTMLElement) {
       status("Created " + meta.label + " track");
       break;
     }
+    case "ss-apply-mode": {
+      smartSearchApplyMode = b.dataset.mode === "append" ? "append" : "replace";
+      const pane = document.querySelector(".ss-detail-pane");
+      const top = pane?.scrollTop ?? 0;
+      renderSmartSearchHost(false, `[data-act="ss-apply-mode"][data-mode="${smartSearchApplyMode}"]`);
+      const nextPane = document.querySelector(".ss-detail-pane");
+      if (nextPane) nextPane.scrollTop = top;
+      break;
+    }
+    case "ss-preview-stop": {
+      stopAudition();
+      document.querySelector<HTMLElement>('.ss-detail-card [data-act="ss-audition"]')?.focus({preventScroll: true});
+      status("Preview stopped");
+      break;
+    }
+    case "ss-save-preset": {
+      const rec = ALL_SMART_RECIPES.find((r) => r.id === b.dataset.recipe);
+      if (!rec) break;
+      const notice = document.getElementById("ss-preset-notice");
+      try {
+        const resolved = resolveRecipeChain(rec, { macroValues: smartSearchMacros.get(rec.id) });
+        const saved = saveResolvedChainAsPreset(rec.title, resolved);
+        if (notice) notice.textContent = "Saved insert preset · " + saved.name;
+        status("Saved preset: " + saved.name);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Could not save preset";
+        if (notice) notice.textContent = message;
+        status(message);
+      }
+      break;
+    }
+    case "ss-add-effect": {
+      stopAudition();
+      const typeId = b.dataset.pluginType;
+      const current = track();
+      if (!typeId || !current) break;
+      const budget = checkPluginBudget(project.tracks, current.id, 1);
+      if (!budget.ok) { status(budget.message); break; }
+      const def = defaultPluginRegistry.get(typeId);
+      if (!def || def.metadataOnly) break;
+      const inst = defaultPluginRegistry.createInstance(typeId);
+      editTrack(current.id, (t) => {
+        t.plugins = [...(t.plugins ?? []), inst];
+      }, "Inserted " + def.name);
+      dock = "FX Rack";
+      smartSearchOpen = false;
+      renderSmartSearchHost();
+      switchView("studio");
+      status("Inserted " + def.name + " on " + current.name);
+      break;
+    }
     case "ss-new-track-custom":
     case "ss-apply-custom":
     case "ss-new-track-recipe":
     case "ss-apply-recipe": {
       stopAudition();
-      const rig = a.endsWith("custom") ? lastSmartSearchResponse?.aiSuggestion
-        : TONE_RECIPES.find(r => r.id === b.dataset.recipe);
+      const isCustom = a.endsWith("custom");
+      const rec = isCustom ? undefined : ALL_SMART_RECIPES.find(r => r.id === b.dataset.recipe);
+      const rig = isCustom ? lastSmartSearchResponse?.aiSuggestion : rec;
       if (!rig) break;
+      const resolved = rec ? resolveRecipeChain(rec, { macroValues: smartSearchMacros.get(rec.id) }) : null;
       const current = track();
-      const audio = rig.instrument === "audio";
-      const kind = audio ? "audio" : getInstrumentMeta(rig.instrument).isDrum ? "drum" : "midi";
+      const voice = resolved?.instrument ?? rig.instrument;
+      const audio = voice === "audio";
+      const kind = audio ? "audio" : getInstrumentMeta(voice).isDrum ? "drum" : "midi";
       const compatible = current && (current.kind === kind || (kind === "midi" && current.kind === "chord"));
+      if (a.startsWith("ss-apply") && !compatible) {
+        status("Select a compatible track or create a new one.");
+        break;
+      }
       if (current && compatible && a.startsWith("ss-apply")) {
-        editTrack(current.id, t => {
-          selectCatalogInstrument(t, rig.instrument);
-          t.fx = { ...rig.fx };
-        }, "Applied " + rig.title);
+        if (resolved) {
+          const mode: ApplyMode = b.dataset.mode === "append" ? "append" : smartSearchApplyMode;
+          const plan = buildTrackApplyPlan(current, resolved, mode, { allTracks: project.tracks });
+          if (!plan.compatible || !plan.budgetOk) {
+            status(plan.incompatibilityReason ?? plan.budgetReason ?? "Cannot apply chain to this track.");
+            break;
+          }
+          editTrack(current.id, t => {
+            applyPlanToTrack(t, plan);
+          }, (mode === "append" ? "Appended " : "Applied ") + rig.title);
+        } else {
+          if (current.wamInstrument || current.samplerPatch || current.synthPatch || current.fx?.cabIrAssetId) {
+            status("Keep this custom sound by creating a new track.");
+            break;
+          }
+          editTrack(current.id, t => {
+            selectCatalogInstrument(t, rig.instrument);
+            t.fx = { ...rig.fx };
+          }, "Applied " + rig.title);
+        }
       } else {
         const name = rig.title.slice(0, 32);
         const next: Track = kind === "audio" ? {
           id: makeId(), name, kind, instrument: "audio", gainDb: 0, pan: 0, mute: false, solo: false, clips: [],
         } : makeTrack(kind, project.tracks.length, undefined, { name, instrument: rig.instrument });
-        next.fx = { ...rig.fx };
+        if (resolved) {
+          const plan = buildTrackApplyPlan(next, resolved, "replace", { allTracks: project.tracks });
+          applyPlanToTrack(next, plan);
+        } else next.fx = { ...rig.fx };
         change(p => p.tracks.push(next), "Added " + name);
         setSelection(next.id);
       }
@@ -6424,7 +6563,7 @@ async function action(a: string, b: HTMLElement) {
     }
     case "ss-load-chords": {
       stopAudition();
-      const rec = TONE_RECIPES.find((r) => r.id === b.dataset.recipe);
+      const rec = ALL_SMART_RECIPES.find((r) => r.id === b.dataset.recipe);
       if (!rec?.progression) break;
       const parsed = parseProgression(rec.progression);
       draft = rec.progression;
@@ -7166,6 +7305,29 @@ document.addEventListener("input", (e) => {
     smartSearchSelectedKey = null;
     stopAudition();
     renderSmartSearchHost(false);
+    return;
+  }
+  if (x instanceof HTMLInputElement && x.dataset.ssMacro !== undefined && x.dataset.recipe) {
+    const idx = Number(x.dataset.ssMacro);
+    const rec = ALL_SMART_RECIPES.find((r) => r.id === x.dataset.recipe);
+    if (rec && (idx === 0 || idx === 1)) {
+      const base = resolveRecipeChain(rec, { macroValues: smartSearchMacros.get(rec.id) });
+      const pair: [number, number] = [base.macroValues[0], base.macroValues[1]];
+      pair[idx] = Number(x.value);
+      smartSearchMacros.set(rec.id, pair);
+      if (smartSearchPreviewPhase !== "idle") stopAudition();
+      // Refresh the displayed parameters without replacing the active range input.
+      const chain = resolveRecipeChain(rec, { macroValues: pair });
+      const detail = x.closest(".ss-detail-card");
+      detail?.querySelectorAll(".ss-w11-params").forEach((el, index) => {
+        el.textContent = chain.devices[index]?.formattedParams.map(formatRecipeParam).join(" · ") ?? "";
+      });
+      const out = x.nextElementSibling;
+      if (out instanceof HTMLOutputElement) {
+        const unit = base.macros[idx].unit;
+        out.textContent = `${pair[idx]}${unit ? " " + unit : ""}`;
+      }
+    }
     return;
   }
   if (x.id === "sound-browser-search") {
@@ -8150,6 +8312,7 @@ document.addEventListener("keydown", (e) => {
           const delta = e.key === "ArrowDown" ? 1 : -1;
           const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + keys.length) % keys.length;
           const nextKey = keys[nextIdx];
+          stopAudition();
           smartSearchSelectedKey = nextKey;
           if (inRow) {
             renderSmartSearchHost(false, `.ss-row-select[data-ss-key="${CSS.escape(nextKey)}"]`);

@@ -2,13 +2,13 @@
 // event scheduler. The preview has no cross-origin isolation headers.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-const browser = await chromium.launch({ channel: "chrome", args: ["--disable-audio-output"] });
+const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" }), args: ["--disable-audio-output"] });
 try {
   const page = await browser.newPage();
   const errors = [], loads = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("request", r => { if (r.url().includes("/wam/") && !r.url().includes("/audio/wam/")) loads.push(r.url()); });
-  await page.goto("http://127.0.0.1:4181/studio-app/", { waitUntil: "networkidle" });
+  await page.goto(process.argv[2] ?? "http://127.0.0.1:4181/studio-app/", { waitUntil: "networkidle" });
   assert.deepEqual(loads, []);
   const result = await page.evaluate(async () => {
     const { newProject, validateProject } = await import("./assets/storage/project.js");
