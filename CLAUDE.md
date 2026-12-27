@@ -1,1 +1,1 @@
-Follow [AGENTS.md](AGENTS.md) and [the shared collaboration guide](docs/COLLABORATION.md). Check the live GitHub branch and PR before editing.
+Start with [AGENTS.md](AGENTS.md) and read only the guide relevant to the task. Use [Collaboration](docs/COLLABORATION.md) for shared work and reviews. Check the live GitHub branch and PR before editing.

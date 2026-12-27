@@ -1,6 +1,6 @@
 # Architecture
 
-The static studio uses TypeScript, DOM event delegation and native browser audio. The build compiles ES modules and copies the two HTML entry points and their styles to `dist/`. All URLs are relative for hosting under a repository path.
+The static studio uses TypeScript, DOM event delegation and native browser audio. The [build script](../scripts/build.mjs) compiles ES modules into `dist/assets/` and copies three entry points into `dist/` along with styles and fonts. These are the [studio](../app/index.html), [guide](../app/guide.html) and [workbook reader](../app/notes.html). All URLs are relative for hosting under a repository path.
 
 - **Source of truth.** `storage/project.ts` validates schema v2 and migrates v1. Placements are integer ticks at 480 per quarter. Every arrangement edit passes through a validated project snapshot and undo history. Mixer effects and chord section names are optional for older documents.
 - **Transport.** `audio/transport.ts` schedules against AudioContext time. The lookahead timer feeds the audio clock. Tempo, meter and seek anchors handle changes, loop wraps and count-in. `audio/events.ts` expands chord voicings and chases sustained notes and audio offsets when playback starts inside a clip.
