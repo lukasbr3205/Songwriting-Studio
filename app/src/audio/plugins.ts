@@ -179,6 +179,7 @@ export const FX_PRESET_LABELS: Record<FxPresetId, string> = {
 };
 
 export interface PluginChainHandle {
+  readonly cabinetIrFallback: boolean;
   /** Returns true when the amp input stage is clipping (>= -0.5 dBFS). */
   isAmpClipping?: () => boolean;
   disconnect(): void;
@@ -415,7 +416,7 @@ export function buildPluginChain(
     (typeof fx.delayMix === "number" && fx.delayMix > 0 && !bypassSpace) ||
     (typeof fx.lpf === "number" && fx.lpf < 20000 && !bypassEq),
   );
-  let extChain: { disconnect: () => void; getGainReductionDb: () => number; isAmpClipping?: () => boolean; nodeCount: number } | undefined;
+  let extChain: ReturnType<typeof applyExtendedStudioChain> | undefined;
   if (hasExtended) {
     const postExt = track(ctx.createGain());
     extChain = applyExtendedStudioChain(ctx, last, postExt, { ...fx, limiter: false } as ExtendedStudioFx, bpm, options);
@@ -465,6 +466,7 @@ export function buildPluginChain(
 
   let disconnected = false;
   return {
+    cabinetIrFallback: extChain?.cabinetIrFallback ?? false,
     nodeCount: nodes.length + (extChain?.nodeCount ?? 0) + (ceiling?.nodeCount ?? 0),
     getGainReductionDb() {
       if (disconnected) return 0;

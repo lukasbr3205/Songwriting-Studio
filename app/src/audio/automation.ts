@@ -51,6 +51,24 @@ export function getTrackAutomationLane(track: Track, param: AutomationParam): Au
   return track.automation?.find((l) => l.param === param);
 }
 
+/** Skip all entries at the boundary, including repeated automation ticks. */
+function firstAfter(entries: readonly (AutomationPoint | number)[], tick: number): number {
+  let lo = 0;
+  let hi = entries.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const entry = entries[mid];
+    if ((typeof entry === "number" ? entry : entry.tick) <= tick) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function interpolate(left: AutomationPoint, right: AutomationPoint, tick: number): number {
+  const t = (tick - left.tick) / (right.tick - left.tick);
+  return left.value + (right.value - left.value) * t;
+}
+
 /**
  * Evaluates an automation lane at an exact musical tick.
  * Returns `fallback` when the lane is absent, bypassed (`enabled === false`), or has no points.
@@ -62,23 +80,15 @@ export function evaluateAutomationAtTick(
 ): number {
   if (!lane || lane.enabled === false || lane.points.length === 0) return fallback;
   const pts = lane.points;
-  const first = pts[0];
-  if (tick < first.tick) return first.value;
-
-  // Find the last point with p.tick <= tick
-  let leftIdx = 0;
-  for (let i = 0; i < pts.length; i++) {
-    if (pts[i].tick <= tick) leftIdx = i;
-    else break;
-  }
+  const leftIdx = firstAfter(pts, tick) - 1;
+  if (leftIdx < 0) return pts[0].value;
   const left = pts[leftIdx];
   if (left.tick === tick || leftIdx === pts.length - 1) return left.value;
 
   const right = pts[leftIdx + 1];
   if (left.curve === "hold" || right.tick <= left.tick) return left.value;
 
-  const t = (tick - left.tick) / (right.tick - left.tick);
-  return left.value + (right.value - left.value) * t;
+  return interpolate(left, right, tick);
 }
 
 /**
@@ -118,67 +128,29 @@ export function buildAutomationKeyframes(
   }
 
   const pts = lane.points;
-  const tempoBreaks = tempo.changeTicks.filter((tk) => tk > windowStartTick && tk < windowEndTick);
-
-  // Collect all event ticks strictly inside (windowStartTick, windowEndTick]
-  // plus handle identical-tick jumps cleanly.
-  const interestingIndices: number[] = [];
-  for (let i = 0; i < pts.length; i++) {
-    if (pts[i].tick > windowStartTick && pts[i].tick <= windowEndTick) {
-      interestingIndices.push(i);
-    }
-  }
-
-  // Helper to emit a ramp segment from prevTick -> nextTick respecting tempo breaks
-  const emitSegment = (fromTick: number, toTick: number, isHold: boolean, targetValRaw: number) => {
-    if (toTick <= fromTick) {
-      out.push({ tick: toTick, time: tickToTime(toTick), value: mapValue(targetValRaw), mode: "set" });
-      return;
-    }
-    if (isHold) {
-      out.push({ tick: toTick, time: tickToTime(toTick), value: mapValue(targetValRaw), mode: "set" });
-      return;
-    }
-    // Insert intermediate keyframes at tempo change ticks inside (fromTick, toTick)
-    for (const bt of tempoBreaks) {
-      if (bt > fromTick && bt < toTick) {
-        const midRaw = evaluateAutomationAtTick(lane, bt, fallback);
-        out.push({ tick: bt, time: tickToTime(bt), value: mapValue(midRaw), mode: "linear" });
-      }
-    }
-    out.push({ tick: toTick, time: tickToTime(toTick), value: mapValue(targetValRaw), mode: "linear" });
+  const changes = tempo.changeTicks;
+  let change = firstAfter(changes, windowStartTick);
+  const emit = (tick: number, raw: number, mode: "set" | "linear") => {
+    out.push({ tick, time: tickToTime(tick), value: mapValue(raw), mode });
   };
 
-  // Find active segment at windowStartTick
-  let cursorTick = windowStartTick;
-  let prevIdx = -1;
-  for (let i = 0; i < pts.length; i++) {
-    if (pts[i].tick <= windowStartTick) prevIdx = i;
-    else break;
-  }
-
-  for (let k = 0; k < interestingIndices.length; k++) {
-    const idx = interestingIndices[k];
-    const pt = pts[idx];
-    const isSameTickAsPrev = k > 0 && pts[interestingIndices[k - 1]].tick === pt.tick;
-    if (isSameTickAsPrev) {
-      // Instant step jump at identical tick
-      out.push({ tick: pt.tick, time: tickToTime(pt.tick), value: mapValue(pt.value), mode: "set" });
-    } else {
-      const prevPt = prevIdx >= 0 ? pts[prevIdx] : undefined;
-      const isHold = !prevPt || prevPt.curve === "hold";
-      emitSegment(cursorTick, pt.tick, isHold, pt.value);
+  // Merge the two sorted sequences. Read one point beyond the window to
+  // finish a partial ramp, but never emit a future hold or a duplicate endpoint.
+  for (let i = firstAfter(pts, windowStartTick); i < pts.length; i++) {
+    const left = pts[i - 1];
+    const right = pts[i];
+    const end = Math.min(right.tick, windowEndTick);
+    if (!left || left.curve === "hold" || right.tick === left.tick) {
+      if (right.tick <= windowEndTick) emit(right.tick, right.value, "set");
+    } else if (left.tick < end) {
+      while (change < changes.length && changes[change] <= left.tick) change++;
+      while (change < changes.length && changes[change] < end) {
+        const tick = changes[change++];
+        emit(tick, interpolate(left, right, tick), "linear");
+      }
+      emit(end, end === right.tick ? right.value : interpolate(left, right, end), "linear");
     }
-    cursorTick = pt.tick;
-    prevIdx = idx;
-  }
-
-  // If windowEndTick falls in the middle of a linear ramp to a point AFTER windowEndTick,
-  // schedule the interpolated ramp endpoint at windowEndTick so loop-wraps / partial windows are exact.
-  const nextAfterWindow = pts.find((p) => p.tick > windowEndTick);
-  if (nextAfterWindow && prevIdx >= 0 && pts[prevIdx].curve !== "hold" && cursorTick < windowEndTick) {
-    const endRaw = evaluateAutomationAtTick(lane, windowEndTick, fallback);
-    emitSegment(cursorTick, windowEndTick, false, endRaw);
+    if (right.tick > windowEndTick) break;
   }
 
   return out;

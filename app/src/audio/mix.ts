@@ -34,14 +34,32 @@ export class Channel {
   }
 }
 
+const ROOM_IR_SEED = 0x6d2b79f5;
+const ROOM_IR_DURATION_SECONDS = 1.6;
+
+function createSeededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 const rooms = new WeakMap<BaseAudioContext, AudioBuffer>();
 export function impulse(ctx: BaseAudioContext) {
   const cached = rooms.get(ctx);
   if (cached) return cached;
-  const buffer = ctx.createBuffer(2, Math.round(ctx.sampleRate * 1.6), ctx.sampleRate);
+  const rng = createSeededRandom(ROOM_IR_SEED);
+  const buffer = ctx.createBuffer(2, Math.round(ctx.sampleRate * ROOM_IR_DURATION_SECONDS), ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const d = buffer.getChannelData(ch);
-    for (let i = 0; i < d.length; ++i) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3;
+    for (let i = 0; i < d.length; ++i) {
+      const decay = 1 - i / d.length;
+      d[i] = (rng() * 2 - 1) * decay * decay * decay;
+    }
   }
   rooms.set(ctx, buffer);
   return buffer;

@@ -117,6 +117,25 @@ body section.transport .history button:not(:disabled):hover {
   body header.top .file-actions > button[data-act="help"] {padding:0 4px !important}
 }
 @media(max-width:1149px){body header.top .brand{font-size:14px !important}}
+@media(min-width:1025px) and (max-width:1279px){
+  body header.top { min-height:46px !important; height:46px !important; padding-inline:12px !important; gap:6px !important }
+  body header.top .brand { font-size:14px !important; gap:5px !important }
+  body header.top nav#mobile-nav { min-width:0 !important }
+  body header.top nav#mobile-nav :is(button,a.nav-guide-link) { font-size:12px !important; padding-inline:7px !important; min-height:32px !important }
+  body header.top button.ss-trigger-btn { min-width:auto !important; max-width:none !important; width:auto !important; height:31px !important; padding-inline:8px !important }
+  body header.top .file-actions { gap:2px !important }
+  body header.top .file-actions > button,
+  body header.top .file-actions .menu > summary { padding-inline:7px !important; font-size:12px !important }
+  body header.top .file-actions > button[data-act="help"] { padding:0 4px !important }
+  body section.transport { padding-inline:12px !important; gap:6px !important }
+}
+@media(min-width:1025px) and (max-width:1239px){
+  body header.top button.ss-trigger-btn .ss-kbd { display:none !important }
+}
+@media(min-width:1025px) and (max-width:1149px){
+  body header.top .brand .brand-name { display:none !important }
+  body section.transport .master-meter { display:none !important }
+}
 /* Playback controls */
 body section.transport { background:var(--pr-surface) !important; border-color:var(--pr-border-subtle) !important }
 .album {display:none}
@@ -161,6 +180,27 @@ body section.transport #master-meter {height:10px !important; mask-image:repeati
   body section.transport .project #key-display {font-family:var(--font-sans) !important; font-weight:600; font-size:12px !important; color:var(--pr-muted) !important}
 }
 @media(max-width:1024px){body section.transport .controls button:is(#play,#record,[data-act]){width:34px !important;min-width:32px !important;height:34px !important}}
+@media(max-width:720px){
+  body header.top { padding:3px 8px !important; padding-top:max(3px,env(safe-area-inset-top)) !important; padding-left:max(8px,env(safe-area-inset-left)) !important; padding-right:max(8px,env(safe-area-inset-right)) !important; gap:6px !important }
+  body header.top button.ss-trigger-btn { width:44px !important; min-width:44px !important; height:44px !important; min-height:44px !important; padding:0 !important }
+  body header.top .file-actions { gap:6px !important }
+  body header.top .file-actions > button[data-act="save"],
+  body header.top #mobile-menu-btn { height:44px !important; min-height:44px !important; padding-inline:10px !important }
+  body header.top.mobile-nav-open nav#mobile-nav :is(button,a.nav-guide-link) { min-height:40px !important; height:auto !important }
+  body header.top.mobile-nav-open .file-actions > button:not([data-act="save"]):not(#mobile-menu-btn),
+  body header.top.mobile-nav-open .file-actions details.menu > summary { min-height:40px !important; height:auto !important }
+  body header.top.mobile-nav-open .file-actions details.menu { height:auto !important; min-height:40px !important; align-items:center !important }
+  body section.transport { padding:3px 8px !important; padding-left:max(8px,env(safe-area-inset-left)) !important; padding-right:max(8px,env(safe-area-inset-right)) !important; gap:6px !important }
+  body section.transport .controls { gap:6px !important }
+  body section.transport .controls button:is(#play,#record,[data-act]) { width:44px !important; min-width:44px !important; height:44px !important; min-height:44px !important }
+  body section.transport #transport-more-btn { height:44px !important; min-height:44px !important; padding-inline:8px !important }
+  body section.transport #project-name { height:40px !important; min-height:40px !important }
+}
+@media(max-width:360px){
+  body header.top .brand { gap:5px !important }
+  body header.top .mobile-active-view { padding-inline:7px !important }
+  body header.top .file-actions { gap:5px !important }
+}
 
 /* Arrangement and inspector */
 #main .workspace .panel:is(.arrangement,.dock,.harmony) {
@@ -231,7 +271,8 @@ body section.transport #master-meter {height:10px !important; mask-image:repeati
 #main .workspace .panel.dock .tabs button {font-size:12.5px !important;padding-inline:10px !important; white-space:nowrap}
 #main .workspace .panel.dock .tabs button::after {display:none !important}
 @media(max-width:720px){
-  #main .workspace .panel.arrangement .heading .actions button {padding-inline:6px !important}
+  #main .workspace .panel.arrangement .heading .actions {gap:6px !important}
+  #main .workspace .panel.arrangement .heading .actions > button {min-height:38px !important; height:auto !important; padding-inline:10px !important}
   #main .workspace .panel.arrangement .heading .actions button:not(.add-track-chooser) svg {display:none !important}
   #main .workspace .arrange-tools {scrollbar-width:thin;scrollbar-color:var(--pr-border) transparent}
 }
@@ -369,6 +410,7 @@ body section.transport #master-meter {height:10px !important; mask-image:repeati
   #main .panel.arrangement .heading .heading-left {width:100%;justify-content:space-between}
   #main .panel.arrangement .heading .jump-harmony {
     display:inline-flex !important;align-items:center;gap:5px;
+    min-height:36px !important;padding-inline:10px !important;
     background:var(--pr-accent-soft) !important;color:var(--pr-accent-text) !important;
     font-weight:600 !important;border:0 !important;
   }

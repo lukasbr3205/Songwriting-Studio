@@ -7,6 +7,7 @@ import { validateSynthPatch, type SynthPatch } from "../audio/synthEngine.ts";
 // so playback, rendering and MIDI export all read the same source of truth.
 import { parseChord, pitchClass } from "../theory/chords.ts";
 import { isValidPattern } from "../theory/pattern.ts";
+import { MAX_PLUGINS_PER_TRACK } from "../audio/plugin/budget.ts";
 import {
   DEVICE_TYPE_ID_RE,
   defaultPluginRegistry,
@@ -22,7 +23,6 @@ export const PROJECT_VERSION = 2;
 // Read old sessions up to their original ceiling. The tighter authoring
 // limits in audio/plugin/budget.ts only apply to new insertions.
 export const MAX_TRACK_PLUGINS = 32;
-const MAX_AUTOMATION_LANES = 36; // 4 channel lanes + 8 devices with 4 numeric lanes each
 
 export interface Note { tick: number; durationTicks: number; pitch: number; velocity: number }
 interface ClipBase { id: string; startTick: number; lengthTicks: number; name?: string }
@@ -150,6 +150,11 @@ export type Effects = Partial<Record<keyof typeof effectRanges, number>> & {
 };
 
 export const AUTOMATION_PARAMS = ["gainDb", "pan", "sendRoom", "sendDelay"] as const;
+// An EQ8 exposes 25 targets (frequency, gain and Q per band, plus output).
+export const MAX_AUTOMATION_LANES = AUTOMATION_PARAMS.length + MAX_PLUGINS_PER_TRACK * 25;
+export const MAX_POINTS_PER_LANE = 2_000;
+// Keep the former 36-lane worst case while allowing points across more targets.
+export const MAX_AUTOMATION_POINTS_PER_TRACK = 72_000;
 export type BuiltinAutomationParam = (typeof AUTOMATION_PARAMS)[number];
 export type PluginAutomationParam = `plugin:${string}:${string}`;
 export type AutomationParam = BuiltinAutomationParam | PluginAutomationParam;
@@ -191,6 +196,15 @@ export interface AutomationLane {
   param: AutomationParam;
   enabled?: boolean;
   points: AutomationPoint[];
+}
+
+/** Count before validating individual points so oversized imports fail early. */
+export function countAutomationPoints(lanes: readonly unknown[]): number {
+  let total = 0;
+  for (const lane of lanes) {
+    if (isObj(lane) && Array.isArray(lane.points)) total += lane.points.length;
+  }
+  return total;
 }
 
 export const RETURN_BUS_IDS = ["room", "delay"] as const;
@@ -894,8 +908,10 @@ export function validateProject(input: unknown): ValidationResult {
     let automation: AutomationLane[] | undefined;
     if (t.automation !== undefined) {
       if (!Array.isArray(t.automation)) e.add(`${p}.automation`, "expected an array");
-      else if (t.automation.length > MAX_AUTOMATION_LANES) e.add(`${p}.automation`, "too many automation lanes (max " + MAX_AUTOMATION_LANES + ")");
-      else {
+      else if (t.automation.length > MAX_AUTOMATION_LANES) e.add(`${p}.automation`, `too many automation lanes (max ${MAX_AUTOMATION_LANES})`);
+      else if (countAutomationPoints(t.automation) > MAX_AUTOMATION_POINTS_PER_TRACK) {
+        e.add(`${p}.automation`, `too many automation points on track (max ${MAX_AUTOMATION_POINTS_PER_TRACK})`);
+      } else {
         // Resolve against this track's validated, migrated device state.
         const inserts = new Map(plugins?.map(device => [device.instanceId, device]));
         const lanes: AutomationLane[] = [];
@@ -935,7 +951,7 @@ export function validateProject(input: unknown): ValidationResult {
           }
           const points: AutomationPoint[] = [];
           if (!Array.isArray(lane.points)) e.add(`${lp}.points`, "expected an array");
-          else if (lane.points.length > 2000) e.add(`${lp}.points`, "too many automation points (max 2000)");
+          else if (lane.points.length > MAX_POINTS_PER_LANE) e.add(`${lp}.points`, `too many automation points (max ${MAX_POINTS_PER_LANE})`);
           else {
             Array.from(lane.points).forEach((pt, pi) => {
               const pp = `${lp}.points[${pi}]`;

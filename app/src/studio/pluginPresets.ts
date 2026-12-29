@@ -55,10 +55,10 @@ export interface PluginPresetStoreData {
   rackPresets: RackPreset[];
 }
 
-export interface PresetImportResult {
+export interface PresetImportResult<T = DevicePreset | RackPreset> {
   readonly ok: boolean;
   readonly kind?: "device" | "rack";
-  readonly preset?: DevicePreset | RackPreset;
+  readonly preset?: T;
   readonly error?: string;
 }
 
@@ -223,9 +223,9 @@ function readPresetState(obj: Record<string, unknown>): Pick<DevicePreset, "type
   }
 }
 
-function sanitizeName(name: unknown): string {
-  const s = typeof name === "string" ? name.trim().slice(0, MAX_PRESET_NAME_LENGTH) : "";
-  return s;
+function sanitizeName(name: unknown, limit = MAX_PRESET_NAME_LENGTH): string {
+  // Avoid splitting a surrogate pair when reserving room for a numbered suffix.
+  return typeof name === "string" ? name.trim().slice(0, limit).replace(/[\uD800-\uDBFF]$/, "").trimEnd() : "";
 }
 
 function makePresetId(prefix: string): string {
@@ -246,14 +246,14 @@ export function loadUserPresets(storage: Storage | null = defaultStorage()): Plu
     if (Array.isArray(obj.devicePresets)) {
       for (const item of obj.devicePresets) {
         const res = validateDevicePresetObject(item);
-        if (res.ok && res.preset) devicePresets.push(res.preset as DevicePreset);
+        if (res.ok && res.preset) devicePresets.push(res.preset);
       }
     }
     const rackPresets: RackPreset[] = [];
     if (Array.isArray(obj.rackPresets)) {
       for (const item of obj.rackPresets) {
         const res = validateRackPresetObject(item);
-        if (res.ok && res.preset) rackPresets.push(res.preset as RackPreset);
+        if (res.ok && res.preset) rackPresets.push(res.preset);
       }
     }
     return {
@@ -295,27 +295,61 @@ export function listRackPresets(storage: Storage | null = defaultStorage()): Rac
   return [...FACTORY_RACK_PRESETS, ...user];
 }
 
+// Listing can recover individual presets. A write must never replace a damaged
+// or newer library with that partial view, or migrate unrelated entries.
+function readStoreForUpdate(storage: Storage): PluginPresetStoreData {
+  try {
+    const raw = storage.getItem(PLUGIN_PRESETS_STORAGE_KEY);
+    if (raw === null) return { version: 1, devicePresets: [], rackPresets: [] };
+    const data = JSON.parse(raw) as PluginPresetStoreData;
+    if (data?.version === 1 &&
+        Array.isArray(data.devicePresets) && data.devicePresets.every(p => validateDevicePresetObject(p).ok) &&
+        Array.isArray(data.rackPresets) && data.rackPresets.every(p => validateRackPresetObject(p).ok)) {
+      return data;
+    }
+  } catch {
+    // Includes blocked storage access and invalid JSON.
+  }
+  throw new Error("Could not read the preset library safely. Check local storage or restore a valid library before saving.");
+}
+
+function appendPreset<T extends DevicePreset | RackPreset>(
+  result: PresetImportResult<T>,
+  storage: Storage | null,
+): T {
+  const preset = result.preset;
+  if (!result.ok || !preset) throw new Error(result.error ?? "Invalid preset.");
+  if (!storage) throw new Error("Enable local storage to save presets.");
+  const store = readStoreForUpdate(storage);
+  const rack = "slots" in preset;
+  const saved = rack ? store.rackPresets : store.devicePresets;
+  if (saved.length >= MAX_PRESETS) {
+    throw new Error(`${rack ? "Rack" : "Device"} preset storage is full. Remove an unused preset first.`);
+  }
+  const existing = rack
+    ? [...FACTORY_RACK_PRESETS, ...store.rackPresets]
+    : [...FACTORY_DEVICE_PRESETS, ...store.devicePresets].filter(p => p.typeId === preset.typeId);
+  const names = new Set(existing.map(p => sanitizeName(p.name).toLowerCase()));
+  let name = preset.name;
+  for (let i = 2; names.has(name.toLowerCase()); i++) {
+    const suffix = ` (${i})`;
+    name = sanitizeName(preset.name, MAX_PRESET_NAME_LENGTH - suffix.length) + suffix;
+  }
+  const next = { ...preset, name };
+  if ("slots" in next) store.rackPresets.unshift(next);
+  else store.devicePresets.unshift(next);
+  if (!saveUserPresets(store, storage)) throw new Error("Could not save preset. Check local storage permissions and available space.");
+  return next;
+}
+
 export function saveDevicePreset(
   name: string,
   instance: PluginInstance,
   storage: Storage | null = defaultStorage(),
 ): DevicePreset {
   if (instance.assets?.length) throw new Error("Presets cannot include linked assets.");
-  const cleanName = sanitizeName(name) || "Untitled Device Preset";
-  const store = loadUserPresets(storage);
-  const preset: DevicePreset = {
-    id: makePresetId("dev"),
-    name: cleanName,
-    typeId: instance.typeId,
-    stateVersion: instance.stateVersion,
-    params: { ...instance.params },
-  };
-  const filtered = store.devicePresets.filter(
-    (p) => !(p.typeId === preset.typeId && p.name.toLowerCase() === cleanName.toLowerCase()),
-  );
-  store.devicePresets = [preset, ...filtered].slice(0, MAX_PRESETS);
-  if (!saveUserPresets(store, storage)) throw new Error("Could not save preset to local storage.");
-  return preset;
+  const { typeId, stateVersion, params } = instance;
+  return appendPreset(validateDevicePresetObject({ name, typeId, stateVersion, params }), storage);
 }
 
 export function saveRackPreset(
@@ -325,28 +359,12 @@ export function saveRackPreset(
 ): RackPreset {
   if (instances.some((inst) => inst.assets?.length)) throw new Error("Presets cannot include linked assets.");
   if (!instances.length || instances.length > MAX_PLUGINS_PER_TRACK) throw new Error("Invalid rack size.");
-  const cleanName = sanitizeName(name) || "Untitled Rack Chain";
-  const store = loadUserPresets(storage);
-  const preset: RackPreset = {
-    id: makePresetId("rack"),
-    name: cleanName,
-    slots: instances.map((inst) => ({
-      typeId: inst.typeId,
-      stateVersion: inst.stateVersion,
-      bypass: Boolean(inst.bypass),
-      params: { ...inst.params },
-      ...(inst.label ? { label: inst.label } : {}),
-    })),
-  };
-  const filtered = store.rackPresets.filter(
-    (p) => p.name.toLowerCase() !== cleanName.toLowerCase(),
-  );
-  store.rackPresets = [preset, ...filtered].slice(0, MAX_PRESETS);
-  if (!saveUserPresets(store, storage)) throw new Error("Could not save preset to local storage.");
-  return preset;
+  const slots = instances.map(({ typeId, stateVersion, bypass, params, label }) =>
+    ({ typeId, stateVersion, bypass, params, label }));
+  return appendPreset(validateRackPresetObject({ name, slots }), storage);
 }
 
-function validateDevicePresetObject(raw: unknown): PresetImportResult {
+function validateDevicePresetObject(raw: unknown): PresetImportResult<DevicePreset> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { ok: false, error: "Preset must be a JSON object." };
   }
@@ -363,7 +381,7 @@ function validateDevicePresetObject(raw: unknown): PresetImportResult {
   };
 }
 
-function validateRackPresetObject(raw: unknown): PresetImportResult {
+function validateRackPresetObject(raw: unknown): PresetImportResult<RackPreset> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { ok: false, error: "Rack preset must be a JSON object." };
   }
@@ -384,8 +402,10 @@ function validateRackPresetObject(raw: unknown): PresetImportResult {
     }
     const so = s as Record<string, unknown>;
     const state = readPresetState(so);
-    if (!state || (so.bypass !== undefined && typeof so.bypass !== "boolean") ||
-        (so.label !== undefined && (typeof so.label !== "string" || so.label.length > 80))) {
+    if (so.label !== undefined && (typeof so.label !== "string" || !so.label.trim() || so.label.length > 80)) {
+      return { ok: false, error: `Rack preset slot #${i + 1} label must be non-empty text up to 80 characters or omitted.` };
+    }
+    if (!state || (so.bypass !== undefined && typeof so.bypass !== "boolean")) {
       return { ok: false, error: `Rack preset slot #${i + 1} has invalid device settings.` };
     }
     slots.push({
@@ -427,24 +447,18 @@ export function importPresetJson(
   const isRack = Object.hasOwn(obj, "slots");
   obj.id = makePresetId(isRack ? "rack" : "dev");
   const res = isRack ? validateRackPresetObject(obj) : validateDevicePresetObject(obj);
-  if (!res.ok || !res.preset) return res;
-
-  const store = loadUserPresets(storage);
-  if (res.kind === "rack") {
-    const rp = res.preset as RackPreset;
-    store.rackPresets = [rp, ...store.rackPresets.filter((p) => p.id !== rp.id)].slice(0, MAX_PRESETS);
-  } else {
-    const dp = res.preset as DevicePreset;
-    store.devicePresets = [dp, ...store.devicePresets.filter((p) => p.id !== dp.id)].slice(0, MAX_PRESETS);
+  if (!res.ok) return res;
+  try {
+    return { ...res, preset: appendPreset<DevicePreset | RackPreset>(res, storage) };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Could not save preset." };
   }
-  if (!saveUserPresets(store, storage)) return { ok: false, error: "Could not save preset to local storage." };
-  return res;
 }
 
 export function instantiateRackPreset(preset: RackPreset): PluginInstance[] {
   const result = validateRackPresetObject(preset);
   if (!result.ok || !result.preset) throw new Error(result.error ?? "Invalid rack preset.");
-  return (result.preset as RackPreset).slots.map((slot) => ({
+  return result.preset.slots.map((slot) => ({
     ...slot,
     instanceId: crypto.randomUUID(),
   }));

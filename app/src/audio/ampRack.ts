@@ -796,7 +796,7 @@ export function applyExtendedStudioChain(
   fx: ExtendedStudioFx,
   bpm = 120,
   options?: ExtendedChainOptions,
-): { disconnect: () => void; getGainReductionDb: () => number; isAmpClipping: () => boolean; nodeCount: number } {
+): { disconnect: () => void; getGainReductionDb: () => number; isAmpClipping: () => boolean; nodeCount: number; cabinetIrFallback: boolean } {
   const nodes: AudioNode[] = [];
   const oscillators: OscillatorNode[] = [];
   const inputTargets: AudioNode[] = [];
@@ -824,6 +824,7 @@ export function applyExtendedStudioChain(
   const ampSpec = fx.amp ? AMP_MODEL_MAP.get(fx.amp) : undefined;
   const ampActive = Boolean(ampSpec && ampSpec.id !== "off" && fx.bypassAmp !== true);
   const cabModel: CabModelId = fx.cabModel ?? "auto";
+  let cabinetIrFallback = false;
   const standaloneCabActive =
     !ampActive &&
     fx.bypassAmp !== true &&
@@ -930,6 +931,7 @@ export function applyExtendedStudioChain(
         conv.buffer = irBuf;
         last = connect(last, conv);
       } else {
+        cabinetIrFallback = cabModel === "custom-ir";
         const explicitCab =
           cabModel === "custom-ir" || cabModel === "auto"
             ? (ampActive ? undefined : CABINET_MODEL_MAP.get("1x12-open"))
@@ -1195,6 +1197,7 @@ export function applyExtendedStudioChain(
   let disconnected = false;
   return {
     nodeCount: nodes.length,
+    cabinetIrFallback,
     getGainReductionDb() {
       if (disconnected || !activeComp) return 0;
       const r = activeComp.reduction;

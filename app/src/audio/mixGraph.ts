@@ -240,6 +240,15 @@ function fxTopologySignature(fx: Effects | undefined, bpm: number): string {
   return JSON.stringify({ ...fx, _bpm: roundedBpm, _irVer: irVer });
 }
 
+const sendAutomation = [
+  ["sendRoom", "room", "sendRoomPre", "sendRoomPost"],
+  ["sendDelay", "delay", "sendDelayPre", "sendDelayPost"],
+] as const;
+
+function sendGain(level: number): number {
+  return Math.max(0, Math.min(1, level / 100));
+}
+
 export class TrackMixChannel {
   readonly trackId: string;
   readonly input: GainNode;
@@ -270,6 +279,7 @@ export class TrackMixChannel {
   private readonly masterInput: AudioNode;
   private readonly groupInput: AudioNode;
   private readonly irBuffers?: ReadonlyMap<string, AudioBuffer>;
+  private readonly ensureRoom?: () => void;
   private disconnected = false;
 
   constructor(
@@ -288,6 +298,7 @@ export class TrackMixChannel {
       plugins?: PluginInstance[];
       outputBus?: string;
       sends?: TrackSend[];
+      ensureRoom?: () => void;
       audible?: boolean;
       returnSoloOnly?: boolean;
       bpm?: number;
@@ -299,6 +310,7 @@ export class TrackMixChannel {
     this.masterInput = masterInput;
     this.groupInput = groupInput;
     this.irBuffers = initial.irBuffers;
+    this.ensureRoom = initial.ensureRoom;
     this.isOffline = typeof OfflineAudioContext !== "undefined" && ctx instanceof OfflineAudioContext;
 
     this.input = ctx.createGain();
@@ -379,6 +391,7 @@ export class TrackMixChannel {
     const delaySend = sends?.find((s) => s.target === "delay");
     const rLevel = audible && roomSend ? Math.max(0, Math.min(1, roomSend.level / 100)) : 0;
     const dLevel = audible && delaySend ? Math.max(0, Math.min(1, delaySend.level / 100)) : 0;
+    if (rLevel > 0) this.ensureRoom?.();
     const rPre = roomSend?.preFader === true ? rLevel : 0;
     const rPost = roomSend?.preFader === true ? 0 : rLevel;
     const dPre = delaySend?.preFader === true ? dLevel : 0;
@@ -441,6 +454,7 @@ export class TrackMixChannel {
         (track.fx ?? {}) as Record<string, number | string | boolean | undefined>,
         impulse,
         bpm,
+        { irBuffers: this.irBuffers },
       );
     }
     // Update extensible insert devices in place (rebuilds only this track on add/remove/reorder)
@@ -468,6 +482,10 @@ export class TrackMixChannel {
     return this.deviceChain.setLiveParam(instanceId, paramId, value, atTime);
   }
 
+  get cabinetIrFallback(): boolean {
+    return this.chain.cabinetIrFallback;
+  }
+
   getPluginChainHost(): DeviceChainHost {
     return this.deviceChain;
   }
@@ -481,6 +499,7 @@ export class TrackMixChannel {
     else if (param === "pan" && "pan" in this.panner) setParamSmooth(this.panner.pan, Math.max(-1, Math.min(1, value)), now, this.isOffline);
     else if (param === "sendRoom") {
       const g = Math.max(0, Math.min(1, value / 100));
+      if (g > 0) this.ensureRoom?.();
       setParamSmooth(this.sendRoomPre.gain, preFader ? g : 0, now, this.isOffline);
       setParamSmooth(this.sendRoomPost.gain, preFader ? 0 : g, now, this.isOffline);
     } else if (param === "sendDelay") {
@@ -515,25 +534,15 @@ export class TrackMixChannel {
         (v) => Math.max(-1, Math.min(1, v)),
       );
     }
-    const roomLane = getTrackAutomationLane(track, "sendRoom");
-    if (roomLane && roomLane.enabled !== false && roomLane.points.length > 0) {
-      const sendCfg = track.sends?.find((s) => s.target === "room");
-      const targetNode = sendCfg?.preFader ? this.sendRoomPre : this.sendRoomPost;
-      scheduleAutomationOnParam(
-        targetNode.gain, roomLane, sendCfg?.level ?? 0, tempo,
-        windowStartTick, windowEndTick, anchorTick, anchorTime,
-        (v) => Math.max(0, Math.min(1, v / 100)),
+    for (const [param, target, pre, post] of sendAutomation) {
+      const lane = getTrackAutomationLane(track, param);
+      if (!lane?.points.length || lane.enabled === false) continue;
+      const send = track.sends?.find((s) => s.target === target);
+      const frames = scheduleAutomationOnParam(
+        this[send?.preFader ? pre : post].gain, lane, send?.level ?? 0, tempo,
+        windowStartTick, windowEndTick, anchorTick, anchorTime, sendGain,
       );
-    }
-    const delayLane = getTrackAutomationLane(track, "sendDelay");
-    if (delayLane && delayLane.enabled !== false && delayLane.points.length > 0) {
-      const sendCfg = track.sends?.find((s) => s.target === "delay");
-      const targetNode = sendCfg?.preFader ? this.sendDelayPre : this.sendDelayPost;
-      scheduleAutomationOnParam(
-        targetNode.gain, delayLane, sendCfg?.level ?? 0, tempo,
-        windowStartTick, windowEndTick, anchorTick, anchorTime,
-        (v) => Math.max(0, Math.min(1, v / 100)),
-      );
+      if (target === "room" && frames.some(frame => frame.value > 0)) this.ensureRoom?.();
     }
     if (track.automation?.length && track.plugins?.length) {
       const t0 = Math.max(
@@ -616,7 +625,7 @@ export class MixGraph {
 
   // Bus inputs
   readonly groupInput: GainNode;
-  readonly roomInput: GainNode;
+  private readonly roomSendInput: GainNode;
   readonly delayInput: GainNode;
   readonly masterInput: GainNode;
 
@@ -629,10 +638,10 @@ export class MixGraph {
   private groupFxSig = "empty";
   private groupMeter: StereoMeterTap;
 
-  // Shared Room Return (1 ConvolverNode per context, never per note!)
+  // Shared Room Return (at most one convolver per graph)
   private roomHpf: BiquadFilterNode;
   private roomLpf: BiquadFilterNode;
-  private roomConvolver: ConvolverNode;
+  private roomConvolver?: ConvolverNode;
   private roomFader: GainNode;
   private roomPanner: StereoPannerNode | GainNode;
   private roomMuteGate: GainNode;
@@ -719,25 +728,21 @@ export class MixGraph {
     this.groupMeter = new StereoMeterTap(ctx, this.groupMuteGate);
 
     // --- Shared Room Return (1 ConvolverNode per MixGraph) ---
-    this.roomInput = ctx.createGain();
+    this.roomSendInput = ctx.createGain();
     this.roomHpf = ctx.createBiquadFilter();
     this.roomHpf.type = "highpass";
     this.roomHpf.frequency.value = 120;
     this.roomLpf = ctx.createBiquadFilter();
     this.roomLpf.type = "lowpass";
     this.roomLpf.frequency.value = 9500;
-    this.roomConvolver = ctx.createConvolver();
-    this.roomConvolver.buffer = impulse(ctx);
     this.roomFader = ctx.createGain();
     this.roomFader.gain.setValueAtTime(dbToLinear(defaults.room.gainDb), now);
     this.roomPanner = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : ctx.createGain();
     this.roomMuteGate = ctx.createGain();
     this.roomMuteGate.gain.setValueAtTime(this.includeReturns ? 1 : 0, now);
 
-    this.roomInput.connect(this.roomHpf);
+    this.roomSendInput.connect(this.roomHpf);
     this.roomHpf.connect(this.roomLpf);
-    this.roomLpf.connect(this.roomConvolver);
-    this.roomConvolver.connect(this.roomFader);
     this.roomFader.connect(this.roomPanner);
     this.roomPanner.connect(this.roomMuteGate);
     this.roomMuteGate.connect(this.masterInput);
@@ -773,8 +778,29 @@ export class MixGraph {
     this.delayMeter = new StereoMeterTap(ctx, this.delayMuteGate);
   }
 
+  // A muted return can still receive sound. Keep the wet path connected from
+  // the first send until disposal so raising the fader reveals the existing tail.
+  private readonly ensureRoom = (): void => {
+    if (!this.includeReturns || this.roomConvolver || this.disposed) return;
+    const convolver = this.ctx.createConvolver();
+    convolver.buffer = impulse(this.ctx);
+    this.roomLpf.connect(convolver);
+    convolver.connect(this.roomFader);
+    this.roomConvolver = convolver;
+  };
+
+  /** Direct bus clients can connect without going through a track send. */
+  get roomInput(): GainNode {
+    this.ensureRoom();
+    return this.roomSendInput;
+  }
+
   get activeChannelCount(): number {
     return this.channels.size;
+  }
+
+  get groupCabinetIrFallback(): boolean {
+    return this.groupChain?.cabinetIrFallback ?? false;
   }
 
   /** Gets or creates a track channel (for standalone event scheduling or full project sync). */
@@ -789,14 +815,16 @@ export class MixGraph {
         trackId,
         this.masterInput,
         this.groupInput,
-        this.roomInput,
+        this.roomSendInput,
         this.delayInput,
         {
+          ensureRoom: this.ensureRoom,
           gainDb: fallback.gainDb ?? 0,
           pan: fallback.pan ?? 0,
           fx: fallback.fx,
           plugins: fallback.plugins,
           fxBypass: fallback.fxBypass,
+          irBuffers: this.irBuffers,
           bpm: this.currentBpm,
         },
       );
@@ -874,9 +902,10 @@ export class MixGraph {
           track.id,
           this.masterInput,
           this.groupInput,
-          this.roomInput,
+          this.roomSendInput,
           this.delayInput,
           {
+            ensureRoom: this.ensureRoom,
             gainDb: track.gainDb,
             pan: track.pan,
             inputTrimDb: track.inputTrimDb,
@@ -887,6 +916,7 @@ export class MixGraph {
             sends: track.sends,
             audible,
             returnSoloOnly: aud.returnSoloOnly,
+            irBuffers: this.irBuffers,
             bpm,
           },
         );
@@ -982,6 +1012,14 @@ export class MixGraph {
         const v = evaluateAutomationAtTick(pLane, tick, track.pan);
         ch.panner.pan.setValueAtTime(Math.max(-1, Math.min(1, v)), now);
       }
+      for (const [param, target, pre, post] of sendAutomation) {
+        const lane = getTrackAutomationLane(track, param);
+        if (!lane?.points.length || lane.enabled === false) continue;
+        const send = track.sends?.find((s) => s.target === target);
+        const value = evaluateAutomationAtTick(lane, tick, send?.level ?? 0);
+        if (target === "room" && value > 0) this.ensureRoom();
+        ch[send?.preFader ? pre : post].gain.setValueAtTime(sendGain(value), now);
+      }
       if (track.plugins?.length) {
         for (const lane of track.automation) {
           if (lane.enabled === false || !lane.points.length) continue;
@@ -1051,7 +1089,7 @@ export class MixGraph {
     this.masterMeter.disconnect();
     for (const n of [
       this.groupInput, this.groupPostInsert, this.groupFader, this.groupPanner, this.groupMuteGate,
-      this.roomInput, this.roomHpf, this.roomLpf, this.roomConvolver, this.roomFader, this.roomPanner, this.roomMuteGate,
+      this.roomSendInput, this.roomHpf, this.roomLpf, this.roomConvolver, this.roomFader, this.roomPanner, this.roomMuteGate,
       this.delayInput, this.delayHpf, this.delayLpf, this.delayNode, this.delayFeedback, this.delayFader, this.delayPanner, this.delayMuteGate,
       this.masterInput, this.masterGain, this.masterComp, this.masterLimiterDry, this.masterLimiterWet, this.masterOut,
     ]) {

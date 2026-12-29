@@ -434,11 +434,23 @@ export function resolveCabinetIrBuffer(
   // ConvolverNode rejects mismatched sample rates. Resample supplied buffers
   // as well as stored WAV bytes when rendering a different rate.
   function matchRate(buffer: AudioBuffer): AudioBuffer | undefined {
-    if (buffer.numberOfChannels < 1 || buffer.numberOfChannels > 2 ||
-        buffer.length <= 0 || buffer.duration > MAX_IR_SECONDS + 0.001) return undefined;
+    if ((buffer.numberOfChannels !== 1 && buffer.numberOfChannels !== 2) ||
+        !(buffer.sampleRate >= MIN_IR_SAMPLE_RATE && buffer.sampleRate <= MAX_IR_SAMPLE_RATE) ||
+        !(buffer.length > 0 && buffer.length / buffer.sampleRate <= MAX_IR_SECONDS + 0.001)) return undefined;
+    let hasEnergy = false;
+    const data: Float32Array[] = [];
+    for (let i = 0; i < buffer.numberOfChannels; i++) {
+      const channel = buffer.getChannelData(i);
+      const samples = buffer.sampleRate === ctx.sampleRate ? channel :
+        resampleChannel(channel, buffer.sampleRate, ctx.sampleRate);
+      for (let j = 0; j < samples.length; j++) {
+        if (!Number.isFinite(samples[j])) return undefined;
+        if (Math.abs(samples[j]) > 1e-7) hasEnergy = true;
+      }
+      data.push(samples);
+    }
+    if (!hasEnergy) return undefined;
     if (buffer.sampleRate === ctx.sampleRate) return buffer;
-    const data = Array.from({ length: buffer.numberOfChannels }, (_, i) =>
-      resampleChannel(buffer.getChannelData(i), buffer.sampleRate, ctx.sampleRate));
     const output = ctx.createBuffer(data.length, data[0].length, ctx.sampleRate);
     data.forEach((samples, i) => output.getChannelData(i).set(samples));
     return output;
@@ -447,7 +459,7 @@ export function resolveCabinetIrBuffer(
   const raw = cabinetIrRawBytes.get(assetId);
   if (raw) {
     const res = decodeIrToAudioBuffer(ctx, raw, { normalize });
-    if (res.ok) return res.buffer;
+    if (res.ok && res.meta.peak > 0) return res.buffer;
   }
   const cached = cabinetIrBuffers.get(assetId);
   return cached && matchRate(cached);

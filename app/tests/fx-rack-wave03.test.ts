@@ -23,6 +23,7 @@ import {
   DELAY_DEVICE_TYPE_ID,
   DRIVE_DEVICE_TYPE_ID,
   DeviceChainHost,
+  EQ8_DEVICE_TYPE_ID,
   GAIN_DEVICE_TYPE_ID,
   MAX_PLUGINS_PER_PROJECT,
   MAX_PLUGINS_PER_TRACK,
@@ -49,16 +50,22 @@ import {
   toggleTrackDeviceBypass,
 } from "../src/studio/deviceChainUi.ts";
 import {
+  MAX_PRESET_NAME_LENGTH,
+  MAX_PRESETS,
+  PLUGIN_PRESETS_STORAGE_KEY,
   importPresetJson,
   instantiateRackPreset,
   listDevicePresets,
   listRackPresets,
+  loadUserPresets,
   saveDevicePreset,
   saveRackPreset,
 } from "../src/studio/pluginPresets.ts";
-import { listTrackAutomationParams, renderAutomationPanel } from "../src/studio/automationUi.ts";
-import { countActivePlugins } from "../src/studio/pluginRack.ts";
+import { automationEditLimit, listTrackAutomationParams, renderAutomationPanel } from "../src/studio/automationUi.ts";
+import { applyPresetToTrack, countActivePlugins, FX_PRESET_VALUES } from "../src/studio/pluginRack.ts";
 import {
+  AUTOMATION_PARAMS,
+  MAX_AUTOMATION_LANES,
   PPQ,
   makePluginAutomationParam,
   newProject,
@@ -461,6 +468,159 @@ test("Wave 03: Named device & rack presets save/load and reject malformed JSON i
   );
   assert.equal(validImport.ok, true);
   assert.equal(validImport.kind, "device");
+});
+
+test("Strip presets and Flat change only the nine strip controls, including after reopen", () => {
+  const project = makeTwoTrackProject();
+  const track = project.tracks[0];
+  const extended = {
+    amp: "brit-stack", ampGain: 48, cabModel: "custom-ir", cabIrAssetId: "my-ir",
+    cabIrName: "My cabinet", cabIrNormalize: false, cabMicPos: 18, bypassAmp: true,
+    midFreq: 740, compModel: "opto", delaySync: true, delayDivision: "1/8d", tape: 31,
+  } as const;
+  track.fx = { ...extended, drive: 99, reverb: 70 };
+  for (const key of ["warm-tube", "flat"] as const) {
+    applyPresetToTrack(track, key);
+    const expected = { ...extended, ...FX_PRESET_VALUES[key] };
+    assert.deepEqual(track.fx, expected);
+    assert.deepEqual(parseProject(JSON.stringify(project)).tracks[0].fx, expected);
+  }
+});
+
+test("Rack labels follow project validation on save, import and instantiation", () => {
+  const storage = new MemoryStorage();
+  const gain = defaultPluginRegistry.createInstance(GAIN_DEVICE_TYPE_ID);
+  const rack = saveRackPreset("Good", [gain, { ...gain, label: "x".repeat(80) }], storage);
+  const before = storage.getItem(PLUGIN_PRESETS_STORAGE_KEY);
+  for (const label of ["", " \t ", "x".repeat(81)]) {
+    const bad = { ...rack, slots: [rack.slots[0], { ...rack.slots[1], label }] };
+    const result = importPresetJson(JSON.stringify(bad), storage);
+    assert.equal(result.ok, false);
+    assert.match(result.error!, /slot #2 label/);
+    assert.throws(() => instantiateRackPreset(bad), /label/);
+    assert.throws(() => saveRackPreset("Bad", [{ ...gain, label }], storage), /label/);
+    assert.equal(storage.getItem(PLUGIN_PRESETS_STORAGE_KEY), before);
+  }
+  assert.equal(importPresetJson(JSON.stringify(rack), storage).ok, true);
+  const project = makeTwoTrackProject();
+  project.tracks[0].plugins = instantiateRackPreset(loadUserPresets(storage).rackPresets[0]);
+  assert.equal(parseProject(JSON.stringify(project)).tracks[0].plugins?.[1].label, "x".repeat(80));
+});
+
+test("Direct saves and imports disambiguate names after trimming, case folding and truncation", () => {
+  const storage = new MemoryStorage();
+  const gain = defaultPluginRegistry.createInstance(GAIN_DEVICE_TYPE_ID);
+  const original = "X".repeat(MAX_PRESET_NAME_LENGTH);
+  const conflict = "  " + original.toLowerCase() + " too long";
+  const device = saveDevicePreset(original, gain, storage);
+  const rack = saveRackPreset(original, [gain], storage);
+  const other = { ...gain, params: { gainDb: -4 } };
+  const device2 = saveDevicePreset(conflict, other, storage);
+  const rack2 = saveRackPreset(conflict, [other], storage);
+  for (const preset of [device2, rack2]) {
+    assert.equal(preset.name.length, MAX_PRESET_NAME_LENGTH);
+    assert.match(preset.name, / \(2\)$/);
+  }
+  for (const preset of [device, rack]) {
+    const imported = importPresetJson(JSON.stringify(preset), storage);
+    assert.equal(imported.ok, true);
+    assert.notEqual(imported.preset?.id, preset.id);
+    assert.match(imported.preset!.name, / \(3\)$/);
+  }
+  const store = loadUserPresets(storage);
+  assert.deepEqual(store.devicePresets.slice(1), [device2, device]);
+  assert.deepEqual(store.rackPresets.slice(1), [rack2, rack]);
+  assert.equal(saveDevicePreset("unity (0 db)", gain, storage).name, "unity (0 db) (2)");
+  assert.equal(saveDevicePreset(original, defaultPluginRegistry.createInstance(DRIVE_DEVICE_TYPE_ID), storage).name, original);
+});
+
+test("Full or damaged preset libraries survive direct saves and imports byte for byte", () => {
+  const storage = new MemoryStorage();
+  const gain = defaultPluginRegistry.createInstance(GAIN_DEVICE_TYPE_ID);
+  const device = saveDevicePreset("First", gain, storage);
+  const rack = saveRackPreset("First", [gain], storage);
+  const full = JSON.stringify({
+    version: 1,
+    devicePresets: Array.from({ length: MAX_PRESETS }, (_, i) => ({ ...device, name: String(i), id: "d" + i })),
+    rackPresets: Array.from({ length: MAX_PRESETS }, (_, i) => ({ ...rack, name: String(i), id: "r" + i })),
+  });
+  const damaged = JSON.stringify({ version: 1, devicePresets: [device], rackPresets: [rack, {}] });
+  for (const raw of [full, damaged, "{"]) {
+    const error = raw === full ? /full/ : /read/;
+    storage.setItem(PLUGIN_PRESETS_STORAGE_KEY, raw);
+    assert.throws(() => saveDevicePreset("Extra", gain, storage), error);
+    assert.throws(() => saveRackPreset("Extra", [gain], storage), error);
+    for (const preset of [device, rack]) {
+      const result = importPresetJson(JSON.stringify(preset), storage);
+      assert.equal(result.ok, false);
+      assert.match(result.error!, error);
+    }
+    assert.equal(storage.getItem(PLUGIN_PRESETS_STORAGE_KEY), raw);
+  }
+});
+
+test("Invalid device settings cannot create a preset that disappears on reload", () => {
+  const storage = new MemoryStorage();
+  const gain = defaultPluginRegistry.createInstance(GAIN_DEVICE_TYPE_ID);
+  const invalid = { ...gain, params: { gainDb: Infinity } };
+  assert.throws(() => saveDevicePreset("Bad", invalid, storage), /invalid/);
+  assert.throws(() => saveRackPreset("Bad", [invalid], storage), /invalid/);
+  assert.equal(storage.getItem(PLUGIN_PRESETS_STORAGE_KEY), null);
+});
+
+test("Two EQ8s can cross 36 lanes and all eight EQ8s round-trip through project JSON and backup", async () => {
+  for (const def of defaultPluginRegistry.list()) {
+    const count = def.parameters.filter(p => p.automatable && p.type === "number").length;
+    assert.ok(AUTOMATION_PARAMS.length + MAX_PLUGINS_PER_TRACK * count <= MAX_AUTOMATION_LANES, def.typeId);
+  }
+  const project = makeTwoTrackProject();
+  const track = project.tracks[0];
+  for (let i = 1; i <= MAX_PLUGINS_PER_TRACK; i++) {
+    addTrackDevice(track, EQ8_DEVICE_TYPE_ID);
+    if (i !== 2 && i !== MAX_PLUGINS_PER_TRACK) continue;
+    const targets = listTrackAutomationParams(track);
+    assert.equal(targets.length, 4 + 25 * i);
+    track.automation = targets.map(({ param, min }) => ({
+      param, enabled: true, points: [{ tick: 0, value: min, curve: "hold" as const }],
+    }));
+    assert.deepEqual(parseProject(JSON.stringify(project)).tracks[0].automation, track.automation);
+  }
+  const store = new MemoryProjectStore();
+  const restored = await restoreBackup(await createBackup(project, store), store);
+  assert.deepEqual(restored.project.tracks[0].automation, track.automation);
+
+  // Imported racks can exceed the current insert budget. Existing lanes stay editable.
+  const extra = addTrackDevice(track, EQ8_DEVICE_TYPE_ID);
+  const next = makePluginAutomationParam(extra.instanceId, "outputGainDb");
+  assert.equal(automationEditLimit(track, "gainDb", "add"), undefined);
+  assert.match(automationEditLimit(track, next, "add")!, /Clear a lane/);
+  assert.match(automationEditLimit(track, next, "toggle")!, /Clear a lane/);
+  track.automation!.push({ param: next, points: [] });
+  assert.throws(() => parseProject(project), /too many automation lanes/);
+});
+
+test("Automation retains old point capacity and checks both track and lane budgets before edits", () => {
+  const project = makeTwoTrackProject();
+  const track = project.tracks[0];
+  addTrackDevice(track, EQ8_DEVICE_TYPE_ID);
+  addTrackDevice(track, EQ8_DEVICE_TYPE_ID);
+  const targets = listTrackAutomationParams(track);
+  track.automation = targets.slice(0, 36).map(({ param, min }) => ({
+    param, points: Array.from({ length: 2000 }, (_, tick) => ({ tick, value: min })),
+  }));
+  assert.equal(parseProject(project).tracks[0].automation?.length, 36);
+  assert.match(automationEditLimit(track, "gainDb", "add")!, /This lane/);
+  assert.equal(automationEditLimit(track, "gainDb", "toggle"), undefined);
+  assert.match(automationEditLimit(track, targets[36].param, "add")!, /This track/);
+  assert.equal(automationEditLimit(track, targets[36].param, "toggle"), undefined);
+  track.automation.push({ param: targets[36].param, points: [{ tick: 0, value: targets[36].min }] });
+  assert.throws(() => parseProject(project), /too many automation points on track/);
+  track.automation.length = 1;
+  track.automation[0].points.push({ tick: 2000, value: 0 });
+  assert.throws(() => parseProject(project), /too many automation points \(max 2000\)/);
+  track.automation[0].points = [];
+  const panel = renderAutomationPanel(project, track, { param: "gainDb", selectedIndex: -1, curveMode: "linear" });
+  assert.match(panel, /data-act="auto-clear-lane"[^>]*"\s*>Clear Lane/);
 });
 
 test("Wave 03: Full persistence round-trip (JSON, IndexedDB/MemoryStore, and .pocket backup) preserves chain order and plugin automation", async () => {

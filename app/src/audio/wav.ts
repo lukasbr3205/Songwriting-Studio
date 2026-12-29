@@ -41,18 +41,38 @@ export interface DecodedWav {
   channelData: Float32Array[];
 }
 
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+function pcm16(sample: number): number {
+  const v = Math.min(1, Math.max(-1, sample));
+  return Math.round(v * (v < 0 ? 32768 : 32767));
+}
+
 /** Interleaved little-endian PCM16 WAV encoder for portable stems, mixdowns, and local raw takes. */
 export function encodeWav(channels: Float32Array[], rate: number): ArrayBuffer {
   if (!channels.length || channels.length > 2 || channels.some((c) => c.length !== channels[0].length)) {
     throw new Error("WAV needs matching mono or stereo channels.");
   }
-  const data = pcmWavBuffer(channels[0].length, channels.length, rate);
+  const frames = channels[0].length;
+  const data = pcmWavBuffer(frames, channels.length, rate);
+  if (LITTLE_ENDIAN) {
+    const out = new Int16Array(data, 44);
+    const [left, right] = channels;
+    if (right) {
+      for (let i = 0; i < frames; i++) {
+        out[2 * i] = pcm16(left[i]);
+        out[2 * i + 1] = pcm16(right[i]);
+      }
+    } else {
+      for (let i = 0; i < frames; i++) out[i] = pcm16(left[i]);
+    }
+    return data;
+  }
   const view = new DataView(data);
   let offset = 44;
-  for (let i = 0; i < channels[0].length; i++) {
+  for (let i = 0; i < frames; i++) {
     for (const channel of channels) {
-      const v = Math.min(1, Math.max(-1, channel[i]));
-      view.setInt16(offset, Math.round(v * (v < 0 ? 32768 : 32767)), true);
+      view.setInt16(offset, pcm16(channel[i]), true);
       offset += 2;
     }
   }
@@ -143,7 +163,7 @@ export function wavRange(p: Project, options: MixdownOptions = {}) {
   const frames = (seconds + tail) * sampleRate;
   const nearest = Math.round(frames);
   const totalFrames = Math.max(1, Math.abs(frames - nearest) <= tolerance * sampleRate ? nearest : Math.ceil(frames));
-  return { tempo, projEnd, startTick, endTick, startSec, sampleRate, totalFrames, ranged } as const;
+  return { tempo, projEnd, startTick, endTick, startSec, endSec, sampleRate, totalFrames, ranged } as const;
 }
 
 /**
@@ -156,9 +176,9 @@ export async function renderMixdownDetailed(
   options: MixdownOptions = {},
 ): Promise<MixdownResult> {
   options.signal?.throwIfAborted();
-  const { tempo, projEnd, startTick, endTick, startSec, sampleRate, totalFrames, ranged } = wavRange(p, options);
+  const { tempo, projEnd, startTick, endTick, startSec, endSec, sampleRate, totalFrames, ranged } = wavRange(p, options);
   // Enforce WAM 2.x offline export policy — never silently omit an active external device.
-  const { trackAudible } = resolveMixAudibility(p);
+  const { trackAudible, groupAudible } = resolveMixAudibility(p);
   for (const tr of p.tracks) {
     if (!trackAudible.get(tr.id)) continue;
     const policy = evaluateWamExportPolicy(tr.fxBypass ? [] : tr.plugins ?? [], tr.wamInstrument ?? null);
@@ -173,11 +193,30 @@ export async function renderMixdownDetailed(
   const events = provider(startTick, endTick, startTick > 0);
   const musicalEvents = events.filter((e) => e.kind !== "click");
   if (musicalEvents.length > 30000) throw new Error("Mixdown supports up to 30,000 simultaneous and scheduled voices.");
+  function checkSources(sources: typeof musicalEvents) {
+    const playing = new Set<string>();
+    for (const event of sources) {
+      playing.add(event.trackId);
+      if (event.kind !== "audio") continue;
+      const source = samples.get(event.audioId);
+      if (!source) throw Error("Missing local recording. Restore the recording or mute its track.");
+      if (event.offsetSeconds >= source.duration) throw Error("Recording offset is past the end of its source. Check the clip trim.");
+    }
+    for (const track of p.tracks) {
+      if (!playing.has(track.id) || track.wamInstrument?.enabled) continue;
+      if (track.samplerPatch?.zones.some(z => z.enabled && !isDemoSampleAssetId(z.assetId) && !samples.has(z.assetId))) {
+        throw Error(`Missing local WAV on "${track.name}". Relink the sampler or mute the track.`);
+      }
+    }
+    return playing;
+  }
   if (!musicalEvents.length) {
     // Only a part that actually plays elsewhere in the arrangement may be padded.
-    if (!ranged || !options.allowSilentRange || !provider(0, projEnd).length) {
+    const elsewhere = ranged && options.allowSilentRange ? provider(0, projEnd).filter(e => e.kind !== "click") : [];
+    if (!elsewhere.length) {
       throw new Error("No audible clips. Check the export range, mute and solo.");
     }
+    checkSources(elsewhere);
     return {
       wav: pcmWavBuffer(totalFrames, 2, sampleRate),
       peak: 0,
@@ -203,28 +242,30 @@ export async function renderMixdownDetailed(
     sink.syncProject(p, bpm);
     // Await allowlisted async WAM 2.x AudioWorklets before offline rendering.
     await sink.preparePlugins(options.signal);
+    // Playback tolerates an unavailable IR. Never print its substitute in a file.
+    // Inspect the actual chains so the check uses the same cache and sample rate.
+    const playing = checkSources(musicalEvents);
+    for (const track of p.tracks) {
+      if (!playing.has(track.id) || !trackAudible.get(track.id)) continue;
+      if (!track.fxBypass && sink.graph.ensureTrackChannel(track.id).cabinetIrFallback) {
+        throw Error(`Missing or invalid custom cabinet IR on "${track.name}". Restore the IR or bypass the cabinet.`);
+      }
+      if (track.outputBus === "group" && groupAudible && sink.graph.groupCabinetIrFallback) {
+        throw Error("Missing or invalid custom cabinet IR on the group bus. Restore the IR or bypass the cabinet.");
+      }
+    }
     // Schedule all tick-based automation anchored at time 0 -> startTick
     sink.scheduleAutomationWindow(p, tempo, startTick, endTick, startTick, 0);
 
-    // The live sink tolerates unavailable buffers. A file must never silently omit one.
-    for (const track of p.tracks) {
-      if (!trackAudible.get(track.id) || track.wamInstrument?.enabled) continue;
-      if (track.samplerPatch?.zones.some(z => z.enabled && !isDemoSampleAssetId(z.assetId) && !samples.has(z.assetId))) {
-        throw Error(`Missing local WAV on "${track.name}". Relink the sampler or mute the track.`);
-      }
-    }
     for (const event of musicalEvents) {
-      if (event.kind === "audio") {
-        const source = samples.get(event.audioId);
-        if (!source) throw Error("Missing local recording. Restore the recording or mute its track.");
-        if (event.offsetSeconds >= source.duration) throw Error("Recording offset is past the end of its source. Check the clip trim.");
-      }
-      const when = Math.max(0, tempo.tickToSeconds(event.tick) - startSec);
+      const eventSec = tempo.tickToSeconds(event.tick);
+      const when = Math.max(0, eventSec - startSec);
       // The tail is for releases and effects, never additional source material.
       const stopTick = Math.min(endTick, event.tick + event.durationTicks);
-      const dur = tempo.secondsBetween(event.tick, stopTick);
+      const stopSec = stopTick === endTick ? endSec : tempo.tickToSeconds(stopTick);
+      const dur = stopSec - eventSec;
       const bounded = event.kind === "audio" && event.endExtendSeconds
-        ? { ...event, endExtendSeconds: Math.min(event.endExtendSeconds, tempo.secondsBetween(stopTick, endTick)) }
+        ? { ...event, endExtendSeconds: Math.min(event.endExtendSeconds, endSec - stopSec) }
         : event;
       sink.schedule(bounded, when, dur);
     }

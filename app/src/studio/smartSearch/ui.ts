@@ -594,7 +594,7 @@ function renderDetailPane(
     if (rig.key && rig.key.trim()) metaPills.push(`Key of ${rig.key.trim()}`);
 
     const consequence = compatible
-      ? `Replaces instrument (${esc(stages.source)}) and FX chain on <strong>${esc(trimmedTrack)}</strong>. Auditioning leaves your song untouched.`
+      ? `${rig.instrument === "audio" ? "Updates strip effects" : `Updates the instrument (${esc(stages.source)}) and strip effects`} on <strong>${esc(trimmedTrack)}</strong>. Existing inserts and automation stay in place.`
       : trimmedTrack
         ? `<strong>${esc(trimmedTrack)}</strong> is a ${esc(targetKindLabel || "different")} track. Use <strong>Create track</strong> to add this ${esc(TRACK_KIND_LABELS[rigKind])} rig without altering ${esc(trimmedTrack)}.`
         : `No active track selected. <strong>Create track</strong> adds a new ${esc(TRACK_KIND_LABELS[rigKind])} track with this rig.`;

@@ -1,8 +1,23 @@
 # Current handoff
 
+## CP12 stabilization review
+
+Branch `fix/cp12-integrity` builds on `feat/plugin-recipes-audit` at `7137ba0449984b8a3cf767d5b70211149c1907bf`. Check live heads before editing. No merge or deployment.
+
+- Track and group cabinet impulses now reach processed renders. A missing active custom impulse stops export. Dry, bypassed and inaudible paths are covered separately. Explicitly selected stems are rendered in isolation.
+- Presets preserve extended effects. Library writes protect existing and malformed entries. Device Browser recipes honor the target track, apply inserts and support undo.
+- Automation permits full EQ racks while keeping per-lane and aggregate point limits. Seeking honors pre/post sends. Sorted lane lookups and PCM encoding avoid repeated work.
+- File and Guide light contrast, laptop header fit, Stems focus and mobile primary actions were corrected. The 44-pixel target check covers primary controls only.
+- Room reverb now uses a repeatable stereo impulse per audio context. The shared convolver starts on first use and retains tails. Active track inserts stay separate to preserve routing. The exact room texture can differ from earlier randomized renders.
+- Local validation passed TypeScript, 432 tests and the production build. Of 54 Chrome suites, 52 passed on the combined build and two reported the first mobile clip at 322 px. After tightening padding, both passed at 318 px and both new suites passed again.
+- Run `node scripts/bench-cp12-bounce.mjs --tracks=2 --bars=2 --notes-per-bar=8 --repeats=2 --include-track-only` after building. The small Chrome run passed 11 cases, eight PCM comparisons and three effect checks. Base median times were 68.2 ms dry, 115.8 ms shared room, 163 ms track only and 225.5 ms combined. Timing varies by machine. Large-session scaling and active per-track convolution cost remain open.
+- Next review covers Smart Search and audible DSP changes on isolated branches. Preserve compatibility with existing mixes. Physical devices, cross-browser parity and long sessions remain unverified.
+
+## Prior CP12 checkpoint
+
 Plugin Waves 11 and 12 are on [feat/plugin-recipes-audit](https://github.com/lukasbr3205/Songwriting-Studio/tree/feat/plugin-recipes-audit), based on [CP10 PR #19](https://github.com/lukasbr3205/Songwriting-Studio/pull/19) at `f7a5a496defb313341d57b033de21145aeea156d`. Verify live branch heads before editing. Older contributor examples are historical.
 
 - [CP12 audit](https://github.com/lukasbr3205/Songwriting-Studio/blob/feat/plugin-recipes-audit/docs/RELEASE-AUDIT-CP12.md) covers Smart Search ranking, editable audio previews, non-destructive recipe application, aligned loop stems and cross-profile recovery.
 - TypeScript, 408 tests, 52 Chrome suites and production build passed on macOS. Physical audio and mobile devices, Safari, Firefox and long sessions remain unverified. See the audit for export and portability limits.
 - The [task index and focused guides](https://github.com/lukasbr3205/Songwriting-Studio/pull/18) remain a separate documentation review.
-- Next step is owner review and independent verification of CP12. No further wave, merge or deployment is authorized.
+- At this checkpoint the next step was owner review and independent verification of CP12. No further wave, merge or deployment is authorized.
