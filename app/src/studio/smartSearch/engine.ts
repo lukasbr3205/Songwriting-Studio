@@ -422,7 +422,8 @@ function boundedEditDistance(a: string, b: string, maxDist: number): number {
 }
 
 interface QueryAnalysis {
-  raw: string;
+  excluded: Set<string>;
+  sidechain: boolean;
   normalized: string;
   allTokens: string[];
   meaningfulTokens: string[];
@@ -431,9 +432,38 @@ interface QueryAnalysis {
   wantsLesson: boolean;
 }
 
+// Restrict exclusions to recognizable musical terms so titles containing “no”
+// remain searchable. Canonical names also identify the effects to turn off.
+const cueAliases = new Map(Object.entries({
+  echo: "delay", flanger: "phaser", distortion: "drive", overdrive: "drive", fuzz: "drive",
+  crunch: "drive", crunchy: "drive", compressor: "compression", saturation: "tape",
+  comp: "compression", saturator: "tape", drum: "drums", guitars: "guitar", keys: "piano", ducking: "sidechain",
+}));
+const cue = (word: string) => cueAliases.get(word) ?? word;
+const excludable = new Set([
+  "reverb", "delay", "chorus", "phaser", "drive", "tape", "amp", "compression", "limiter", "sidechain",
+  "guitar", "piano", "organ", "synth", "pad", "bass", "drums", "strings", "brass", "vocal",
+]);
+
+const cueWord = `(?:${[...excludable, ...cueAliases.keys()].join("|")})`;
+const negativeCues = new RegExp(
+  String.raw`\b(?:(?:no|not|without|zero|avoid|minus|skip)[\s-]+(?:(?:any|heavy|extra|much|the|a)\s+)?${cueWord}(?:\s+(?:or|and|nor)\s+${cueWord})*|${cueWord}[\s-]+off)\b`, "g",
+);
+
 function analyzeQuery(raw: string): QueryAnalysis {
-  const normalized = normalizeText(raw);
-  const allTokens = tokenize(raw);
+  const normalized = normalizeText(raw)
+    .replace(/^synthesi[sz]er (lead|pluck)$/, "synth-$1")
+    .replace(/\bsynthesi[sz]ers?\b/g, "synth")
+    .replace(/\bside[\s-]*chain(?:ing|ed)?\b/g, "sidechain");
+  const excluded = new Set<string>();
+  const positive = normalized.replace(negativeCues, (phrase) => {
+    for (const token of phrase.split(/[\s-]+/)) {
+      const key = cue(token);
+      if (excludable.has(key)) excluded.add(key);
+    }
+    return " ";
+  }).replace(/\s+/g, " ").trim();
+  const allTokens = positive.split(/[\s-]+/).filter(Boolean);
   const meaningful = allTokens.filter((t) => !STOPWORDS.has(t) && t.length > 0);
   const meaningfulTokens = uniqueStrings(meaningful);
 
@@ -446,15 +476,15 @@ function analyzeQuery(raw: string): QueryAnalysis {
       }
     }
   }
-  if (Array.isArray(MUSICAL_SYNONYMS[normalized])) {
-    for (const phrase of MUSICAL_SYNONYMS[normalized]) {
+  if (Array.isArray(MUSICAL_SYNONYMS[positive])) {
+    for (const phrase of MUSICAL_SYNONYMS[positive]) {
       expanded.push(...tokenize(phrase));
     }
   }
 
   const directSet = new Set(meaningfulTokens);
   const synonymTokens = uniqueStrings(
-    expanded.filter((t) => !directSet.has(t) && !STOPWORDS.has(t) && t.length >= 2),
+    expanded.filter((t) => !directSet.has(t) && !excluded.has(cue(t)) && !STOPWORDS.has(t) && t.length >= 2),
   );
 
   const hasLearningIntent =
@@ -464,8 +494,9 @@ function analyzeQuery(raw: string): QueryAnalysis {
   const wantsLesson = allTokens.some((t) => ["lesson", "lessons", "practice", "learn", "teach"].includes(t));
 
   return {
-    raw,
-    normalized,
+    excluded,
+    sidechain: allTokens.some((t) => cue(t) === "sidechain"),
+    normalized: positive,
     allTokens,
     meaningfulTokens,
     synonymTokens,
@@ -773,6 +804,20 @@ function scoreTokenAgainstDoc(
   return 0;
 }
 
+// A preset may use either legacy strip parameters or an editable insert chain.
+function contradicts(item: SearchDocument["item"], excluded: ReadonlySet<string>): boolean {
+  const rejectsDevice = (id: string) => excluded.has(cue(id.split(".").at(-1)!));
+  if (item.instrument && excluded.has(item.instrument.split("-")[0])) return true;
+  if (item.effectTypeId && rejectsDevice(item.effectTypeId)) return true;
+  if (item.recipe?.chain?.devices.some((device) => rejectsDevice(device.typeId))) return true;
+  const fx = item.fx;
+  if (!fx) return false;
+  if (excluded.has("amp") && fx.amp && fx.amp !== "off") return true;
+  if (excluded.has("delay") && fx.delayMix) return true;
+  if (excluded.has("drive") && (fx.tape || /crunch|breakup|stack|high-gain/.test(fx.amp ?? ""))) return true;
+  return Object.entries(fx).some(([name, value]) => excluded.has(name) && (value === true || Number(value) > 0));
+}
+
 function scoreDocument(
   doc: SearchDocument,
   qa: QueryAnalysis,
@@ -906,12 +951,18 @@ export function synthesizeCustomRig(
   instruments: readonly InstrumentMeta[] = INSTRUMENT_CATALOG,
 ): SynthesizedRig | null {
   const qa = analyzeQuery(query);
-  if (qa.hasLearningIntent || !qa.meaningfulTokens.length || !instruments.length) return null;
+  if (qa.sidechain || qa.hasLearningIntent || !qa.meaningfulTokens.length || !instruments.length) return null;
 
-  const text = qa.normalized;
+  const text = qa.normalized.replace(/-/g, " ");
   const tokSet = new Set(qa.allTokens);
   const availIds = new Set(instruments.map((i) => i.id));
   const instMap = instrumentLabelMap(instruments);
+  const excluded = qa.excluded;
+  const unprocessed = tokSet.has("unprocessed");
+  const isDry = unprocessed || tokSet.has("dry");
+  const clean = hasAny(text, tokSet, ["clean", "pristine", "glassy", "sparkling", "chimey"]);
+  const noDrive = unprocessed || excluded.has("drive") ||
+    (clean && !hasAny(text, tokSet, ["crunch", "crunchy", "overdrive", "distortion", "drive", "fuzz", "dirty", "gritty", "breakup"]));
 
   // Detect instrument cues
   const wantsAcoustic = hasAny(text, tokSet, [
@@ -926,9 +977,9 @@ export function synthesizeCustomRig(
     "singer songwriter",
   ]);
   const wantsNylon = hasAny(text, tokSet, ["nylon", "classical", "bossa", "spanish"]);
-  const wants12String = hasAny(text, tokSet, ["12 string", "12-string", "twelve string", "jangle"]);
+  const wants12String = hasAny(text, tokSet, ["12 string", "twelve string", "jangle"]);
   const wantsJazzGuitar = hasAny(text, tokSet, ["hollowbody", "archtop", "jazz guitar"]);
-  const wantsCrunchGuitar = hasAny(text, tokSet, [
+  const wantsCrunchGuitar = !noDrive && hasAny(text, tokSet, [
     "crunch",
     "crunchy",
     "overdrive",
@@ -1008,7 +1059,7 @@ export function synthesizeCustomRig(
   const isDreamy = hasAny(text, tokSet, ["dreamy", "ambient", "ethereal", "shimmer", "shoegaze", "spacey", "lush", "floating", "atmospheric", "ocean"]);
   const isLofi = hasAny(text, tokSet, ["lofi", "chill", "chillhop", "dusty", "tape", "nostalgic", "bedroom"]);
   const isPunchy = hasAny(text, tokSet, ["punchy", "tight", "snappy", "funk", "funky", "groove", "slap", "aggressive"]);
-  const isGritty = hasAny(text, tokSet, ["crunch", "crunchy", "gritty", "overdrive", "distortion", "fuzz", "rock", "heavy", "metal", "punk", "grunge", "raw", "dirty"]);
+  const isGritty = !noDrive && hasAny(text, tokSet, ["drive", "crunch", "crunchy", "gritty", "overdrive", "distortion", "fuzz", "rock", "heavy", "metal", "punk", "grunge", "raw", "dirty"]);
   const isBright = hasAny(text, tokSet, ["bright", "glassy", "sparkle", "sparkling", "chime", "chimey", "crisp", "shiny", "twang"]);
   const isDark = hasAny(text, tokSet, ["dark", "moody", "deep", "sub", "smoky"]);
   const isSad = hasAny(text, tokSet, ["sad", "emotional", "melancholy", "heartbreak", "lonely", "ballad", "intimate"]);
@@ -1017,12 +1068,11 @@ export function synthesizeCustomRig(
   const isIndieFolk = hasAny(text, tokSet, ["indie", "folk", "singer songwriter", "acoustic"]);
   const is80s = hasAny(text, tokSet, ["80s", "synthwave", "retrowave", "new wave", "retro"]);
   const isFunk = hasAny(text, tokSet, ["funk", "funky", "groove", "disco", "stevie"]);
-  const isLead = hasAny(text, tokSet, ["lead", "solo", "melody"]);
   const isMudFix = hasAny(text, tokSet, ["muddy", "boomy", "rumble", "clean up"]);
 
   const wantsChorus = hasAny(text, tokSet, ["chorus", "wide", "stereo", "80s", "dreamy", "shoegaze"]);
   const wantsPhaser = hasAny(text, tokSet, ["phaser", "swirl", "psychedelic", "tame impala", "flanger"]);
-  const wantsDelay = hasAny(text, tokSet, ["delay", "echo", "edge", "gilmour", "ambient", "dreamy", "lead", "solo"]);
+  const wantsDelay = hasAny(text, tokSet, ["delay", "echo", "edge", "gilmour", "ambient", "dreamy", "lead"]);
   const wantsReverb = hasAny(text, tokSet, ["reverb", "space", "room", "hall", "plate", "dreamy", "ambient", "ballad", "sad", "gravity"]);
 
   const hasInstrumentCue =
@@ -1046,6 +1096,14 @@ export function synthesizeCustomRig(
     return null;
   }
 
+  // A stated instrument takes precedence over genre cues such as rock or funk.
+  const otherInstrument = wantsPiano || wantsFeltPiano || wantsRhodes || wantsWurlitzer || wantsOrgan ||
+    wantsClavinet || wantsSynth || wantsSynthLead || wantsSynthPluck || wantsPad || wantsShimmerPad ||
+    wantsStrings || wantsBrass;
+  const allowGuitar = !otherInstrument || hasAny(text, tokSet, [
+    "guitar", "strat", "tele", "les paul", "lespaul", "hollowbody", "archtop",
+  ]);
+
   // 1. Choose Instrument
   let instrumentId: string;
   let family: "guitar-electric" | "guitar-acoustic" | "keys" | "synth" | "bass" | "orchestral" | "drums";
@@ -1068,28 +1126,28 @@ export function synthesizeCustomRig(
   } else if (wantsDrums) {
     family = "drums";
     instrumentId = pickAvailableInstrument(["drums"], availIds, "drums");
-  } else if (wantsNylon) {
+  } else if (wantsNylon && allowGuitar) {
     family = "guitar-acoustic";
     instrumentId = pickAvailableInstrument(["guitar-nylon", "guitar"], availIds, "guitar-nylon");
   } else if (wants12String) {
     family = "guitar-acoustic";
     instrumentId = pickAvailableInstrument(["guitar-12string", "guitar"], availIds, "guitar-12string");
-  } else if (wantsAcoustic && !wantsExplicitElectric && !wantsCrunchGuitar && !wantsPiano) {
+  } else if (wantsAcoustic && !wantsExplicitElectric && allowGuitar) {
     family = "guitar-acoustic";
     instrumentId = pickAvailableInstrument(["guitar", "guitar-nylon"], availIds, "guitar");
   } else if (wantsJazzGuitar) {
     family = "guitar-electric";
     instrumentId = pickAvailableInstrument(["guitar-jazz", "guitar-clean"], availIds, "guitar-jazz");
-  } else if (wantsMutedGuitar) {
+  } else if (wantsMutedGuitar && allowGuitar) {
     family = "guitar-electric";
     instrumentId = pickAvailableInstrument(["guitar-muted", "guitar-clean"], availIds, "guitar-muted");
-  } else if (wantsCrunchGuitar && !wantsPiano && !wantsSynth) {
+  } else if (wantsCrunchGuitar && allowGuitar) {
     family = "guitar-electric";
     instrumentId = pickAvailableInstrument([tokSet.has("metal") ? "guitar-highgain" : "guitar-lespaul-warm", "guitar-crunch", "guitar-clean"], availIds, "guitar-crunch");
-  } else if (wantsCleanGuitar && !wantsPiano && !wantsRhodes && !wantsWurlitzer) {
+  } else if (wantsCleanGuitar && allowGuitar) {
     family = "guitar-electric";
     instrumentId = pickAvailableInstrument(["guitar-strat-neck", "guitar-strat", "guitar-tele", "guitar-clean", "guitar"], availIds, "guitar-clean");
-  } else if (wantsClavinet || (isFunk && !wantsSynth && !wantsPiano && !wantsRhodes && !wantsWurlitzer)) {
+  } else if (wantsClavinet || (isFunk && !otherInstrument)) {
     family = "keys";
     instrumentId = pickAvailableInstrument(["clavinet", "epiano"], availIds, "clavinet");
   } else if (wantsWurlitzer) {
@@ -1153,34 +1211,48 @@ export function synthesizeCustomRig(
     instrumentId = pickAvailableInstrument(["guitar-clean", "piano"], availIds, "guitar-clean");
   }
 
-  if (!instrumentId) return null;
+  if (!instrumentId || excluded.has(instrumentId.split("-")[0])) return null;
   const instLabel = instMap.get(instrumentId)?.label ?? instrumentId;
+
+  const isLead =
+    hasAny(text, tokSet, ["lead", "melody"]) ||
+    (tokSet.has("solo") && (family === "guitar-electric" || family === "synth"));
 
   // 2. Choose Amp Model & Gain
   let amp: AmpModel = "off";
   let ampGain = 0;
 
-  if (family === "bass") {
-    amp = "bass-svt";
-    ampGain = isGritty ? 58 : isPunchy ? 42 : 30;
+  if (unprocessed || excluded.has("amp")) {
+    amp = "off";
+  } else if (family === "bass") {
+    if (instrumentId === "bass-upright") {
+      amp = "acoustic-preamp";
+      ampGain = isWarm ? 24 : 18;
+    } else if ((instrumentId === "bass-sub" || instrumentId === "bass-reese") && !isGritty && !tokSet.has("svt")) {
+      amp = "off";
+      ampGain = 0;
+    } else {
+      amp = "bass-svt";
+      ampGain = isGritty ? 58 : isPunchy ? 42 : 30;
+    }
   } else if (family === "guitar-acoustic") {
     amp = "acoustic-preamp";
     ampGain = isWarm ? 24 : 18;
   } else if (family === "guitar-electric") {
-    if (hasAny(text, tokSet, ["metal", "brit", "marshall", "heavy", "punk", "grunge", "creep", "radiohead", "high-gain"])) {
+    if (!noDrive && hasAny(text, tokSet, ["metal", "brit", "marshall", "heavy", "punk", "grunge", "creep", "radiohead", "high gain"])) {
       amp = "brit-stack";
       ampGain = isLead ? 74 : 64;
     } else if (isGritty) {
       amp = "tweed-crunch";
       ampGain = isLead ? 60 : 48;
-    } else if (isBlues && isWarm && !isBright) {
+    } else if (!noDrive && isBlues && isWarm && !isBright) {
       amp = "tweed-crunch";
       ampGain = 36;
     } else {
       amp = "clean-twin";
       ampGain = isBlues ? 32 : isJazz ? 20 : 26;
     }
-  } else if (family === "keys" && (wantsOrgan || wantsWurlitzer || isGritty)) {
+  } else if (family === "keys" && !noDrive && (wantsOrgan || wantsWurlitzer || isGritty)) {
     amp = "tweed-crunch";
     ampGain = isGritty ? 42 : 24;
   } else {
@@ -1224,7 +1296,12 @@ export function synthesizeCustomRig(
   }
 
   // 4. Sculpt EQ, Saturation & Space
-  let hpf = family === "bass" ? 35 : family === "guitar-acoustic" ? 85 : family === "guitar-electric" ? 80 : 65;
+  let hpf =
+    family === "drums" ? 0
+    : family === "bass" ? 35
+    : family === "guitar-acoustic" ? 85
+    : family === "guitar-electric" ? 80
+    : 65;
   let lpf = 18000;
   let low = 0;
   let mid = 0;
@@ -1235,7 +1312,6 @@ export function synthesizeCustomRig(
   let tape = 0;
   let chorus = 0;
   let phaser = 0;
-  let delay = 0;
   let delayTime = 0.36;
   let delayFeedback = 0.3;
   let delayMix = 0;
@@ -1248,38 +1324,42 @@ export function synthesizeCustomRig(
     tape = Math.max(tape, 28);
     lpf = Math.min(lpf, 11500);
   }
-  if (isBright) {
+  if (isBright && !isDark) {
     high += 2.5;
     presence += 2;
-    presenceHz = 4200;
+    presenceHz = isLofi ? 3600 : 4200;
   }
-  if (isDark) {
+  if (isDark && !isBright) {
     high -= 2.5;
     low += 1.5;
     lpf = Math.min(lpf, 7500);
+  } else if (isDark && isBright) {
+    lpf = Math.min(lpf, 9500);
   }
   if (isLofi) {
-    hpf = Math.max(hpf, 110);
-    lpf = Math.min(lpf, 4400);
+    hpf = Math.max(hpf, family === "bass" ? 45 : family === "drums" ? 55 : 110);
+    lpf = Math.min(lpf, isBright ? 8000 : 4400);
     tape = Math.max(tape, 55);
-    chorus = Math.max(chorus, 18);
+    if (family !== "drums") chorus = Math.max(chorus, 18);
     reverb = Math.max(reverb, 28);
   }
   if (isMudFix) {
-    hpf = Math.max(hpf, 120);
+    hpf = Math.max(hpf, family === "bass" ? 45 : family === "drums" ? 60 : 120);
     low -= 2.5;
     mid -= 2;
     presence += 1.5;
   }
   if (isGritty) {
-    drive = amp === "brit-stack" ? 45 : 30;
+    drive = family === "guitar-acoustic" ? 14 : amp === "brit-stack" ? 45 : amp === "off" ? 20 : 30;
     mid += 2;
     presence += 1.5;
   }
   if (isBlues) {
     mid += 1;
     presence += 1.5;
-    drive = Math.max(drive, 16);
+    if (!noDrive && family !== "guitar-acoustic") {
+      drive = Math.max(drive, 16);
+    }
     reverb = Math.max(reverb, 38);
   }
   if (isJazz) {
@@ -1295,7 +1375,6 @@ export function synthesizeCustomRig(
     phaser = 42;
   }
   if (wantsDelay || isLead || isDreamy) {
-    delay = isDreamy ? 42 : isLead ? 32 : 28;
     delayMix = isDreamy ? 34 : isLead ? 26 : 24;
     delayTime = isDreamy ? 0.44 : isLead ? 0.38 : 0.32;
     delayFeedback = isDreamy ? 0.48 : 0.34;
@@ -1307,8 +1386,18 @@ export function synthesizeCustomRig(
     reverb = isDreamy ? 18 : 6;
     if (wantsChorus || is80s) chorus = Math.max(chorus, 34);
   }
+  if (excluded.has("reverb") || (isDry && !tokSet.has("reverb"))) reverb = 0;
+  if (excluded.has("delay") || (isDry && !tokSet.has("delay") && !tokSet.has("echo"))) delayMix = 0;
+  if (excluded.has("chorus") || (isDry && !tokSet.has("chorus"))) chorus = 0;
+  if (excluded.has("phaser") || (isDry && !tokSet.has("phaser"))) phaser = 0;
+  if (excluded.has("tape") || excluded.has("drive")) tape = 0;
+  if (excluded.has("compression")) {
+    compression = 0;
+    compRatio = 1;
+    compMakeup = 0;
+  }
 
-  const fx = clampEffects({
+  const fx: Effects = unprocessed ? { amp: "off", compression: 0, limiter: false } : clampEffects({
     amp,
     ampGain,
     compModel,
@@ -1329,12 +1418,12 @@ export function synthesizeCustomRig(
     tape,
     chorus,
     phaser,
-    delay,
+    delay: 0, // The studio delay already provides the wet signal.
     delayTime,
-    delayFeedback,
+    delayFeedback: delayMix ? delayFeedback : 0,
     delayMix,
     reverb,
-    limiter: true,
+    limiter: !excluded.has("limiter"),
   });
 
   // 5. Infer BPM, Key, Mode & Progression when mood/genre detected
@@ -1398,12 +1487,13 @@ export function synthesizeCustomRig(
 
   // 6. Build Title & Plain-English Reasoning
   const vibeWords: string[] = [];
+  if (isDry && !fx.reverb && !fx.delayMix && !fx.chorus && !fx.phaser) vibeWords.push("Dry");
   if (isWarm) vibeWords.push("Warm");
   if (isDreamy) vibeWords.push("Dreamy");
   if (isLofi) vibeWords.push("Lo-Fi");
   if (isPunchy) vibeWords.push("Punchy");
   if (isGritty) vibeWords.push("Gritty");
-  if (isBright) vibeWords.push("Glassy");
+  if (isBright && !isDark) vibeWords.push("Glassy");
   if (is80s) vibeWords.push("80s Synthwave");
   if (isBlues) vibeWords.push("Blues");
   if (isJazz) vibeWords.push("Jazz");
@@ -1419,8 +1509,12 @@ export function synthesizeCustomRig(
   const title = leadAdjectives ? `${leadAdjectives} ${instLabel} Rig` : `Custom ${instLabel} Rig`;
 
   const reasons: string[] = [];
-  reasons.push(`Paired ${instLabel} with ${amp === "off" ? "direct clean studio signal" : `${getAmpLabel(amp)} (${fx.ampGain ?? 0}% gain)`}`);
-  reasons.push(`${getCompLabel(compModel)} dynamics to ${compModel === "fet" ? "lock in fast transients and punch" : compModel === "opto" ? "smoothly level notes with musical warmth" : "glue the part cohesively"}`);
+  const ampText =
+    amp === "off"
+      ? ((fx.drive ?? 0) > 0 || (fx.tape ?? 0) > 0 ? "direct studio signal (no amp sim)" : "direct clean studio signal")
+      : `${getAmpLabel(amp)} (${fx.ampGain ?? 0}% gain)`;
+  reasons.push(`Paired ${instLabel} with ${ampText}`);
+  if (fx.compression) reasons.push(`${getCompLabel(compModel)} dynamics to ${compModel === "fet" ? "lock in fast transients and punch" : compModel === "opto" ? "smoothly level notes with musical warmth" : "glue the part cohesively"}`);
 
   const eqNotes: string[] = [];
   if ((fx.hpf ?? 0) >= 80) eqNotes.push(`HPF at ${fx.hpf} Hz to clear low-end mud`);
@@ -1433,15 +1527,18 @@ export function synthesizeCustomRig(
   if ((fx.chorus ?? 0) > 0) fxNotes.push(`${fx.chorus}% stereo chorus`);
   if ((fx.phaser ?? 0) > 0) fxNotes.push(`${fx.phaser}% phaser swirl`);
   if ((fx.delayMix ?? 0) > 0) fxNotes.push(`${Math.round((fx.delayTime ?? 0.35) * 1000)} ms delay (${fx.delayMix}% mix)`);
-  if ((fx.reverb ?? 0) > 15) fxNotes.push(`${fx.reverb}% studio reverb`);
+  if ((fx.reverb ?? 0) > 0) fxNotes.push(`${fx.reverb}% studio reverb`);
   if (fxNotes.length > 0) reasons.push(`finished with ${fxNotes.join(" + ")}`);
+  else if (isDry && (fx.reverb ?? 0) === 0 && (fx.delayMix ?? 0) === 0) {
+    reasons.push("kept dry (no delay or reverb)");
+  }
 
   const reasoning = `${reasons.join("; ")}.`;
 
   const tags = uniqueStrings([
     ...vibeWords.map((w) => w.toLowerCase()),
     ...(amp !== "off" ? [amp] : []),
-    compModel,
+    ...(fx.compression ? [compModel] : []),
     instrumentId,
   ]).slice(0, 6);
 
@@ -1671,11 +1768,34 @@ export function smartSearch(
   }
 
   const qa = analyzeQuery(trimmed);
+  // Avoid treating a normal compressor as a match for external key routing.
+  // The UI shows summaries even when the empty-state guidance is hidden.
+  if (qa.sidechain) {
+    const guidance = "External sidechain routing is unavailable. Built-in compressors respond to their own track. Use Mixer volume automation for rhythmic ducking.";
+    const ids = ["guide:compressor", "effect:pocket.mix.comp", "effect:pocket.dynamics.comp"];
+    const alternatives: SearchResultItem[] = [];
+    for (const id of ids) {
+      const item = corpus.find((doc) => doc.item.id === id)?.item;
+      if (!item || qa.excluded.has("compression")) continue;
+      counts.all++;
+      counts[item.kind]++;
+      if (filter !== "all" && filter !== item.kind) continue;
+      alternatives.push({
+        ...item, summary: guidance, score: 50, matchedTerms: [],
+        reasons: ["Related compressor with internal detection only"],
+      });
+    }
+    return {
+      query: trimmed, filter, aiSuggestion: null, results: alternatives.slice(0, limit),
+      counts, fallbackGuidance: guidance,
+    };
+  }
   const scored: SearchResultItem[] = [];
   const recipeMatches = (hasCustomData ? fitRecipeIndex(corpus) : DEFAULT_RECIPE_INDEX)(qa);
   const exact = new Set<string>();
 
   for (const doc of corpus) {
+    if (qa.excluded.size && contradicts(doc.item, qa.excluded)) continue;
     const lexical = scoreDocument(doc, qa);
     const { matchedTerms } = lexical;
     const rm = recipeMatches.get(doc.item.id);
@@ -1747,7 +1867,7 @@ export function smartSearch(
     meaningfulTokens.filter((term) => titleTokens.includes(term)).length >= meaningfulTokens.length - 1;
   const known = Boolean(top && (exact.has(top.id) || recipeMatches.get(top.id)?.named || topMatchedAll || strongRecipe));
   const shouldSynthesize =
-    !known && !qa.hasLearningIntent &&
+    (!known || qa.excluded.size > 0) && !qa.hasLearningIntent &&
     opts.includeAiSuggestion !== false &&
     (filter === "all" || filter === "recipe" || filter === "instrument");
 
