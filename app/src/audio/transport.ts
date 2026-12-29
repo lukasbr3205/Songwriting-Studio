@@ -310,14 +310,15 @@ export class Transport {
     events.sort((x, y) => x.tick - y.tick);
     const loop = this.loop;
     for (const ev of events) {
-      const when = a.time + (this.tempo.tickToSeconds(ev.tick) - aSec);
+      const evSec = this.tempo.tickToSeconds(ev.tick);
+      const when = a.time + (evSec - aSec);
       let dur = 0.05;
       let endTick = ev.tick;
       if (ev.kind !== "click") {
         let end = ev.tick + ev.durationTicks;
         if (loop && a.tick < loop.endTick && end > loop.endTick) end = loop.endTick;
         endTick = end;
-        dur = Math.max(0.001, this.tempo.tickToSeconds(end) - this.tempo.tickToSeconds(ev.tick));
+        dur = Math.max(0.001, this.tempo.tickToSeconds(end) - evSec);
       }
       this.pending.push({
         handle: this.sink.schedule(ev, when, dur),

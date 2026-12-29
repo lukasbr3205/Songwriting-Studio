@@ -1537,6 +1537,61 @@
 }
 
 /* Stem Dialog Upgrade */
+html dialog.stem-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: min(92dvh, 760px);
+  padding: 0;
+  overflow: hidden;
+}
+
+html dialog.stem-dialog[open] > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: 76px;
+  padding: clamp(14px, 4vw, 24px) clamp(14px, 4vw, 24px) 0;
+}
+
+html dialog.stem-dialog[open] > form > * {
+  flex-shrink: 0;
+}
+
+html dialog.stem-dialog[open] .stem-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  margin-top: auto;
+  margin-inline: calc(-1 * clamp(14px, 4vw, 24px));
+  padding: 12px clamp(14px, 4vw, 24px) clamp(14px, 3vw, 20px);
+  gap: 8px;
+  background: #171a22;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+html dialog.stem-dialog[open] .stem-actions button {
+  min-height: 40px;
+}
+
+@media (max-width: 720px) {
+  html dialog.stem-dialog[open] .stem-actions button {
+    min-height: 44px;
+  }
+}
+
+html[data-theme="light"] dialog.stem-dialog[open] .stem-actions {
+  background: var(--pr-surface, #fcfbf8);
+  border-top-color: var(--pr-border, #cfc8ba);
+}
+
 .stem-options-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));

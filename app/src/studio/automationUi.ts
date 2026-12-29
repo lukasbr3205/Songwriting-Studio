@@ -19,7 +19,11 @@ import type {
 } from "../storage/project.ts";
 import {
   AUTOMATION_PARAM_RANGES,
+  MAX_AUTOMATION_LANES,
+  MAX_AUTOMATION_POINTS_PER_TRACK,
+  MAX_POINTS_PER_LANE,
   PPQ,
+  countAutomationPoints,
   isBuiltinAutomationParam,
   makePluginAutomationParam,
   parsePluginAutomationParam,
@@ -53,6 +57,25 @@ const BUILTIN_LABELS: Record<BuiltinAutomationParam, { label: string; unit: stri
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+}
+
+/** Adding at an existing tick creates a step and consumes another point. */
+export function automationEditLimit(
+  track: Track | undefined, param: AutomationParam, action: "toggle" | "add",
+): string | undefined {
+  if (!track) return "Select a track to edit automation.";
+  const lanes = track.automation ?? [];
+  const lane = getTrackAutomationLane(track, param);
+  if (!lane && lanes.length >= MAX_AUTOMATION_LANES) {
+    return `This track has ${MAX_AUTOMATION_LANES} automation lanes. Clear a lane before adding another.`;
+  }
+  if (action === "toggle") return;
+  if (lane && lane.points.length >= MAX_POINTS_PER_LANE) {
+    return `This lane has ${MAX_POINTS_PER_LANE} points. Delete a point before adding another.`;
+  }
+  if (countAutomationPoints(lanes) >= MAX_AUTOMATION_POINTS_PER_TRACK) {
+    return `This track has ${MAX_AUTOMATION_POINTS_PER_TRACK} automation points. Delete a point before adding another.`;
+  }
 }
 
 export function listTrackAutomationParams(track: Track | undefined): AutomationParamMeta[] {
@@ -280,7 +303,7 @@ export function renderAutomationPanel(
       ${selPt ? `<label class="auto-field">Tick <input type="number" class="auto-num" data-auto-num-tick ${target} min="0" max="${maxTick}" step="1" value="${selPt.tick}"/></label>
       <label class="auto-field">${esc(meta.label)} <input type="number" class="auto-num" data-auto-num-val ${target} min="${minVal}" max="${maxVal}" step="${meta.step}" value="${selPt.value}"/>${meta.unit ? `<span>${esc(meta.unit)}</span>` : ""}</label>
       <button type="button" class="auto-btn auto-btn--danger" data-act="auto-delete-point" ${target}>Delete Pt</button>` : ""}
-      <button type="button" class="auto-btn" data-act="auto-clear-lane" ${target}${points.length ? "" : " disabled"}>Clear Lane</button>
+      <button type="button" class="auto-btn" data-act="auto-clear-lane" ${target}${lane ? "" : " disabled"}>Clear Lane</button>
     </div>
     <div class="auto-canvas-wrap">
       <svg class="auto-svg${enabled ? "" : " is-bypassed"}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-auto-svg ${target} data-pad-x="${padX}" data-pad-y="${padY}" data-min="${minVal}" data-max="${maxVal}" data-max-tick="${maxTick}" role="img" aria-label="${esc(meta.label)} automation curve">

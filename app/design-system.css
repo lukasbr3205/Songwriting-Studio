@@ -8168,9 +8168,13 @@ dialog:not(.live-rig-dialog):not(.rehearsal) {
 /* On phones the title gets its own row so arm, solo and mute never cover it. */
 @media (max-width: 768px), (pointer: coarse) {
   .timeline { --track-head-w: 132px; }
+  .timeline .track-head:not(.ruler-head),
+  .timeline .lane {
+    min-height: 64px !important;
+  }
   .timeline .track-head:not(.ruler-head) {
     grid-template-columns: minmax(0,1fr) !important;
-    grid-template-rows: minmax(0,1fr) 26px;
+    grid-template-rows: minmax(0,1fr) 36px;
     gap: 0 !important;
     padding: 0 4px !important;
   }
@@ -8183,15 +8187,16 @@ dialog:not(.live-rig-dialog):not(.rehearsal) {
   .timeline .track-head .track-source, .timeline .track-arm-spacer { display: none; }
   .timeline .track-head .track-head-actions {
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    gap: 2px !important;
+    gap: 4px !important;
   }
   .timeline .track-head .track-head-actions > button {
     flex: 1;
     min-width: 26px !important;
     width: auto !important;
-    height: 24px !important;
-    min-height: 24px !important;
+    height: 34px !important;
+    min-height: 34px !important;
   }
 }
 
@@ -8200,17 +8205,19 @@ dialog:not(.live-rig-dialog):not(.rehearsal) {
     display: none !important;
   }
   section.transport .controls {
-    gap: 3px !important;
+    gap: 6px !important;
   }
   section.transport .controls button,
   section.transport #record {
-    width: 32px !important;
-    min-width: 32px !important;
-    height: 32px !important;
-    min-height: 32px !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
   }
   section.transport .transport-more-btn {
-    padding: 0 7px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    padding: 0 8px !important;
     font-size: 11.5px !important;
   }
 }
@@ -8228,15 +8235,19 @@ dialog:not(.live-rig-dialog):not(.rehearsal) {
 
 /* --- 12.7 Coarse Pointer Tap-Target Parity Without Grid Collision --- */
 @media (pointer: coarse) {
+  header.top {
+    height: auto !important;
+    min-height: 46px !important;
+  }
   header.top .ss-trigger-btn,
   header.top #mobile-menu-btn,
   header.top .file-actions > button[data-act="save"],
   .transport-more-btn {
-    min-height: 38px !important;
+    min-height: 44px !important;
   }
   header.top:not(.mobile-nav-open) nav#mobile-nav button {
-    min-height: 36px !important;
-    height: 36px !important;
+    min-height: 40px !important;
+    height: 40px !important;
   }
 }
 

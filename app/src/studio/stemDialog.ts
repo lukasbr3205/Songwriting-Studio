@@ -161,12 +161,50 @@ export function showStems(
     };
   }
 
+  const rawOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const openerMenu = rawOpener?.closest("details.menu") ?? null;
+  const isRestorable = (el: HTMLElement | null): el is HTMLElement => {
+    if (!el || !el.isConnected || el === document.body || el === document.documentElement) return false;
+    let cur: Element | null = el;
+    while (cur) {
+      const closedDetails: Element | null = cur.closest("details:not([open])");
+      if (!closedDetails) break;
+      if (closedDetails.querySelector(":scope > summary")?.contains(cur)) {
+        cur = closedDetails.parentElement;
+      } else {
+        return false;
+      }
+    }
+    if (el.hasAttribute("disabled") || el.closest("[hidden], [inert]")) return false;
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    return el.getClientRects().length > 0;
+  };
+  const restoreFocus = () => {
+    const candidates: Array<HTMLElement | null> = [
+      rawOpener,
+      openerMenu?.querySelector<HTMLElement>(":scope > summary") ?? null,
+      document.querySelector<HTMLElement>(".file-actions details.menu > summary"),
+      document.querySelector<HTMLElement>("#mobile-menu-btn"),
+    ];
+    for (const el of candidates) {
+      if (isRestorable(el)) {
+        el.focus({ preventScroll: true });
+        return;
+      }
+    }
+  };
+
   const controller = new AbortController();
   const { signal } = controller;
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     controller.abort();
     dialog.close();
     dialog.remove();
+    restoreFocus();
   };
   cancel.onclick = close;
   dialog.oncancel = (e) => {

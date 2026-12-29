@@ -99,6 +99,7 @@ export function stemPlan(
 }
 
 export interface StemExportOptions {
+  irBuffers?: ReadonlyMap<string, AudioBuffer>;
   sampleRate?: 44100 | 48000;
   rangeStartTick?: number;
   rangeEndTick?: number;

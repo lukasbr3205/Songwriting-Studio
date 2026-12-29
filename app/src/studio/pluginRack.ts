@@ -240,16 +240,16 @@ export function detectPresetKey(track: Track): FxPresetKey {
   return "flat";
 }
 
-/** Apply a named FX preset (or "flat" to reset) directly onto a track's `fx` object. */
+/** Strip presets own only the nine FX controls, including when resetting to flat. */
 export function applyPresetToTrack(track: Track, presetKey: string): void {
   if (!Object.hasOwn(FX_PRESET_VALUES, presetKey)) return;
   const preset = FX_PRESET_VALUES[presetKey as FxPresetKey];
-  const next: ExtendedEffects = {};
+  const next: Effects = { ...track.fx };
   for (const key of FX_KEYS) {
     const meta = FX_META[key];
     next[key] = clamp(preset[key], meta.min, meta.max);
   }
-  track.fx = next as Effects;
+  track.fx = next;
 }
 
 /**

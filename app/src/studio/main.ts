@@ -4,7 +4,7 @@ import { keyPrefersFlats } from "../theory/chords.ts";
 import { encodeWav, mixdown, renderMixdownDetailed, decodeWav } from "../audio/wav.ts";
 import { defaultProjectMixer, type AutomationCurve, type AutomationParam, type Effects } from "../storage/project.ts";
 import { clampAutomationValue, upsertAutomationPoint } from "../audio/automation.ts";
-import { trackFallbackValue, AutomationUiState } from "./automationUi.ts";
+import { automationEditLimit, trackFallbackValue, AutomationUiState } from "./automationUi.ts";
 const pitchName = (p: number) =>
   ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][p % 12] +
   (Math.floor(p / 12) - 1);
@@ -687,6 +687,11 @@ function applyRackPreset(tid: string, preset: Parameters<typeof instantiateRackP
   return true;
 }
 
+function confirmInstrumentReplacement(t: Track): boolean {
+  const patch = t.wamInstrument ? "WAM instrument" : t.samplerPatch ? "sampler patch" : t.synthPatch ? "synth patch" : null;
+  return !patch || confirm(`Replace the ${patch} on “${t.name}”? Cancel to keep it and create a new track instead.`);
+}
+
 function selectCatalogInstrument(t: Track, id: string) {
   delete t.wamInstrument;
   t.instrument = id;
@@ -713,8 +718,8 @@ function applyDeviceEntryToTrack(entry: DeviceBrowserEntry, targetId?: string | 
     status(`Added ${entry.label} to ${target.name} FX chain`);
     return true;
   }
-  recordRecentSound(entry.id);
   if (entry.kind === "preset" && entry.presetKind === "fx-preset" && entry.fx) {
+    recordRecentSound(entry.id);
     editTrack(target.id, (t) => {
       t.fx = { ...t.fx, ...entry.fx };
     }, `Applied ${entry.label} FX preset`);
@@ -722,16 +727,27 @@ function applyDeviceEntryToTrack(entry: DeviceBrowserEntry, targetId?: string | 
     status(`Applied ${entry.label} FX preset to ${target.name}`);
     return true;
   }
-  if (entry.kind === "preset" && entry.presetKind === "tone-recipe" && entry.fx) {
-    editTrack(target.id, (t) => {
-      if (entry.targetInstrumentId) selectCatalogInstrument(t, entry.targetInstrumentId);
-      t.fx = { ...entry.fx };
-    }, `Applied ${entry.label}`);
+  if (entry.kind === "preset" && entry.presetKind === "tone-recipe") {
+    // Browser buttons, Enter and drop all use the same target and factory settings.
+    const recipe = ALL_SMART_RECIPES.find(r => r.id === entry.recipeId);
+    if (!recipe) { status("Recipe unavailable.", true); return false; }
+    const plan = buildTrackApplyPlan(target, resolveRecipeChain(recipe), "replace", { allTracks: project.tracks });
+    if (!plan.compatible || !plan.budgetOk) {
+      status(plan.incompatibilityReason ?? plan.budgetReason ?? "Create a new track for this recipe.", true);
+      return false;
+    }
+    if (plan.insertDelta.beforeCount && !confirm(
+      `Replace the sound and ${plan.insertDelta.beforeCount} existing inserts on “${target.name}” with “${entry.label}” (${plan.insertDelta.afterCount} inserts)? Cancel to keep this track unchanged.`
+    )) return false;
+    editTrack(target.id, t => applyPlanToTrack(t, plan), `Applied ${entry.label}`);
+    recordRecentSound(entry.id);
     setSelection(target.id);
     status(`Applied ${entry.label} to ${target.name}`);
     return true;
   }
   if (entry.kind === "instrument") {
+    if (!confirmInstrumentReplacement(target)) return false;
+    recordRecentSound(entry.id);
     const meta = getInstrumentMeta(entry.id);
     change((p) => {
       const t = p.tracks.find((tr) => tr.id === target.id);
@@ -4503,6 +4519,8 @@ async function action(a: string, b: HTMLElement) {
     case "auto-toggle-enabled": {
       const targetTid = b.dataset.autoTrack || trackId;
       const param = (b.dataset.autoParam as AutomationParam) || autoUi.param;
+      const reason = automationEditLimit(project.tracks.find(t => t.id === targetTid), param, "toggle");
+      if (reason) { status(reason, true); break; }
       editTrack(targetTid, (t) => {
         t.automation ??= [];
         let lane = t.automation.find((l) => l.param === param);
@@ -4519,6 +4537,8 @@ async function action(a: string, b: HTMLElement) {
       const targetTid = b.dataset.autoTrack || trackId;
       const param = (b.dataset.autoParam as AutomationParam) || autoUi.param;
       const atTick = Math.max(0, Math.round(tick()));
+      const reason = automationEditLimit(project.tracks.find(t => t.id === targetTid), param, "add");
+      if (reason) { status(reason, true); break; }
       editTrack(targetTid, (t) => {
         t.automation ??= [];
         let lane = t.automation.find((l) => l.param === param);
@@ -4551,8 +4571,8 @@ async function action(a: string, b: HTMLElement) {
       const param = (b.dataset.autoParam as AutomationParam) || autoUi.param;
       editTrack(targetTid, (t) => {
         if (!t.automation) return;
-        const lane = t.automation.find((l) => l.param === param);
-        if (lane) lane.points = [];
+        t.automation = t.automation.filter(l => l.param !== param);
+        if (!t.automation.length) delete t.automation;
       }, "Cleared automation lane");
       autoUi = { ...autoUi, param, selectedIndex: -1 };
       break;
@@ -6407,6 +6427,7 @@ async function action(a: string, b: HTMLElement) {
       const cur = fromBrowser ? getDeviceBrowserTargetTrack() : track();
       const isCompat = Boolean(cur && cur.kind !== "audio" && (Boolean(meta.isDrum) === (cur.kind === "drum")));
       if (isCompat && cur) {
+        if (!confirmInstrumentReplacement(cur)) break;
         recordRecentSound(meta.id);
         change((p) => {
           const t = p.tracks.find((tr) => tr.id === cur.id);
@@ -6491,10 +6512,7 @@ async function action(a: string, b: HTMLElement) {
       if (!budget.ok) { status(budget.message); break; }
       const def = defaultPluginRegistry.get(typeId);
       if (!def || def.metadataOnly) break;
-      const inst = defaultPluginRegistry.createInstance(typeId);
-      editTrack(current.id, (t) => {
-        t.plugins = [...(t.plugins ?? []), inst];
-      }, "Inserted " + def.name);
+      editTrack(current.id, t => { addTrackDevice(t, typeId); }, "Inserted " + def.name);
       dock = "FX Rack";
       smartSearchOpen = false;
       renderSmartSearchHost();
@@ -6507,11 +6525,17 @@ async function action(a: string, b: HTMLElement) {
     case "ss-new-track-recipe":
     case "ss-apply-recipe": {
       stopAudition();
+      if (a === "ss-apply-recipe" && b.dataset.deviceId) {
+        const entry = deviceCatalog.entries.find(e => e.id === b.dataset.deviceId);
+        if (entry && applyDeviceEntryToTrack(entry)) dock = "FX Rack";
+        render();
+        break;
+      }
       const isCustom = a.endsWith("custom");
       const rec = isCustom ? undefined : ALL_SMART_RECIPES.find(r => r.id === b.dataset.recipe);
       const rig = isCustom ? lastSmartSearchResponse?.aiSuggestion : rec;
       if (!rig) break;
-      const resolved = rec ? resolveRecipeChain(rec, { macroValues: smartSearchMacros.get(rec.id) }) : null;
+      const resolved = rec ? resolveRecipeChain(rec, b.dataset.deviceId ? {} : { macroValues: smartSearchMacros.get(rec.id) }) : null;
       const current = track();
       const voice = resolved?.instrument ?? rig.instrument;
       const audio = voice === "audio";
@@ -6789,6 +6813,7 @@ async function action(a: string, b: HTMLElement) {
       const cur = getDeviceBrowserTargetTrack();
       let msg = "";
       if (cur && cur.kind !== "audio" && Boolean(meta.isDrum) === (cur.kind === "drum")) {
+        if (!confirmInstrumentReplacement(cur)) break;
         change((p) => {
           const t = p.tracks.find((tr) => tr.id === cur.id);
           if (t) selectCatalogInstrument(t, meta.id);
@@ -7583,6 +7608,8 @@ document.addEventListener("change", (e) => {
       );
     else if (x.id === "instrument") {
       stopAudition();
+      const current = track();
+      if (current && !confirmInstrumentReplacement(current)) { x.value = current.instrument; return; }
       editTrack(
         trackId,
         (t) => {
@@ -7784,6 +7811,11 @@ document.addEventListener("change", (e) => {
       const preset = PRO_FX_PRESETS.find((pr) => pr.id === x.value);
       const tid = x.dataset.track ?? trackId;
       if (x.value === "flat" && tid) {
+        const strip = project.tracks.find(t => t.id === tid)?.fx;
+        if (strip?.cabIrAssetId && !confirm("Reset the entire strip and remove its custom cabinet link?")) {
+          render();
+          return;
+        }
         editTrack(tid, t => { delete t.fx; }, "Reset track effects");
       } else if (preset && tid) {
         editTrack(tid, (t) => {
@@ -9708,7 +9740,10 @@ document.addEventListener("click", (e) => {
     const ny = clamp(((e.clientY - rect.top) * height / rect.height - padY) / (height - padY * 2), 0, 1);
     const rawTick = Math.min(maxTick, Math.round((nx * maxTick) / (PPQ / 2)) * (PPQ / 2));
     const rawVal = maxVal - ny * (maxVal - minVal);
-    const clampedVal = clampAutomationValue(param, Math.round(rawVal * 100) / 100, project.tracks.find((tr) => tr.id === targetTid));
+    const targetTrack = project.tracks.find(tr => tr.id === targetTid);
+    const reason = automationEditLimit(targetTrack, param, "add");
+    if (reason) { status(reason, true); return; }
+    const clampedVal = clampAutomationValue(param, Math.round(rawVal * 100) / 100, targetTrack);
     editTrack(targetTid, (t) => {
       t.automation ??= [];
       let lane = t.automation.find((l) => l.param === param);
