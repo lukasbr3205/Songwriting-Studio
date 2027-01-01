@@ -523,6 +523,64 @@ export const COMP_PEDAL_DEFINITION: DeviceDefinition = {
 };
 
 // ---------------------------------------------------------------------------
+const REDUCE_ALIASING = {
+  id: "reduceAliasing", label: "Reduce aliasing", type: "boolean", unit: "bool",
+  valueDomain: "physical", defaultValue: false, scaling: "stepped", automatable: false,
+} as const;
+
+// Approximate the average across a sample using two quarter-step estimates
+// x[n] ± (x[n] - x[n-1]) / 4. Both paths use the current sample. Their linear
+// terms sum to x[n], so no compensating delay is needed on the dry path.
+// This softens fast clipped transitions. It cannot remove every folded harmonic.
+function pedalShaper(host: DeviceHostContext, input: AudioNode, output: AudioNode) {
+  const ctx = host.context;
+  const classic = ctx.createWaveShaper();
+  classic.oversample = "none";
+  const direct = ctx.createGain();
+  input.connect(classic);
+  classic.connect(direct);
+  direct.connect(output);
+  let smooth: GainNode | undefined;
+  const branches: WaveShaperNode[] = [];
+  const nodes: AudioNode[] = [classic, direct];
+  let curve: Float32Array<ArrayBuffer>;
+  return {
+    set curve(value: Float32Array<ArrayBuffer>) {
+      if (curve === value) return;
+      curve = value;
+      classic.curve = value;
+      for (const branch of branches) branch.curve = value;
+    },
+    select(enabled: boolean, at?: number, initial = false) {
+      if (!enabled && !smooth) return;
+      if (!smooth) {
+        smooth = ctx.createGain();
+        smooth.gain.value = 0;
+        nodes.push(smooth);
+        for (const offset of [-0.25, 0.25]) {
+          const tap = ctx.createIIRFilter([1 + offset, -offset], [1]);
+          const branch = ctx.createWaveShaper();
+          branch.oversample = "none";
+          branch.curve = curve;
+          input.connect(tap);
+          tap.connect(branch);
+          branch.connect(smooth);
+          branches.push(branch);
+          nodes.push(tap, branch);
+        }
+        smooth.connect(output);
+      }
+      const t = at ?? ctx.currentTime;
+      setSmooth(direct.gain, enabled ? 0 : 1, t, initial || host.isOffline);
+      setSmooth(smooth.gain, enabled ? 0.5 : 0, t, initial || host.isOffline);
+    },
+    dispose() {
+      for (const node of nodes) node.disconnect();
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // 3. Distortion (pocket.drive.distortion)
 // ---------------------------------------------------------------------------
 export const DISTORTION_PEDAL_DEFINITION: DeviceDefinition = {
@@ -539,6 +597,7 @@ export const DISTORTION_PEDAL_DEFINITION: DeviceDefinition = {
     { id: "gain", label: "Gain", type: "number", unit: "%", valueDomain: "percent", min: 0, max: 100, step: 1, defaultValue: 60, scaling: "linear", automatable: false },
     { id: "toneHz", label: "Tone", type: "number", unit: "Hz", valueDomain: "physical", min: 900, max: 8000, step: 50, defaultValue: 3400, scaling: "log", automatable: true },
     MIX_PARAM(100),
+    REDUCE_ALIASING,
     OUTPUT_DB_PARAM,
   ],
   createProcessor(host: DeviceHostContext, initial: PluginInstance): DeviceProcessor {
@@ -547,8 +606,7 @@ export const DISTORTION_PEDAL_DEFINITION: DeviceDefinition = {
     const outputNode = ctx.createGain();
     const bypassDry = ctx.createGain();
     const activeWet = ctx.createGain();
-    const shaper = ctx.createWaveShaper();
-    shaper.oversample = "none";
+    let reduceAliasing = initial.params.reduceAliasing === true;
     const tone = ctx.createBiquadFilter();
     tone.type = "lowpass";
     tone.Q.value = host.calibratedDSP ? 20 * Math.log10(Math.SQRT1_2) : Math.SQRT1_2;
@@ -560,8 +618,7 @@ export const DISTORTION_PEDAL_DEFINITION: DeviceDefinition = {
     bypassDry.connect(outputNode);
     inputNode.connect(dryBlend);
     dryBlend.connect(outGain);
-    inputNode.connect(shaper);
-    shaper.connect(tone);
+    const shaper = pedalShaper(host, inputNode, tone);
     tone.connect(wetBlend);
     wetBlend.connect(outGain);
     outGain.connect(activeWet);
@@ -595,13 +652,20 @@ export const DISTORTION_PEDAL_DEFINITION: DeviceDefinition = {
         apply();
     };
     applyInitial(initial);
+    shaper.select(reduceAliasing, undefined, true);
     const proc: DeviceProcessor = {
       instanceId: initial.instanceId,
       typeId: DISTORTION_PEDAL_DEFINITION.typeId,
       input: inputNode,
       output: outputNode,
       updateParam(paramId, value, atTime) {
-        if (disposed || typeof value !== "number") return;
+        if (disposed) return;
+        if (paramId === "reduceAliasing" && typeof value === "boolean") {
+          shaper.select(value, atTime);
+          reduceAliasing = value;
+          return;
+        }
+        if (typeof value !== "number") return;
         if (paramId === "gain") gain = clamp(value, 0, 100);
         else if (paramId === "toneHz") toneHz = clamp(value, 900, 8000);
         else if (paramId === "mix") mix = clamp(value, 0, 100);
@@ -610,7 +674,7 @@ export const DISTORTION_PEDAL_DEFINITION: DeviceDefinition = {
         apply(atTime, paramId);
       },
       setBypass(b, atTime) { if (!disposed) { bypassed = Boolean(b); apply(atTime); } },
-      getState: () => ({ instanceId: initial.instanceId, typeId: initial.typeId, stateVersion: initial.stateVersion, bypass: bypassed, params: { gain, toneHz, mix, outputDb } }),
+      getState: () => ({ instanceId: initial.instanceId, typeId: initial.typeId, stateVersion: initial.stateVersion, bypass: bypassed, params: { reduceAliasing, gain, toneHz, mix, outputDb } }),
       scheduleAutomation(paramId, keyframes, t0 = ctx.currentTime) {
         if (disposed) return;
         if (paramId === "toneHz") scheduleDeviceParam(tone.frequency, keyframes, t0, v => v);
@@ -623,7 +687,8 @@ export const DISTORTION_PEDAL_DEFINITION: DeviceDefinition = {
       dispose() {
         if (disposed) return;
         disposed = true;
-        for (const n of [inputNode, outputNode, bypassDry, activeWet, shaper, tone, dryBlend, wetBlend, outGain]) {
+        shaper.dispose();
+        for (const n of [inputNode, outputNode, bypassDry, activeWet, tone, dryBlend, wetBlend, outGain]) {
           try { n?.disconnect(); } catch {}
         }
       },
@@ -649,6 +714,7 @@ export const FUZZ_PEDAL_DEFINITION: DeviceDefinition = {
     { id: "fuzz", label: "Fuzz", type: "number", unit: "%", valueDomain: "percent", min: 0, max: 100, step: 1, defaultValue: 70, scaling: "linear", automatable: false },
     { id: "toneHz", label: "Tone", type: "number", unit: "Hz", valueDomain: "physical", min: 600, max: 6500, step: 50, defaultValue: 2600, scaling: "log", automatable: true },
     { id: "gateBias", label: "Bias", type: "number", unit: "%", valueDomain: "percent", min: 0, max: 100, step: 1, defaultValue: 15, scaling: "linear", automatable: false },
+    REDUCE_ALIASING,
     OUTPUT_DB_PARAM,
   ],
   createProcessor(host: DeviceHostContext, initial: PluginInstance): DeviceProcessor {
@@ -657,8 +723,7 @@ export const FUZZ_PEDAL_DEFINITION: DeviceDefinition = {
     const outputNode = ctx.createGain();
     const bypassDry = ctx.createGain();
     const activeWet = ctx.createGain();
-    const shaper = ctx.createWaveShaper();
-    shaper.oversample = "none";
+    let reduceAliasing = initial.params.reduceAliasing === true;
     const dcBlock = host.calibratedDSP ? createDcBlocker(ctx) : undefined;
     const tone = ctx.createBiquadFilter();
     tone.type = "lowpass";
@@ -667,8 +732,7 @@ export const FUZZ_PEDAL_DEFINITION: DeviceDefinition = {
 
     inputNode.connect(bypassDry);
     bypassDry.connect(outputNode);
-    inputNode.connect(shaper);
-    shaper.connect(dcBlock ?? tone);
+    const shaper = pedalShaper(host, inputNode, dcBlock ?? tone);
     dcBlock?.connect(tone);
     tone.connect(outGain);
     outGain.connect(activeWet);
@@ -699,13 +763,20 @@ export const FUZZ_PEDAL_DEFINITION: DeviceDefinition = {
         apply();
     };
     applyInitial(initial);
+    shaper.select(reduceAliasing, undefined, true);
     const proc: DeviceProcessor = {
       instanceId: initial.instanceId,
       typeId: FUZZ_PEDAL_DEFINITION.typeId,
       input: inputNode,
       output: outputNode,
       updateParam(paramId, value, atTime) {
-        if (disposed || typeof value !== "number") return;
+        if (disposed) return;
+        if (paramId === "reduceAliasing" && typeof value === "boolean") {
+          shaper.select(value, atTime);
+          reduceAliasing = value;
+          return;
+        }
+        if (typeof value !== "number") return;
         if (paramId === "fuzz") fuzz = clamp(value, 0, 100);
         else if (paramId === "toneHz") toneHz = clamp(value, 600, 6500);
         else if (paramId === "gateBias") gateBias = clamp(value, 0, 100);
@@ -714,7 +785,7 @@ export const FUZZ_PEDAL_DEFINITION: DeviceDefinition = {
         apply(atTime, paramId);
       },
       setBypass(b, atTime) { if (!disposed) { bypassed = Boolean(b); apply(atTime); } },
-      getState: () => ({ instanceId: initial.instanceId, typeId: initial.typeId, stateVersion: initial.stateVersion, bypass: bypassed, params: { fuzz, toneHz, gateBias, outputDb } }),
+      getState: () => ({ instanceId: initial.instanceId, typeId: initial.typeId, stateVersion: initial.stateVersion, bypass: bypassed, params: { reduceAliasing, fuzz, toneHz, gateBias, outputDb } }),
       scheduleAutomation(paramId, keyframes, t0 = ctx.currentTime) {
         if (disposed) return;
         if (paramId === "toneHz") scheduleDeviceParam(tone.frequency, keyframes, t0, v => v);
@@ -725,7 +796,8 @@ export const FUZZ_PEDAL_DEFINITION: DeviceDefinition = {
       dispose() {
         if (disposed) return;
         disposed = true;
-        for (const n of [inputNode, outputNode, bypassDry, activeWet, shaper, dcBlock, tone, outGain]) {
+        shaper.dispose();
+        for (const n of [inputNode, outputNode, bypassDry, activeWet, dcBlock, tone, outGain]) {
           try { n?.disconnect(); } catch {}
         }
       },

@@ -50,6 +50,22 @@ try {
     await calibrated.scrollIntoViewIfNeeded();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "overflow " + width);
   }
+  await page.setViewportSize({width: 1440, height: 900});
+  await page.click('[data-act="fx-view-mode"][data-fx-view="pedalboard"]');
+  for (const type of ["pocket.drive.distortion", "pocket.drive.fuzz"]) {
+    await page.selectOption("[data-pedal-add-select]", type);
+    await page.click('[data-act="pedal-add"]');
+    const option = page.locator('[data-plugin-param-bool="reduceAliasing"][data-plugin-type="' + type + '"]').first();
+    assert.equal(await option.isChecked(), false);
+    await option.check();
+    assert.equal(await option.isChecked(), true);
+    await page.click('[data-act="undo"]');
+    assert.equal(await option.isChecked(), false);
+    await page.click('[data-act="redo"]');
+    assert.equal(await option.isChecked(), true);
+  }
+  await page.click('[data-act="fx-view-mode"][data-fx-view="rack"]');
+  assert.equal(await page.locator('[data-plugin-param-bool="reduceAliasing"]:checked').count(), 2);
   assert.deepEqual(errors, []);
   console.log("PASS DSP opt-in, preset, disclosure, undo/redo, save and viewport checks");
 } finally {

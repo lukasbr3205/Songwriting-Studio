@@ -1,5 +1,16 @@
 # Current handoff
 
+## CP12 repeatability and low-latency distortion
+
+`fix/cp12-render-consistency` builds on [PR #25](https://github.com/lukasbr3205/Songwriting-Studio/pull/25) at `5d19581ea77d1cec2292c71efffbca242c799893`. No merge or deployment.
+
+- Fixed a timing race in layered voices. A snare body can end at 150 ms while its wires continue to 210 ms. Each layer now finishes before the sink disconnects the voice. The previous four-step deviation reproduced with just the drum track. Waiting for every layer brought it down to one step in five full-mix comparisons with the original noise seed.
+- Each offline sink now has a reproducible drum noise table. This changes the exact texture of noise-based hits across old and new exports. Live playback keeps its variation and explicitly random sampler selection is unchanged. Do not assume bit-identical output across browsers or independent plugins.
+- **Reduce aliasing** is an optional checkbox on the Distortion and Fuzz inserts in the Pedalboard and FX Rack. It starts off, including on saved projects. It averages two clipped estimates from the current and previous samples. It uses extra processing and can soften high harmonics. The dry path stays aligned and the control is saved with the insert. Other drives and amp models are unchanged.
+- In Chrome at 44.1 and 48 kHz, the tested near-5 kHz sine gave 6.5–12.6 dB less non-harmonic energy relative to the fundamental across both pedals and calibration modes. At maximum drive with a hotter input, reduction ranged from 4.7 to 10.0 dB. Low-level and strong impulses kept the same onset and peak positions. These are synthetic measurements. Physical round-trip latency, subjective listening, Safari and Firefox remain unverified.
+- After building, run `node scripts/bench-cp12-bounce.mjs --tracks=4 --bars=10 --notes-per-bar=16 --include-track-only --repeats=3 --deadline-ms=220000`. All 12 comparisons passed the unchanged 0.0001 peak limit. Maximum measured difference was 0.00003055. Separate 48 kHz repeats with no random override stayed within one PCM16 step. Six fresh drum checks matched exactly, including after a preceding hit.
+- TypeScript, 490 automated tests, the production build and all 63 Chrome suites passed. Run `node scripts/browser-drive-quality.mjs` from the built checkout. With the local preview on port 4173, run `node scripts/browser-drum-repeat.mjs` and `node scripts/browser-dsp-settings.mjs`. The six old insert cases matched PR #25 sample for sample.
+
 ## CP12 offline export performance
 
 `fix/cp12-bounce-scaling` builds on [PR #24](https://github.com/lukasbr3205/Songwriting-Studio/pull/24) at `19f98377b712956457076cdeda83a2c50494adb9`. No merge or deployment.
