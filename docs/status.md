@@ -1,5 +1,13 @@
 # Current handoff
 
+## Smart Search intent review
+
+`fix/cp12-search-intent` builds on [PR #21](https://github.com/lukasbr3205/Songwriting-Studio/pull/21) at `7072f6b5550062f5c7c4208a63d81b288a40bee2`. The integrity and access checks on that PR passed on GitHub. Keep both branches separate from main pending review.
+
+- Smart Search recognizes synthesizer spelling variants and honors explicit exclusions such as “without reverb or delay” in generated rigs and matching results. Sidechain searches label internal compressor alternatives and explain the external routing limitation.
+- TypeScript, 438 tests, build and the Chrome Wave 02, 11, 12 and integrity suites passed on the stacked branch. Independent comparison on the original CP12 base preserved ranking and scores for 506 previously working queries.
+- Audible DSP and vocal candidates remain separate. The first pedal oversampling candidate added 192 samples at 48 kHz, so it remains outside the zero-latency insert path.
+
 ## CP12 stabilization review
 
 Branch `fix/cp12-integrity` builds on `feat/plugin-recipes-audit` at `7137ba0449984b8a3cf767d5b70211149c1907bf`. Check live heads before editing. No merge or deployment.
@@ -11,7 +19,7 @@ Branch `fix/cp12-integrity` builds on `feat/plugin-recipes-audit` at `7137ba0449
 - Room reverb now uses a repeatable stereo impulse per audio context. The shared convolver starts on first use and retains tails. Active track inserts stay separate to preserve routing. The exact room texture can differ from earlier randomized renders.
 - Local validation passed TypeScript, 432 tests and the production build. Of 54 Chrome suites, 52 passed on the combined build and two reported the first mobile clip at 322 px. After tightening padding, both passed at 318 px and both new suites passed again.
 - Run `node scripts/bench-cp12-bounce.mjs --tracks=2 --bars=2 --notes-per-bar=8 --repeats=2 --include-track-only` after building. The small Chrome run passed 11 cases, eight PCM comparisons and three effect checks. Base median times were 68.2 ms dry, 115.8 ms shared room, 163 ms track only and 225.5 ms combined. Timing varies by machine. Large-session scaling and active per-track convolution cost remain open.
-- Next review covers Smart Search and audible DSP changes on isolated branches. Preserve compatibility with existing mixes. Physical devices, cross-browser parity and long sessions remain unverified.
+- At this checkpoint, Smart Search and audible DSP changes were next for review. Preserve compatibility with existing mixes. Physical devices, cross-browser parity and long sessions remain unverified.
 
 ## Prior CP12 checkpoint
 
