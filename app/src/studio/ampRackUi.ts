@@ -77,6 +77,7 @@ export type ProFxKey =
   | "compModel"
   | "limiter"
   | "delaySync"
+  | "tapeAutoGain"
   | "delayDivision"
   | "bypassEq"
   | "bypassComp"
@@ -975,6 +976,7 @@ export function detectProFxPreset(fx: Record<string, unknown>): string {
   for (const preset of PRO_FX_PRESETS) {
     let matches = !Object.keys(fx).some(
       (k) =>
+        k !== "calibratedDSP" && k !== "tapeAutoGain" &&
         !Object.hasOwn(preset.values, k) &&
         fx[k] !== 0 &&
         fx[k] !== false &&
@@ -1169,22 +1171,24 @@ function renderToggleControl(
   trackId: string,
   trackName: string,
   domPrefix: string,
-  key: "limiter" | "delaySync",
+  key: "limiter" | "delaySync" | "tapeAutoGain",
   label: string,
   checked: boolean,
+  describedBy?: string,
 ): string {
   const safeTrackId = escapeHtml(trackId);
   const safeTrackName = escapeHtml(trackName);
   const safeLabel = escapeHtml(label);
   const inputId = `${domPrefix}-${key}`;
   const statusText = checked ? "On" : "Off";
+  const describedByAttr = describedBy ? ` aria-describedby="${escapeHtml(describedBy)}"` : "";
 
   return (
     `<div class="amp-control amp-control--toggle${checked ? " is-engaged" : ""}">` +
     `<label class="amp-toggle-label" for="${inputId}">` +
     `<input id="${inputId}" class="amp-toggle-input" type="checkbox" ` +
     `data-fx-key="${key}" data-track="${safeTrackId}" ` +
-    `aria-label="${safeTrackName} ${safeLabel}"${checked ? " checked" : ""}>` +
+    `aria-label="${safeTrackName} ${safeLabel}"${describedByAttr}${checked ? " checked" : ""}>` +
     `<span class="amp-toggle-switch" aria-hidden="true"></span>` +
     `<span class="amp-control-label">${safeLabel}</span>` +
     `</label>` +
@@ -1244,6 +1248,7 @@ export function renderProFxRack(
       readSliderValue(safeFx, "lpf") < PRO_FX_SLIDERS.lpf.defaultValue);
 
   const limiterOn = readLimiter(safeFx);
+  const tapeAutoGain = readBool(safeFx, "tapeAutoGain");
   const modSpaceActive =
     !bypassSpace &&
     (readSliderValue(safeFx, "tape") > 0 ||
@@ -1290,6 +1295,7 @@ export function renderProFxRack(
       ? '<button type="button" data-act="instrument-preview" title="Preview this sound through the current effects">Hear FX</button>'
       : "") +
     `</div>` +
+    `<label class="dsp-mode"><input type="checkbox" data-fx-key="calibratedDSP" data-track="${safeTrackId}"${readBool(safeFx, "calibratedDSP") ? " checked" : ""}> Calibrated DSP <span>Updates filters, gate, distortion and stereo dynamics on this track. Levels may change.</span></label>` +
     `</header>` +
     // Rack Modules Grid
     renderTrustworthyMeterStrip({
@@ -1458,6 +1464,16 @@ export function renderProFxRack(
     `<div class="pro-fx-subgroup">` +
     `<div class="pro-fx-subhead"><span>Color &amp; Mod</span></div>` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "tape") +
+    renderToggleControl(
+      trackId,
+      trackName,
+      domPrefix,
+      "tapeAutoGain",
+      "Tape level match",
+      tapeAutoGain,
+      `${domPrefix}-tapeAutoGain-note`,
+    ) +
+    `<p id="${domPrefix}-tapeAutoGain-note" class="rack-tip">Calibrated at −12 dBFS. Enabling this may raise volume. Turn down your monitors first.</p>` +
     `<div class="pro-fx-control-pair">` +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "chorus") +
     renderSliderControl(trackId, trackName, domPrefix, safeFx, "phaser") +

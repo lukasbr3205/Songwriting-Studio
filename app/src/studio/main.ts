@@ -7816,11 +7816,17 @@ document.addEventListener("change", (e) => {
           render();
           return;
         }
-        editTrack(tid, t => { delete t.fx; }, "Reset track effects");
+        editTrack(tid, t => {
+          // Strip reset leaves insert processing in the selected mode.
+          if (t.fx?.calibratedDSP) t.fx = { calibratedDSP: true };
+          else delete t.fx;
+        }, "Reset track effects");
       } else if (preset && tid) {
         editTrack(tid, (t) => {
           const prev = t.fx;
           const next: Track["fx"] = { ...preset.values };
+          if (prev?.calibratedDSP) next.calibratedDSP = true;
+          if (prev?.tapeAutoGain) next.tapeAutoGain = true;
           if (prev?.cabIrAssetId) {
             next.cabIrAssetId = prev.cabIrAssetId;
             if (prev.cabIrName) next.cabIrName = prev.cabIrName;

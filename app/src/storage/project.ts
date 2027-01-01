@@ -137,6 +137,9 @@ export type Effects = Partial<Record<keyof typeof effectRanges, number>> & {
   limiter?: boolean;
   delaySync?: boolean;
   delayDivision?: DelayDivision;
+  /** Explicit opt-in for calibrated strip and insert processing on this channel. */
+  calibratedDSP?: boolean;
+  tapeAutoGain?: boolean;
   bypassEq?: boolean;
   bypassComp?: boolean;
   bypassAmp?: boolean;
@@ -575,7 +578,7 @@ export function validateProject(input: unknown): ValidationResult {
             fx.delayDivision = t.fx.delayDivision as DelayDivision;
           } else e.add(p + ".fx.delayDivision", `invalid delay division ${show(t.fx.delayDivision)}`);
         }
-        for (const bKey of ["bypassEq", "bypassComp", "bypassAmp", "bypassSpace", "bypassMod", "cabBypass", "cabIrNormalize"] as const) {
+        for (const bKey of ["calibratedDSP", "tapeAutoGain", "bypassEq", "bypassComp", "bypassAmp", "bypassSpace", "bypassMod", "cabBypass", "cabIrNormalize"] as const) {
           if (Object.hasOwn(t.fx, bKey) && t.fx[bKey] !== undefined) {
             if (typeof t.fx[bKey] === "boolean") fx[bKey] = t.fx[bKey] as boolean;
             else e.add(`${p}.fx.${bKey}`, `expected a boolean, got ${show(t.fx[bKey])}`);
@@ -1184,7 +1187,7 @@ export function validateProject(input: unknown): ValidationResult {
           if (typeof rawFx.delayDivision === "string" && (DELAY_DIVISIONS as readonly string[]).includes(rawFx.delayDivision)) out.delayDivision = rawFx.delayDivision as DelayDivision;
           else e.add(`${path}.delayDivision`, `invalid delay division ${show(rawFx.delayDivision)}`);
         }
-        for (const bKey of ["bypassEq", "bypassComp", "bypassAmp", "bypassSpace", "bypassMod", "cabBypass", "cabIrNormalize"] as const) {
+        for (const bKey of ["calibratedDSP", "tapeAutoGain", "bypassEq", "bypassComp", "bypassAmp", "bypassSpace", "bypassMod", "cabBypass", "cabIrNormalize"] as const) {
           if (Object.hasOwn(rawFx, bKey) && rawFx[bKey] !== undefined) {
             if (typeof rawFx[bKey] === "boolean") out[bKey] = rawFx[bKey] as boolean;
             else e.add(`${path}.${bKey}`, `expected a boolean, got ${show(rawFx[bKey])}`);

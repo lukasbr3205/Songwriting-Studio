@@ -118,6 +118,7 @@ export interface DeviceAutomationKeyframe {
 }
 
 export interface DeviceHostContext {
+  readonly calibratedDSP?: boolean;
   readonly context: BaseAudioContext;
   readonly sampleRate: number;
   readonly isOffline: boolean;
@@ -156,6 +157,8 @@ export interface DeviceProcessor {
   getState(): PluginInstance;
   getLatencySamples(): number;
   getTailSeconds(): number;
+  /** Optional current gain reduction in dB (<= 0) for dynamics processors. */
+  getGainReductionDb?(): number;
   cancelScheduled?(atTime?: number): void;
   dispose(): void;
 }

@@ -3,6 +3,7 @@
  * All processors are zero-latency (getLatencySamples() === 0), live-input safe,
  * offline-render capable, click-free on bypass, and clean on disposal.
  */
+import { createDcBlocker } from "../dcBlocker.ts";
 import { dynamicsGraph } from "./mixDevices.ts";
 import type {
   DeviceDefinition,
@@ -98,6 +99,38 @@ function makeSoftGateCurve(thresholdDb: number): Float32Array<ArrayBuffer> {
       curve[i] = x * gain;
     } else {
       curve[i] = x;
+    }
+  }
+  curveCache.set(key, curve);
+  return curve;
+}
+
+const GATE_FLOOR_GAIN = 0.001; // -60 dB floor attenuation
+const GATE_ATTACK_SEC = 0.004;
+const GATE_RELEASE_SEC = 0.05;
+const GATE_CRITICALLY_DAMPED_Q = 20 * Math.log10(0.5);
+const GATE_PRE_SCALE = 0.5; // +6 dB detector headroom, preserving resolution at -80 dB.
+const GATE_RECT_PEAK_CAL = (1 / GATE_PRE_SCALE) * (Math.PI / 2); // exact sine-peak calibration
+
+const GATE_ABS_CURVE = new Float32Array([1, 0, 1]);
+const GATE_POS_CURVE = new Float32Array([0, 0, 1]);
+
+function makeGateGainCurve(floorLinear = GATE_FLOOR_GAIN): Float32Array<ArrayBuffer> {
+  const key = `gate-gain:${floorLinear}`;
+  const hit = curveCache.get(key);
+  if (hit) return hit;
+  const n = 4097;
+  const curve = new Float32Array(new ArrayBuffer(n * 4));
+  for (let i = 0; i < n; i++) {
+    const u = (i * 2) / (n - 1) - 1;
+    if (u <= 0.5) {
+      curve[i] = floorLinear;
+    } else if (u < 1.0) {
+      const t = (u - 0.5) / 0.5;
+      const smooth = t * t * (3 - 2 * t);
+      curve[i] = floorLinear + (1 - floorLinear) * smooth;
+    } else {
+      curve[i] = 1;
     }
   }
   curveCache.set(key, curve);
@@ -209,6 +242,89 @@ function makeStereoReverbIr(ctx: BaseAudioContext, decaySec: number): AudioBuffe
 // ---------------------------------------------------------------------------
 // 1. Noise Gate (pocket.dynamics.gate)
 // ---------------------------------------------------------------------------
+function connectGateDetector(ctx: BaseAudioContext, inputNode: GainNode, outGain: GainNode, nodes: AudioNode[]) {
+  const vcaGain = ctx.createGain();
+  vcaGain.gain.value = 0;
+  inputNode.connect(vcaGain);
+  vcaGain.connect(outGain);
+  // Stereo-linked feedforward detector: max(|L|, |R|) avoids phase cancellation
+  // and keeps mono / hard-panned stereo at identical threshold sensitivity.
+  const preScale = ctx.createGain();
+  preScale.gain.value = GATE_PRE_SCALE;
+  const splitter = ctx.createChannelSplitter(2);
+  const absL = ctx.createWaveShaper();
+  absL.oversample = "none";
+  absL.curve = GATE_ABS_CURVE;
+  const absR = ctx.createWaveShaper();
+  absR.oversample = "none";
+  absR.curve = GATE_ABS_CURVE;
+  const negL = ctx.createGain();
+  negL.gain.value = -1;
+  const diffPos = ctx.createWaveShaper();
+  diffPos.oversample = "none";
+  diffPos.curve = GATE_POS_CURVE;
+  const maxEnvIn = ctx.createGain();
+
+  // Parallel critically-damped attack/release envelope followers: max(fast, slow)
+  const lowpass = (hz: number) => {
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.Q.value = GATE_CRITICALLY_DAMPED_Q;
+    filter.frequency.value = Math.min(hz, ctx.sampleRate * 0.45);
+    return filter;
+  };
+  const fast = lowpass(1 / (Math.PI * GATE_ATTACK_SEC));
+  // Four poles suppress low-note ripple. Split the release time between stages.
+  const slow = lowpass(2 / (Math.PI * GATE_RELEASE_SEC));
+  const sustain = lowpass(2 / (Math.PI * GATE_RELEASE_SEC));
+  // A rectified bass note still ripples through the fast filter. Keep this
+  // branch below the settled envelope so it opens transients without
+  // repeatedly changing the gain on sustained notes around the threshold.
+  const transient = ctx.createGain();
+  transient.gain.value = 0.7;
+  const negFast = ctx.createGain();
+  negFast.gain.value = -1;
+  const holdPos = ctx.createWaveShaper();
+  holdPos.oversample = "none";
+  holdPos.curve = GATE_POS_CURVE;
+  const envSum = ctx.createGain();
+
+  // Threshold-normalized gain mapping (1.0 = exactly at thresholdDb across -80..-6 dB)
+  const threshScale = ctx.createGain();
+  const gateShaper = ctx.createWaveShaper();
+  gateShaper.oversample = "none";
+  gateShaper.curve = makeGateGainCurve();
+
+  inputNode.connect(preScale);
+  preScale.connect(splitter);
+  splitter.connect(absL, 0);
+  splitter.connect(absR, 1);
+  absL.connect(negL);
+  absR.connect(diffPos);
+  negL.connect(diffPos);
+  absL.connect(maxEnvIn);
+  diffPos.connect(maxEnvIn);
+  maxEnvIn.connect(fast);
+  maxEnvIn.connect(slow);
+  fast.connect(transient);
+  transient.connect(negFast);
+  slow.connect(sustain);
+  sustain.connect(holdPos);
+  negFast.connect(holdPos);
+  transient.connect(envSum);
+  holdPos.connect(envSum);
+  envSum.connect(threshScale);
+  threshScale.connect(gateShaper);
+  // Round abrupt control changes, especially on loud initial transients.
+  const smooth = lowpass(200);
+  gateShaper.connect(smooth);
+  smooth.connect(vcaGain.gain);
+
+  nodes.push(vcaGain, preScale, splitter, absL, absR, negL, diffPos, maxEnvIn,
+    fast, slow, sustain, transient, negFast, holdPos, envSum, threshScale, gateShaper, smooth);
+  return threshScale.gain;
+}
+
 export const GATE_DEVICE_DEFINITION: DeviceDefinition = {
   typeId: "pocket.dynamics.gate",
   name: "Noise Gate",
@@ -231,7 +347,7 @@ export const GATE_DEVICE_DEFINITION: DeviceDefinition = {
       step: 1,
       defaultValue: -45,
       scaling: "linear",
-      automatable: false, // Curve rebuild, not an AudioParam.
+      automatable: false, // Preserve the existing gate automation contract.
     },
     OUTPUT_DB_PARAM,
   ],
@@ -241,35 +357,55 @@ export const GATE_DEVICE_DEFINITION: DeviceDefinition = {
     const outputNode = ctx.createGain();
     const bypassDry = ctx.createGain();
     const activeWet = ctx.createGain();
-    const shaper = ctx.createWaveShaper();
-    shaper.oversample = "none";
     const outGain = ctx.createGain();
-
     inputNode.connect(bypassDry);
     bypassDry.connect(outputNode);
-    inputNode.connect(shaper);
-    shaper.connect(outGain);
     outGain.connect(activeWet);
     activeWet.connect(outputNode);
+    const allNodes: AudioNode[] = [inputNode, outputNode, bypassDry, activeWet, outGain];
+    const detector = host.calibratedDSP ? connectGateDetector(ctx, inputNode, outGain, allNodes) : null;
+    const legacy = detector ? null : ctx.createWaveShaper();
+    if (legacy) {
+      inputNode.connect(legacy);
+      legacy.connect(outGain);
+      allNodes.push(legacy);
+    }
 
     let thresholdDb = -45;
     let outputDb = 0;
     let bypassed = false;
     let disposed = false;
 
-    const apply = (atTime?: number, changed?: string) => {
+    const setInitialOrSmooth = (param: AudioParam, value: number, t: number, immediate: boolean, tc = PARAM_TC) => {
+      if (immediate) {
+        param.value = value;
+        param.setValueAtTime(value, Math.max(0, t));
+      } else {
+        setSmooth(param, value, t, host.isOffline, tc);
+      }
+    };
+
+    const apply = (atTime?: number, changed?: string, immediate = false) => {
       const t = atTime ?? ctx.currentTime;
-      shaper.curve = makeSoftGateCurve(thresholdDb);
-      if (!changed || changed === "outputDb") setSmooth(outGain.gain, dbToLinearGain(outputDb), t, host.isOffline);
-      setSmooth(bypassDry.gain, bypassed ? 1 : 0, t, host.isOffline, BYPASS_TC);
-      setSmooth(activeWet.gain, bypassed ? 0 : 1, t, host.isOffline, BYPASS_TC);
+      if (!changed || changed === "thresholdDb") {
+        const threshLin = Math.pow(10, clamp(thresholdDb, -80, -6) / 20);
+        if (legacy) legacy.curve = makeSoftGateCurve(thresholdDb);
+        if (detector) setInitialOrSmooth(detector, GATE_RECT_PEAK_CAL / threshLin, t, immediate);
+      }
+      if (!changed || changed === "outputDb") {
+        setInitialOrSmooth(outGain.gain, dbToLinearGain(outputDb), t, immediate);
+      }
+      if (!changed || changed === "bypass") {
+        setInitialOrSmooth(bypassDry.gain, bypassed ? 1 : 0, t, immediate, BYPASS_TC);
+        setInitialOrSmooth(activeWet.gain, bypassed ? 0 : 1, t, immediate, BYPASS_TC);
+      }
     };
 
     const applyInitial = (state: PluginInstance) => {
-        if (typeof state.params.thresholdDb === "number") thresholdDb = clamp(state.params.thresholdDb, -80, -6);
-        if (typeof state.params.outputDb === "number") outputDb = clamp(state.params.outputDb, -18, 18);
-        bypassed = Boolean(state.bypass);
-        apply();
+      if (typeof state.params.thresholdDb === "number") thresholdDb = clamp(state.params.thresholdDb, -80, -6);
+      if (typeof state.params.outputDb === "number") outputDb = clamp(state.params.outputDb, -18, 18);
+      bypassed = Boolean(state.bypass);
+      apply(ctx.currentTime, undefined, true);
     };
     applyInitial(initial);
     const proc: DeviceProcessor = {
@@ -287,7 +423,7 @@ export const GATE_DEVICE_DEFINITION: DeviceDefinition = {
       setBypass(b, atTime) {
         if (disposed) return;
         bypassed = Boolean(b);
-        apply(atTime);
+        apply(atTime, "bypass");
       },
       getState: () => ({ instanceId: initial.instanceId, typeId: initial.typeId, stateVersion: initial.stateVersion, bypass: bypassed, params: { thresholdDb, outputDb } }),
       scheduleAutomation(paramId, keyframes, t0 = ctx.currentTime) {
@@ -299,8 +435,8 @@ export const GATE_DEVICE_DEFINITION: DeviceDefinition = {
       dispose() {
         if (disposed) return;
         disposed = true;
-        for (const n of [inputNode, outputNode, bypassDry, activeWet, shaper, outGain]) {
-          try { n.disconnect(); } catch {}
+        for (const n of allNodes) {
+          try { n?.disconnect(); } catch {}
         }
       },
     };
@@ -377,6 +513,7 @@ export const COMP_PEDAL_DEFINITION: DeviceDefinition = {
       threshold: sustain => -6 - sustain * 0.34,
       ratio: sustain => 1.5 + sustain * 0.065,
       time: ms => ms / 1000,
+      meter: () => wetBlend.gain.value > 0,
     });
     g.input.connect(dryBlend).connect(makeup);
     compressed.connect(wetBlend).connect(makeup);
@@ -414,7 +551,7 @@ export const DISTORTION_PEDAL_DEFINITION: DeviceDefinition = {
     shaper.oversample = "none";
     const tone = ctx.createBiquadFilter();
     tone.type = "lowpass";
-    tone.Q.value = Math.SQRT1_2;
+    tone.Q.value = host.calibratedDSP ? 20 * Math.log10(Math.SQRT1_2) : Math.SQRT1_2;
     const dryBlend = ctx.createGain();
     const wetBlend = ctx.createGain();
     const outGain = ctx.createGain();
@@ -487,7 +624,7 @@ export const DISTORTION_PEDAL_DEFINITION: DeviceDefinition = {
         if (disposed) return;
         disposed = true;
         for (const n of [inputNode, outputNode, bypassDry, activeWet, shaper, tone, dryBlend, wetBlend, outGain]) {
-          try { n.disconnect(); } catch {}
+          try { n?.disconnect(); } catch {}
         }
       },
     };
@@ -522,15 +659,17 @@ export const FUZZ_PEDAL_DEFINITION: DeviceDefinition = {
     const activeWet = ctx.createGain();
     const shaper = ctx.createWaveShaper();
     shaper.oversample = "none";
+    const dcBlock = host.calibratedDSP ? createDcBlocker(ctx) : undefined;
     const tone = ctx.createBiquadFilter();
     tone.type = "lowpass";
-    tone.Q.value = Math.SQRT1_2;
+    tone.Q.value = host.calibratedDSP ? 20 * Math.log10(Math.SQRT1_2) : Math.SQRT1_2;
     const outGain = ctx.createGain();
 
     inputNode.connect(bypassDry);
     bypassDry.connect(outputNode);
     inputNode.connect(shaper);
-    shaper.connect(tone);
+    shaper.connect(dcBlock ?? tone);
+    dcBlock?.connect(tone);
     tone.connect(outGain);
     outGain.connect(activeWet);
     activeWet.connect(outputNode);
@@ -586,8 +725,8 @@ export const FUZZ_PEDAL_DEFINITION: DeviceDefinition = {
       dispose() {
         if (disposed) return;
         disposed = true;
-        for (const n of [inputNode, outputNode, bypassDry, activeWet, shaper, tone, outGain]) {
-          try { n.disconnect(); } catch {}
+        for (const n of [inputNode, outputNode, bypassDry, activeWet, shaper, dcBlock, tone, outGain]) {
+          try { n?.disconnect(); } catch {}
         }
       },
     };
@@ -694,7 +833,7 @@ export const WAH_PEDAL_DEFINITION: DeviceDefinition = {
         if (disposed) return;
         disposed = true;
         for (const n of [inputNode, outputNode, bypassDry, activeWet, bp, dryBlend, wetBlend, outGain]) {
-          try { n.disconnect(); } catch {}
+          try { n?.disconnect(); } catch {}
         }
       },
     };
@@ -809,7 +948,7 @@ export const CHORUS_PEDAL_DEFINITION: DeviceDefinition = {
         disposed = true;
         try { lfo.stop(); } catch {}
         for (const n of [inputNode, outputNode, bypassDry, activeWet, delay, lfo, lfoDepth, dryBlend, wetBlend, outGain]) {
-          try { n.disconnect(); } catch {}
+          try { n?.disconnect(); } catch {}
         }
       },
     };
@@ -936,7 +1075,7 @@ export const FLANGER_PEDAL_DEFINITION: DeviceDefinition = {
         disposed = true;
         try { lfo.stop(); } catch {}
         for (const n of [inputNode, outputNode, bypassDry, activeWet, feedGate, delay, fb, lfo, lfoDepth, dryBlend, wetBlend, outGain]) {
-          try { n.disconnect(); } catch {}
+          try { n?.disconnect(); } catch {}
         }
       },
     };
@@ -1069,7 +1208,7 @@ export const PHASER_PEDAL_DEFINITION: DeviceDefinition = {
         disposed = true;
         try { lfo.stop(); } catch {}
         for (const n of [inputNode, outputNode, bypassDry, activeWet, feedGate, ...stages, fb, lfo, lfoDepth, dryBlend, wetBlend, outGain]) {
-          try { n.disconnect(); } catch {}
+          try { n?.disconnect(); } catch {}
         }
       },
     };
@@ -1176,7 +1315,7 @@ export const TREMOLO_PEDAL_DEFINITION: DeviceDefinition = {
         disposed = true;
         try { lfo.stop(); } catch {}
         for (const n of [inputNode, outputNode, bypassDry, activeWet, tremGain, lfo, lfoDepth, outGain]) {
-          try { n.disconnect(); } catch {}
+          try { n?.disconnect(); } catch {}
         }
       },
     };
@@ -1277,7 +1416,7 @@ export const VIBRATO_PEDAL_DEFINITION: DeviceDefinition = {
         disposed = true;
         try { lfo.stop(); } catch {}
         for (const n of [inputNode, outputNode, bypassDry, activeWet, delay, lfo, lfoDepth, outGain]) {
-          try { n.disconnect(); } catch {}
+          try { n?.disconnect(); } catch {}
         }
       },
     };
@@ -1325,6 +1464,7 @@ export const OCTAVE_PEDAL_DEFINITION: DeviceDefinition = {
     const subShaper = ctx.createWaveShaper();
     subShaper.oversample = "none";
     subShaper.curve = makeSubDividerCurve();
+    const subDcBlock = host.calibratedDSP ? createDcBlocker(ctx) : undefined;
     const subLpf = ctx.createBiquadFilter();
     subLpf.type = "lowpass";
     subLpf.frequency.value = 260;
@@ -1332,7 +1472,7 @@ export const OCTAVE_PEDAL_DEFINITION: DeviceDefinition = {
     const subGain = ctx.createGain();
     const tone = ctx.createBiquadFilter();
     tone.type = "lowpass";
-    tone.Q.value = Math.SQRT1_2;
+    tone.Q.value = host.calibratedDSP ? 20 * Math.log10(Math.SQRT1_2) : Math.SQRT1_2;
     const outGain = ctx.createGain();
 
     inputNode.connect(bypassDry);
@@ -1345,7 +1485,8 @@ export const OCTAVE_PEDAL_DEFINITION: DeviceDefinition = {
     tone.connect(upGain);
     upGain.connect(outGain);
     inputNode.connect(subShaper);
-    subShaper.connect(subLpf);
+    subShaper.connect(subDcBlock ?? subLpf);
+    subDcBlock?.connect(subLpf);
     subLpf.connect(subGain);
     subGain.connect(outGain);
     outGain.connect(activeWet);
@@ -1410,8 +1551,8 @@ export const OCTAVE_PEDAL_DEFINITION: DeviceDefinition = {
       dispose() {
         if (disposed) return;
         disposed = true;
-        for (const n of [inputNode, outputNode, bypassDry, activeWet, dryGain, upShaper, upDcBlock, upGain, subShaper, subLpf, subGain, tone, outGain]) {
-          try { n.disconnect(); } catch {}
+        for (const n of [inputNode, outputNode, bypassDry, activeWet, dryGain, upShaper, upDcBlock, upGain, subShaper, subDcBlock, subLpf, subGain, tone, outGain]) {
+          try { n?.disconnect(); } catch {}
         }
       },
     };
@@ -1451,7 +1592,7 @@ export const REVERB_PEDAL_DEFINITION: DeviceDefinition = {
     conv.normalize = false;
     const damp = ctx.createBiquadFilter();
     damp.type = "lowpass";
-    damp.Q.value = Math.SQRT1_2;
+    damp.Q.value = host.calibratedDSP ? 20 * Math.log10(Math.SQRT1_2) : Math.SQRT1_2;
     const dryBlend = ctx.createGain();
     const wetBlend = ctx.createGain();
     const outGain = ctx.createGain();
@@ -1536,7 +1677,7 @@ export const REVERB_PEDAL_DEFINITION: DeviceDefinition = {
         if (disposed) return;
         disposed = true;
         for (const n of [inputNode, outputNode, bypassDry, activeWet, feedGate, preDelay, conv, damp, dryBlend, wetBlend, outGain]) {
-          try { n.disconnect(); } catch {}
+          try { n?.disconnect(); } catch {}
         }
       },
     };

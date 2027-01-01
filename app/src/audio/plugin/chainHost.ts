@@ -68,6 +68,7 @@ export class DeviceChainHost {
   private activeBranch: MountedBranch | null = null;
   private processors: DeviceProcessor[] = [];
   private byId = new Map<string, DeviceProcessor>();
+  private calibratedDSP: boolean;
   private currentStructure = "";
   private rebuildCount = 0;
   private disposed = false;
@@ -83,6 +84,7 @@ export class DeviceChainHost {
       liveInput?: boolean;
       bpm?: number;
       initial?: readonly PluginInstance[];
+      calibratedDSP?: boolean;
     },
   ) {
     this.ctx = ctx;
@@ -92,6 +94,7 @@ export class DeviceChainHost {
     this.liveInput = options?.liveInput === true;
     this.isOffline = isOfflineAudioContext(ctx);
     this.bpm = options?.bpm ?? 120;
+    this.calibratedDSP = options?.calibratedDSP === true;
 
     if (options?.initial && options.initial.length > 0) {
       this.currentStructure = structureSignature(options.initial, this.registry);
@@ -130,6 +133,17 @@ export class DeviceChainHost {
     return maxTail;
   }
 
+  /** Deepest reduction reported by one active stage, never a sum of insert readings. */
+  getGainReductionDb(): number {
+    if (this.disposed) return 0;
+    let minGr = 0;
+    for (const p of this.processors) {
+      const r = p.getGainReductionDb?.();
+      if (typeof r === "number" && Number.isFinite(r) && r < minGr) minGr = r;
+    }
+    return minGr;
+  }
+
   /**
    * Synchronizes the mounted chain with the saved track.plugins list.
    * When the ordered (instanceId, typeId) sequence is unchanged, updates only
@@ -137,13 +151,14 @@ export class DeviceChainHost {
    * When structure changes, builds and validates the new chain first so a
    * failure never leaves the track silent, then crossfades safely on live audio.
    */
-  syncInstances(instances: readonly PluginInstance[] | undefined, bpm?: number): void {
+  syncInstances(instances: readonly PluginInstance[] | undefined, bpm?: number, calibratedDSP = this.calibratedDSP): void {
     if (this.disposed) return;
     if (bpm !== undefined && Number.isFinite(bpm) && bpm > 0) this.bpm = bpm;
     const list = instances ?? [];
     const nextSig = structureSignature(list, this.registry);
 
-    if (nextSig === this.currentStructure) {
+    if (nextSig === this.currentStructure && (list.length === 0 || calibratedDSP === this.calibratedDSP)) {
+      this.calibratedDSP = calibratedDSP;
       for (const inst of list) {
         const proc = this.byId.get(inst.instanceId)!;
         proc.setTempo?.(this.bpm);
@@ -174,7 +189,8 @@ export class DeviceChainHost {
     const nextBranch =
       list.length === 0
         ? this.wireDirectBranch(useCrossfade ? 0 : 1)
-        : this.buildAndWireBranch(list, useCrossfade ? 0 : 1);
+        : this.buildAndWireBranch(list, useCrossfade ? 0 : 1, calibratedDSP);
+    this.calibratedDSP = calibratedDSP;
 
     this.activeBranch = nextBranch;
     this.processors = nextBranch.processors;
@@ -306,8 +322,10 @@ export class DeviceChainHost {
   private buildAndWireBranch(
     instances: readonly PluginInstance[],
     initialGain: number,
+    calibratedDSP = this.calibratedDSP,
   ): MountedBranch {
     const host: DeviceHostContext = {
+      calibratedDSP,
       context: this.ctx,
       sampleRate: this.ctx.sampleRate,
       isOffline: this.isOffline,
