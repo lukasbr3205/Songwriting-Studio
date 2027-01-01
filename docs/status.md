@@ -1,5 +1,15 @@
 # Current handoff
 
+## CP12 offline export performance
+
+`fix/cp12-bounce-scaling` builds on [PR #24](https://github.com/lukasbr3205/Songwriting-Studio/pull/24) at `19f98377b712956457076cdeda83a2c50494adb9`. No merge or deployment.
+
+- Dense exports (512 or more events) create voices about two seconds ahead on one offline graph, preserving ongoing releases, effects and automation. WAM, early clip crossfades and browsers missing the required audio APIs keep the original scheduling path. Live playback stays unchanged.
+- Compatible static tracks share a strip convolution or one matching reverb pedal per bus and pan. Sends, active automation, incompatible insert chains and strip limiters after the reverb keep their independent paths. The shared Room return remains separate.
+- TypeScript, 480 tests, production build and all 61 Chrome suites passed. Run `node scripts/browser-bounce-scaling.mjs <prior-dist> --stress` to compare against PR #24. Without a prior build the reference disables both optimizations. Tests cover tempo changes, range chase, synth and sampler patches, different track levels, mono and stereo, tails, cancellation and recovery. A 512-clip crossfade matched exactly. A 640-event mixed WAM/native test kept eager scheduling and both channels audible.
+- On this Mac the 24-track, 64-bar stress case rendered 6,144 piano and drum notes into 6,168,000 stereo frames at 48 kHz in 6.89 seconds with no other suite running. This synthetic high-level signal peaks above full scale. The timing is workload-specific. Six compatible reverbs across two bus/pan pairs used two convolvers. Eight automated tracks retained all eight.
+- **Open repeatability check.** The small 2-track benchmark below passed. With `node scripts/bench-cp12-bounce.mjs --tracks=4 --bars=10 --notes-per-bar=16 --include-track-only --deadline-ms=180000`, both PR #24 and this branch reached a maximum repeat difference of 0.00012207 against the unchanged 0.0001 limit. The prior build flagged dry audio. The final run flagged dry and room, with RMS differences at most 0.00000134. Direct old/new checks passed within three 16-bit steps. Investigate run-to-run variation before claiming deterministic output. Safari, Firefox and physical devices remain unverified.
+
 ## CP12 audio integration
 
 `fix/cp12-dsp-integration` builds on [PR #23](https://github.com/lukasbr3205/Songwriting-Studio/pull/23) at `e11b3ae49e36643c47e37edaf16cbc86a723a231`. Review separately before merging. No deployment.

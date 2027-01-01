@@ -3,6 +3,8 @@ import { projectEndTick, projectEventProvider } from "./events.ts";
 import { isDemoSampleAssetId } from "./samplerEngine.ts";
 import { samples, WebAudioSink } from "./webAudioSink.ts";
 import { evaluateWamExportPolicy } from "./wam/wamAdapter.ts";
+import { isWamTypeId } from "./wam/wamAllowlist.ts";
+import { renderOfflineWindows } from "./offlineWindows.ts";
 import { TempoMap } from "./tempo.ts";
 import { linearToDb, resolveMixAudibility } from "./mixGraph.ts";
 
@@ -239,7 +241,7 @@ export async function renderMixdownDetailed(
   let buffer: AudioBuffer;
   try {
     // Configure full mix graph (trim, inserts, pan, fader, sends, group, returns, master)
-    sink.syncProject(p, bpm);
+    sink.syncProject(p, bpm, true);
     // Await allowlisted async WAM 2.x AudioWorklets before offline rendering.
     await sink.preparePlugins(options.signal);
     // Playback tolerates an unavailable IR. Never print its substitute in a file.
@@ -257,8 +259,10 @@ export async function renderMixdownDetailed(
     // Schedule all tick-based automation anchored at time 0 -> startTick
     sink.scheduleAutomationWindow(p, tempo, startTick, endTick, startTick, 0);
 
-    for (const event of musicalEvents) {
-      const eventSec = tempo.tickToSeconds(event.tick);
+    const seconds = musicalEvents.map(event => tempo.tickToSeconds(event.tick));
+    const schedule = (index: number) => {
+      const event = musicalEvents[index];
+      const eventSec = seconds[index];
       const when = Math.max(0, eventSec - startSec);
       // The tail is for releases and effects, never additional source material.
       const stopTick = Math.min(endTick, event.tick + event.durationTicks);
@@ -268,10 +272,21 @@ export async function renderMixdownDetailed(
         ? { ...event, endExtendSeconds: Math.min(event.endExtendSeconds, endSec - stopSec) }
         : event;
       sink.schedule(bounded, when, dur);
-    }
+    };
 
-    await sink.flushPluginEvents(options.signal);
-    buffer = await context.startRendering();
+    // WAM MIDI must be delivered and acknowledged before the first quantum.
+    // Crossfades can pull a clip forward. Without cancelAndHoldAtTime,
+    // voice stealing also reads the live parameter value at schedule time.
+    const eager = typeof AudioParam === "undefined" || typeof AudioParam.prototype.cancelAndHoldAtTime !== "function" ||
+      p.tracks.some(t => t.wamInstrument?.enabled || t.plugins?.some(inst => isWamTypeId(inst.typeId))) ||
+      musicalEvents.some(event => event.kind === "audio" && (event.startAdjustSeconds ?? 0) < 0);
+    if (eager) {
+      for (let i = 0; i < musicalEvents.length; i++) schedule(i);
+      await sink.flushPluginEvents(options.signal);
+      buffer = await context.startRendering();
+    } else {
+      buffer = await renderOfflineWindows(context, seconds.map(t => Math.max(0, t - startSec)), schedule, options.signal);
+    }
     options.signal?.throwIfAborted();
   } finally {
     sink.dispose();

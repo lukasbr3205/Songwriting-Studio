@@ -44,6 +44,7 @@ import type {
 } from "../storage/project.ts";
 import { defaultProjectMixer, parsePluginAutomationParam } from "../storage/project.ts";
 import { WamDeviceProcessor } from "./wam/wamAdapter.ts";
+import { offlineReverbGroups, type ReverbTarget } from "./offlineReverb.ts";
 import { impulse } from "./mix.ts";
 import { buildPluginChain, type PluginChainHandle } from "./plugins.ts";
 import { getCabinetIrCacheVersion } from "./cabinetIr.ts";
@@ -302,6 +303,7 @@ export class TrackMixChannel {
       outputBus?: string;
       sends?: TrackSend[];
       ensureRoom?: () => void;
+      offlineReverb?: ReverbTarget;
       audible?: boolean;
       returnSoloOnly?: boolean;
       bpm?: number;
@@ -341,16 +343,29 @@ export class TrackMixChannel {
 
     const bpm = initial.bpm ?? 120;
     this.fxSig = fxTopologySignature(initial.fx, bpm);
-    this.chain = buildPluginChain(ctx, this.inputTrim, this.wetBus, (initial.fx ?? {}) as Record<string, number | string | boolean | undefined>, impulse, bpm, { irBuffers: this.irBuffers });
+    const pool = initial.offlineReverb;
+    const strip = pool && "strip" in pool ? pool.strip : undefined;
+    const pedal = pool && "pedal" in pool ? pool.pedal : undefined;
+    if (strip) {
+      // The original stereo reverb also upmixed any mono dry signal before pan.
+      this.wetBus.channelCount = 2;
+      this.wetBus.channelCountMode = "explicit";
+    }
+    this.chain = buildPluginChain(ctx, this.inputTrim, this.wetBus, initial.fx ?? {}, impulse, bpm, {
+      irBuffers: this.irBuffers,
+      offlineReverb: strip && {
+        input: strip, gain: dbToLinear(initial.gainDb ?? 0),
+      },
+    });
     try {
-      this.deviceChain = new DeviceChainHost(ctx, this.wetBus, this.wetGain, { bpm, initial: initial.plugins, calibratedDSP: initial.fx?.calibratedDSP });
+      this.deviceChain = new DeviceChainHost(ctx, this.wetBus, this.wetGain, { bpm, initial: pedal ? undefined : initial.plugins, calibratedDSP: initial.fx?.calibratedDSP });
     } catch (error) {
       this.chain.disconnect();
       throw error;
     }
 
     this.postInsert.connect(this.fader);
-    this.fader.connect(this.panner);
+    this.fader.connect(pedal ?? this.panner);
     this.panner.connect(this.postPan);
     this.postPan.connect(this.muteGate);
 
@@ -676,6 +691,8 @@ export class MixGraph {
   private masterOut: GainNode;
   private masterMeter: StereoMeterTap;
 
+  private readonly pooledPedals: DeviceChainHost[] = [];
+  private readonly pooledNodes: AudioNode[] = [];
   private readonly channels = new Map<string, TrackMixChannel>();
   private readonly includeReturns: boolean;
   private readonly bypassMasterNonlinear: boolean;
@@ -844,14 +861,51 @@ export class MixGraph {
     return ch;
   }
 
+  // Only a one-shot WAV render has immutable routing for the graph lifetime.
+  private poolOfflineReverbs(project: Project, aud: ResolvedAudibility) {
+    const inputs = new Map<string, ReverbTarget>();
+    for (const group of offlineReverbGroups(project, aud)) {
+      const first = group[0];
+      const pan = this.ctx.createStereoPanner();
+      pan.pan.value = first.pan;
+      pan.connect(first.outputBus === "group" ? this.groupInput : this.masterInput);
+      this.pooledNodes.push(pan);
+      let target: ReverbTarget;
+      if (first.plugins?.length) {
+        const pedal = this.ctx.createGain();
+        pedal.channelCount = 2;
+        pedal.channelCountMode = "explicit";
+        this.pooledNodes.push(pedal);
+        this.pooledPedals.push(new DeviceChainHost(this.ctx, pedal, pan, {
+          initial: first.plugins, bpm: this.currentBpm, calibratedDSP: first.fx?.calibratedDSP,
+        }));
+        target = { pedal };
+      } else {
+        const strip = this.ctx.createConvolver();
+        strip.buffer = impulse(this.ctx);
+        strip.channelCount = 2;
+        strip.channelCountMode = "explicit";
+        strip.connect(pan);
+        this.pooledNodes.push(strip);
+        target = { strip };
+      }
+      for (const track of group) inputs.set(track.id, target);
+    }
+    return inputs;
+  }
+
   /** Synchronizes all tracks, Group Bus, Shared Returns, and Master Bus smoothly in place. */
-  syncProject(project: Project, bpmOverride?: number): void {
+  syncProject(project: Project, bpmOverride?: number, staticBounce = false): void {
     if (this.disposed) return;
     const bpm = bpmOverride ?? project.tempoMap[0]?.bpm ?? 120;
     this.currentBpm = bpm;
     const now = this.ctx.currentTime;
     const defaults = defaultProjectMixer();
     const aud = resolveMixAudibility(project);
+
+    if (this.pooledNodes.length) throw new Error("Cannot reconfigure a fixed offline mix.");
+    const pooled = staticBounce && this.isOffline && this.channels.size === 0 && typeof this.ctx.createStereoPanner === "function"
+      ? this.poolOfflineReverbs(project, aud) : undefined;
 
     // Sync Group Bus
     const grp: BusConfig = project.mixer?.group ?? defaults.group;
@@ -918,6 +972,7 @@ export class MixGraph {
           this.delayInput,
           {
             ensureRoom: this.ensureRoom,
+            offlineReverb: pooled?.get(track.id),
             gainDb: track.gainDb,
             pan: track.pan,
             inputTrimDb: track.inputTrimDb,
@@ -1095,6 +1150,10 @@ export class MixGraph {
     this.disposed = true;
     for (const ch of this.channels.values()) ch.disconnect();
     this.channels.clear();
+    for (const host of this.pooledPedals) host.dispose();
+    this.pooledPedals.length = 0;
+    for (const node of this.pooledNodes) node.disconnect();
+    this.pooledNodes.length = 0;
     this.groupChain?.disconnect();
     this.groupMeter.disconnect();
     this.roomMeter.disconnect();
