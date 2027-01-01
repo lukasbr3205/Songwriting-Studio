@@ -302,6 +302,7 @@ export function renderVocalSuitePanel(opts: VocalSuiteUiOptions): string {
         <div class="synth-field"><label>Tolerance</label><input aria-label="Tolerance" type="range" min="0" max="50" step="1" value="${Math.round(pc.toleranceCents)}" data-vocal-corr="toleranceCents" data-track="${esc(trackId)}" /><output data-vocal-corr-out="toleranceCents">${Math.round(pc.toleranceCents)} ct</output></div>
         <div class="synth-field"><label>Max Shift</label><input aria-label="Max Shift" type="range" min="0.5" max="4" step="0.5" value="${pc.maxShiftSemitones}" data-vocal-corr="maxShiftSemitones" data-track="${esc(trackId)}" /><output data-vocal-corr-out="maxShiftSemitones">${pc.maxShiftSemitones.toFixed(1)} st</output></div>
         <div class="vocal-card-foot">
+          <label class="vocal-toggle"><input type="checkbox" ${pc.preserveExpression ? "checked" : ""} data-vocal-corr="preserveExpression" data-track="${esc(trackId)}" /> Preserve vibrato and slides</label>
           <label class="vocal-toggle"><input type="checkbox" ${pc.bypass ? "checked" : ""} data-vocal-corr="bypass" data-track="${esc(trackId)}" /> Bypass</label>
 
         </div>

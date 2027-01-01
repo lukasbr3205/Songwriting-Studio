@@ -111,6 +111,12 @@ try {
   await page.click('[data-vocal-preset="upfront"]');
   assert.equal(await page.getAttribute('[data-vocal-preset="upfront"]', "aria-pressed"), "true");
   await page.check('[data-vocal-corr="enabled"]');
+  const expression = page.locator('[data-vocal-corr="preserveExpression"]');
+  assert.equal(await expression.isChecked(), true);
+  await expression.uncheck();
+  assert.equal(await expression.isChecked(), false);
+  await act("undo");
+  await page.waitForFunction(() => document.querySelector('[data-vocal-corr="preserveExpression"]')?.checked);
   await page.check('[data-vocal-doubler="enabled"]');
   await page.evaluate(() => { window.previewHz = 0; });
   await vocal("audition-processed");

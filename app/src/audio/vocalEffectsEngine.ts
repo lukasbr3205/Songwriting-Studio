@@ -177,6 +177,7 @@ export function createDefaultVocalSuiteSettings(): VocalSuiteSettings {
       toleranceCents: 12,
       maxShiftSemitones: 2,
       bypass: false,
+      preserveExpression: true,
       overrides: {},
     },
     doubler: {
@@ -249,6 +250,8 @@ export function validateVocalSuiteSettings(raw: unknown): VocalSuiteSettings {
       toleranceCents: readNum(pc.toleranceCents, def.pitchCorrection.toleranceCents, 0, 50),
       maxShiftSemitones: readNum(pc.maxShiftSemitones, def.pitchCorrection.maxShiftSemitones, 0.5, 4),
       bypass: readBool(pc.bypass, def.pitchCorrection.bypass),
+      // Keep unmarked settings on their original pitch curve.
+      preserveExpression: readBool(pc.preserveExpression, false),
       overrides,
     },
     doubler: {
@@ -508,6 +511,80 @@ export function instantiateVocalChainPlugins(
 // Offline Breath Attenuation
 // ============================================================================
 
+function smoothRange(x: number, edge0: number, edge1: number): number {
+  if (edge0 === edge1) return x >= edge1 ? 1 : 0;
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function computeRadix2MagnitudeSq(re: Float64Array, im: Float64Array): void {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tr = re[i];
+      re[i] = re[j];
+      re[j] = tr;
+      const ti = im[i];
+      im[i] = im[j];
+      im[j] = ti;
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len >> 1;
+    const angle = (-2 * Math.PI) / len;
+    const wLenR = Math.cos(angle);
+    const wLenI = Math.sin(angle);
+    for (let i = 0; i < n; i += len) {
+      let wr = 1;
+      let wi = 0;
+      for (let j = 0; j < half; j++) {
+        const uIdx = i + j;
+        const vIdx = uIdx + half;
+        const ur = re[uIdx];
+        const ui = im[uIdx];
+        const vr = re[vIdx] * wr - im[vIdx] * wi;
+        const vi = re[vIdx] * wi + im[vIdx] * wr;
+        re[uIdx] = ur + vr;
+        im[uIdx] = ui + vi;
+        re[vIdx] = ur - vr;
+        im[vIdx] = ui - vi;
+        const nextWr = wr * wLenR - wi * wLenI;
+        wi = wr * wLenI + wi * wLenR;
+        wr = nextWr;
+      }
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const m = re[i] * re[i] + im[i] * im[i];
+    re[i] = Number.isFinite(m) ? m : 0;
+  }
+}
+
+function bandEnergy(
+  magSq: Float64Array,
+  binHz: number,
+  nyquistBin: number,
+  loHz: number,
+  hiHz: number,
+): { energy: number; bwHz: number } {
+  const maxHz = nyquistBin * binHz;
+  const effLo = Math.max(binHz, loHz);
+  const effHi = Math.min(maxHz, hiHz);
+  if (effHi <= effLo) return { energy: 0, bwHz: 0 };
+  const b0 = Math.max(1, Math.ceil(effLo / binHz));
+  const b1 = Math.min(nyquistBin, Math.floor(effHi / binHz));
+  if (b1 < b0) {
+    const k = Math.max(1, Math.min(nyquistBin, Math.round(((effLo + effHi) * 0.5) / binHz)));
+    return { energy: magSq[k], bwHz: binHz };
+  }
+  let sum = 0;
+  for (let k = b0; k <= b1; k++) sum += magSq[k];
+  return { energy: sum, bwHz: (b1 - b0 + 1) * binHz };
+}
+
 export function applyBreathAttenuationOffline(
   samples: Float32Array,
   sampleRate: number,
@@ -516,27 +593,162 @@ export function applyBreathAttenuationOffline(
 ): Float32Array {
   const out = new Float32Array(samples);
   const attDb = clamp(attenuationDb, 0, 18);
-  if (out.length === 0 || attDb <= 0 || trace.frames.length === 0) return out;
+  if (
+    out.length === 0 ||
+    attDb <= 0 ||
+    trace.frames.length === 0 ||
+    !Number.isFinite(sampleRate) ||
+    sampleRate <= 0
+  ) {
+    return out;
+  }
 
   const targetGain = dbToGain(-attDb);
-  const hop = Math.max(1, trace.hopSize);
+  const hop = Math.max(1, Math.floor(trace.hopSize));
   const breathCeilingDb = -18;
   const noiseFloorDb = -62;
-  const rampSamples = Math.max(1, Math.round(sampleRate * 0.012));
-  const coeff = 1 - Math.exp(-1 / rampSamples);
+
+  let fftSize = 256;
+  while (fftSize < hop && fftSize < 2048) fftSize <<= 1;
+  const binHz = sampleRate / fftSize;
+  const nyquistBin = fftSize >> 1;
+  const re = new Float64Array(fftSize);
+  const im = new Float64Array(fftSize);
+
+  // Per-frame soft breath weight (0 = untouched, 1 = full attenuation).
+  // Spectral discrimination protects sibilants (/s/, /z/), postalveolar
+  // fricatives (/sh/, /zh/), and bright fricatives (/f/, /th/) while still
+  // attenuating breathy low/mid-weighted and broadband unvoiced noise.
+  const frameWeights = new Float32Array(trace.frames.length);
+  let lastProtect = 1;
+
+  for (let fIdx = 0; fIdx < trace.frames.length; fIdx++) {
+    const frame = trace.frames[fIdx];
+    if (
+      frame.state !== "unvoiced" ||
+      !Number.isFinite(frame.confidence) ||
+      !Number.isFinite(frame.rmsDb)
+    ) {
+      continue;
+    }
+
+    const confWeight = 1 - smoothRange(frame.confidence, 0.35, 0.55);
+    const floorWeight = smoothRange(frame.rmsDb, noiseFloorDb, noiseFloorDb + 6);
+    const ceilWeight = 1 - smoothRange(frame.rmsDb, breathCeilingDb - 4, breathCeilingDb);
+    const levelWeight = floorWeight * ceilWeight;
+    const baseWeight = confWeight * levelWeight;
+    if (baseWeight <= 0) continue;
+
+    const rawStart = Number.isFinite(frame.startSample) ? Math.floor(frame.startSample) : fIdx * hop;
+    const start = clamp(rawStart, 0, out.length);
+    const end = Math.min(out.length, start + hop);
+    const spanLen = end - start;
+
+    let fricativeProtect = lastProtect;
+    if (spanLen >= 64) {
+      const anaLen = Math.min(spanLen, fftSize);
+      const anaStart = start + ((spanLen - anaLen) >> 1);
+
+      let mean = 0;
+      for (let i = 0; i < anaLen; i++) {
+        const s = out[anaStart + i];
+        mean += Number.isFinite(s) ? s : 0;
+      }
+      mean /= anaLen;
+
+      re.fill(0);
+      im.fill(0);
+      const denom = anaLen > 1 ? anaLen - 1 : 1;
+      for (let i = 0; i < anaLen; i++) {
+        const s = out[anaStart + i];
+        const v = Number.isFinite(s) ? s - mean : 0;
+        const w = anaLen > 1 ? 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom)) : 1;
+        re[i] = v * w;
+      }
+
+      computeRadix2MagnitudeSq(re, im);
+
+      const ref = bandEnergy(re, binHz, nyquistBin, 150, 16000);
+      if (ref.energy <= 1e-18 || ref.bwHz <= 0) {
+        continue;
+      }
+
+      const low = bandEnergy(re, binHz, nyquistBin, 150, 1500);
+      const mid = bandEnergy(re, binHz, nyquistBin, 1500, 3000);
+      const sh = bandEnergy(re, binHz, nyquistBin, 2500, 5500);
+      const sib = bandEnergy(re, binHz, nyquistBin, 4500, 10000);
+      const upper = bandEnergy(re, binHz, nyquistBin, 2500, 12000);
+
+      const dRef = ref.energy / ref.bwHz;
+      const dLow = low.bwHz > 0 ? low.energy / low.bwHz : 0;
+      const dMid = mid.bwHz > 0 ? mid.energy / mid.bwHz : 0;
+      const dSh = sh.bwHz > 0 ? sh.energy / sh.bwHz : 0;
+      const dSib = sib.bwHz > 0 ? sib.energy / sib.bwHz : 0;
+      const dUpper = upper.bwHz > 0 ? upper.energy / upper.bwHz : 0;
+      const dEps = dRef * 1e-12;
+
+      let lowDeficit = 0;
+      if (upper.bwHz >= 1000 && upper.energy > ref.energy * 0.08 && low.bwHz >= 500) {
+        const lowToUpper = dLow / Math.max(dUpper, dEps);
+        lowDeficit = 1 - smoothRange(lowToUpper, 0.30, 0.52);
+      }
+
+      let sibPeak = 0;
+      if (sib.bwHz >= 1000) {
+        const sibToRef = dSib / Math.max(dRef, dEps);
+        const sibShare = sib.energy / ref.energy;
+        const sibByRef = smoothRange(sibToRef, 1.6, 2.2);
+        const sibByMid =
+          mid.bwHz >= 500 && sibShare >= 0.08
+            ? smoothRange(dSib / Math.max(dMid, dEps), 2.2, 3.4)
+            : 0;
+        // A breath and a sibilant together have energy at both ends of
+        // the spectrum. Favor keeping the consonant when both are present.
+        const air = bandEnergy(re, binHz, nyquistBin, 10000, 16000);
+        const mixed = air.bwHz >= 2000
+          ? smoothRange(low.energy / ref.energy, 0.13, 0.2)
+            * smoothRange((sib.energy + air.energy) / ref.energy, 0.30, 0.42)
+            * smoothRange(air.energy / air.bwHz / dRef, 0.22, 0.35)
+          : 0;
+        sibPeak = Math.max(sibByRef, sibByMid, mixed);
+      }
+
+      let shPeak = 0;
+      if (sh.bwHz >= 1000) {
+        const shToRef = dSh / Math.max(dRef, dEps);
+        shPeak = smoothRange(shToRef, 1.8, 2.6);
+      }
+
+      fricativeProtect = clamp(Math.max(lowDeficit, sibPeak, shPeak), 0, 1);
+      lastProtect = fricativeProtect;
+    }
+
+    frameWeights[fIdx] = clamp(baseWeight * (1 - fricativeProtect), 0, 1);
+  }
+
+  // Asymmetric dB-domain ballistics: gentle breath attack avoids ducking brief
+  // consonant edges, fast active release keeps fricatives/sibilants/vowels
+  // crisp, and slower silence release prevents room-tone pumping.
+  const attackCoeff = 1 - Math.exp(-1 / Math.max(1, Math.round(sampleRate * 0.022)));
+  const releaseActiveCoeff = 1 - Math.exp(-1 / Math.max(1, Math.round(sampleRate * 0.006)));
+  const releaseSilenceCoeff = 1 - Math.exp(-1 / Math.max(1, Math.round(sampleRate * 0.045)));
 
   let gain = 1;
   for (let i = 0; i < out.length; i++) {
     const fIdx = Math.min(trace.frames.length - 1, Math.floor(i / hop));
     const frame = trace.frames[fIdx];
-    const isBreathCandidate =
-      frame.state === "unvoiced" &&
-      frame.confidence < 0.55 &&
-      frame.rmsDb > noiseFloorDb &&
-      frame.rmsDb < breathCeilingDb;
-    const desired = isBreathCandidate ? targetGain : 1;
+    const desired = dbToGain(-attDb * frameWeights[fIdx]);
+    const coeff =
+      desired < gain
+        ? attackCoeff
+        : frame.state === "silence" || !Number.isFinite(frame.rmsDb) || frame.rmsDb <= noiseFloorDb
+          ? releaseSilenceCoeff
+          : releaseActiveCoeff;
     gain += (desired - gain) * coeff;
-    out[i] *= gain;
+    if (!Number.isFinite(gain)) gain = 1;
+    gain = clamp(gain, targetGain, 1);
+    const s = out[i];
+    out[i] = Number.isFinite(s) ? s * gain : 0;
   }
   return out;
 }

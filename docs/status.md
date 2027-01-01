@@ -1,5 +1,14 @@
 # Current handoff
 
+## Vocal expression review
+
+`fix/cp12-vocal-expression` is stacked on [PR #22](https://github.com/lukasbr3205/Songwriting-Studio/pull/22) at `056d6fcdd7a5f0aa46b876cd8be8f192133c88ee`. That PR passed its GitHub check. No merge or deployment.
+
+- New vocal settings enable **Preserve vibrato and slides**. Pitch correction itself remains off by default. Unmarked saved settings retain the previous correction mode. The toggle follows edit history, save and backup. Vocal correction estimates the underlying note of detected vibrato. Offline rendering still creates a new take, mixes stereo to mono and does not preserve formants.
+- Breath attenuation now uses spectral cues to protect consonants, including mixed breath and sibilance. It is a level adjustment on unvoiced frames. It cannot separate competing sources. Re-rendered breath processing can differ from previous versions.
+- TypeScript, 447 tests and production build passed. Chrome Wave 09, vocal takes and CP12 integrity passed with synthetic media. With 12 dB attenuation, eight synthetic seeds per sample rate at 44.1 and 48 kHz gave 11.79–11.82 dB attenuation for the filtered breath alone and 0.15–1.02 dB for equal-level breath plus sibilance. At 96 kHz some mixtures lost up to 2.19 dB. Physical microphones and real vocal takes were not tested.
+- Remaining review covers compatibility and real audio checks for the gate, filter, distortion, tape and compressor candidates. Oversampling and large-session export performance remain open.
+
 ## Smart Search intent review
 
 `fix/cp12-search-intent` builds on [PR #21](https://github.com/lukasbr3205/Songwriting-Studio/pull/21) at `7072f6b5550062f5c7c4208a63d81b288a40bee2`. The integrity and access checks on that PR passed on GitHub. Keep both branches separate from main pending review.

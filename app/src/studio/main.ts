@@ -11340,7 +11340,7 @@ document.addEventListener("change", e => {
       if ("vocalScaleMode" in d) vs.manualScaleMode = value === "minor" ? "minor" : "major";
       if ("vocalMatchedBypass" in d) vs.matchedLevelBypass = flag;
       const corr = d.vocalCorr, dbl = d.vocalDoubler, hrm = d.vocalHarmony, chain = d.vocalChain;
-      if (corr === "enabled" || corr === "bypass") vs.pitchCorrection[corr] = flag;
+      if (corr === "enabled" || corr === "bypass" || corr === "preserveExpression") vs.pitchCorrection[corr] = flag;
       if (corr === "amount" || corr === "timeResponseMs" || corr === "toleranceCents" || corr === "maxShiftSemitones") vs.pitchCorrection[corr] = n;
       if (dbl === "enabled" || dbl === "bypass") vs.doubler[dbl] = flag;
       if (dbl === "mix" || dbl === "stereoSpread" || dbl === "delayMs" || dbl === "pitchVariationCents") vs.doubler[dbl] = n;
