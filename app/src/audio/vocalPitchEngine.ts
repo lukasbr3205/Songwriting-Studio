@@ -79,6 +79,8 @@ export interface PitchCorrectionParams {
   bypass: boolean;
   /** Per-frame opt-out map: frameIndex -> true leaves the frame untouched. */
   overrides: Record<number, boolean>;
+  /** When true, preserves detected vibrato/slide expression while correcting baseline pitch. */
+  preserveExpression?: boolean;
 }
 
 export interface AnalyzeVocalPitchOptions {
@@ -142,6 +144,7 @@ const VIBRATO_MAX_HZ = 8.0;
 const VIBRATO_MIN_DEPTH_CENTS = 15;
 const VIBRATO_MIN_AUTOCORR = 0.45;
 const SLIDE_MIN_TOTAL_CENTS = 35;
+const MAX_STEP_CENTS_PER_HOP = 65;
 
 const mod12 = (n: number): number => ((n % 12) + 12) % 12;
 const clamp = (v: number, lo: number, hi: number): number =>
@@ -313,72 +316,105 @@ function classifyVibrato(
   const vibratoFlags = new Uint8Array(frames.length);
   const rates = new Float32Array(frames.length);
   const depths = new Float32Array(frames.length);
+  const bestCorrs = new Float32Array(frames.length);
+  bestCorrs.fill(-1);
+  const step = Math.max(1, Math.floor(winFrames / 4));
+  const corrs = new Float64Array(maxLag - minLag + 1);
 
-  for (let start = 0; start + winFrames <= frames.length; start += Math.max(1, Math.floor(winFrames / 4))) {
-    let valid = true;
-    for (let k = start; k < start + winFrames; k++) {
-      if (frames[k].state !== "voiced" || frames[k].midi === null) {
-        valid = false;
-        break;
+  let runStart = 0;
+  while (runStart < frames.length) {
+    if (frames[runStart].state !== "voiced" || frames[runStart].midi === null) {
+      runStart++;
+      continue;
+    }
+    let runEnd = runStart + 1;
+    while (
+      runEnd < frames.length &&
+      frames[runEnd].state === "voiced" &&
+      frames[runEnd].midi !== null &&
+      Math.abs(((frames[runEnd].midi as number) - (frames[runEnd - 1].midi as number)) * 100) <= MAX_STEP_CENTS_PER_HOP
+    ) {
+      runEnd++;
+    }
+
+    if (runEnd - runStart >= winFrames) {
+      const lastStart = runEnd - winFrames;
+      const starts: number[] = [];
+      for (let s = runStart; s < lastStart; s += step) starts.push(s);
+      starts.push(lastStart);
+
+      for (const start of starts) {
+        const meanX = (winFrames - 1) / 2;
+        let meanY = 0;
+        for (let k = 0; k < winFrames; k++) meanY += (frames[start + k].midi as number) * 100;
+        meanY /= winFrames;
+
+        let num = 0;
+        let den = 0;
+        for (let k = 0; k < winFrames; k++) {
+          const dx = k - meanX;
+          num += dx * ((frames[start + k].midi as number) * 100 - meanY);
+          den += dx * dx;
+        }
+        const slope = den > 0 ? num / den : 0;
+        const detrended = new Float64Array(winFrames);
+        let minVal = Infinity;
+        let maxVal = -Infinity;
+        let energy = 0;
+        for (let k = 0; k < winFrames; k++) {
+          const y = (frames[start + k].midi as number) * 100 - (meanY + slope * (k - meanX));
+          detrended[k] = y;
+          if (y < minVal) minVal = y;
+          if (y > maxVal) maxVal = y;
+          energy += y * y;
+        }
+        const depthCents = (maxVal - minVal) / 2;
+        if (depthCents <= VIBRATO_MIN_DEPTH_CENTS || energy <= 1e-6) continue;
+
+        let bestLag = -1;
+        let bestCorr = -1;
+        for (let lag = minLag; lag <= maxLag; lag++) {
+          let ac = 0;
+          let e0 = 0;
+          let e1 = 0;
+          for (let k = 0; k + lag < winFrames; k++) {
+            const a = detrended[k];
+            const b = detrended[k + lag];
+            ac += a * b;
+            e0 += a * a;
+            e1 += b * b;
+          }
+          const norm = Math.sqrt(e0 * e1);
+          const corr = norm > 0 ? ac / norm : 0;
+          corrs[lag - minLag] = corr;
+          if (corr > bestCorr) {
+            bestCorr = corr;
+            bestLag = lag;
+          }
+        }
+        if (bestLag > 0 && bestCorr >= VIBRATO_MIN_AUTOCORR) {
+          let refinedLag = bestLag;
+          if (bestLag > minLag && bestLag < maxLag) {
+            const prevCorr = corrs[bestLag - 1 - minLag];
+            const nextCorr = corrs[bestLag + 1 - minLag];
+            const curv = prevCorr - 2 * bestCorr + nextCorr;
+            if (curv < -1e-9) {
+              refinedLag = bestLag + clamp((0.5 * (prevCorr - nextCorr)) / curv, -0.5, 0.5);
+            }
+          }
+          const rateHz = clamp(frameRate / refinedLag, VIBRATO_MIN_HZ, VIBRATO_MAX_HZ);
+          for (let k = start; k < start + winFrames; k++) {
+            vibratoFlags[k] = 1;
+            if (bestCorr >= bestCorrs[k]) {
+              bestCorrs[k] = bestCorr;
+              rates[k] = rateHz;
+              depths[k] = depthCents;
+            }
+          }
+        }
       }
     }
-    if (!valid) continue;
-
-    const meanX = (winFrames - 1) / 2;
-    let meanY = 0;
-    for (let k = 0; k < winFrames; k++) meanY += (frames[start + k].midi as number) * 100;
-    meanY /= winFrames;
-
-    let num = 0;
-    let den = 0;
-    for (let k = 0; k < winFrames; k++) {
-      const dx = k - meanX;
-      num += dx * ((frames[start + k].midi as number) * 100 - meanY);
-      den += dx * dx;
-    }
-    const slope = den > 0 ? num / den : 0;
-    const detrended = new Float64Array(winFrames);
-    let minVal = Infinity;
-    let maxVal = -Infinity;
-    let energy = 0;
-    for (let k = 0; k < winFrames; k++) {
-      const y = (frames[start + k].midi as number) * 100 - (meanY + slope * (k - meanX));
-      detrended[k] = y;
-      if (y < minVal) minVal = y;
-      if (y > maxVal) maxVal = y;
-      energy += y * y;
-    }
-    const depthCents = (maxVal - minVal) / 2;
-    if (depthCents <= VIBRATO_MIN_DEPTH_CENTS || energy <= 1e-6) continue;
-
-    let bestLag = -1;
-    let bestCorr = -1;
-    for (let lag = minLag; lag <= maxLag; lag++) {
-      let ac = 0;
-      let e0 = 0;
-      let e1 = 0;
-      for (let k = 0; k + lag < winFrames; k++) {
-        const a = detrended[k];
-        const b = detrended[k + lag];
-        ac += a * b;
-        e0 += a * a;
-        e1 += b * b;
-      }
-      const norm = Math.sqrt(e0 * e1);
-      const corr = norm > 0 ? ac / norm : 0;
-      if (corr > bestCorr) {
-        bestCorr = corr;
-        bestLag = lag;
-      }
-    }
-    if (bestLag > 0 && bestCorr >= VIBRATO_MIN_AUTOCORR) {
-      const rateHz = frameRate / bestLag;
-      for (let k = start; k < start + winFrames; k++) {
-        vibratoFlags[k] = 1;
-        rates[k] = rateHz;
-        depths[k] = depthCents;
-      }
-    }
+    runStart = runEnd;
   }
 
   for (let i = 0; i < frames.length; i++) {
@@ -652,6 +688,157 @@ function measureMeanAbsCents(
   return count > 0 ? sum / count : 0;
 }
 
+function estimateLinearSlope(arr: Float64Array, start: number, end: number): number {
+  const n = end - start;
+  if (n < 2) return 0;
+  const meanX = (n - 1) / 2;
+  let meanY = 0;
+  for (let i = 0; i < n; i++) meanY += arr[start + i];
+  meanY /= n;
+  let num = 0;
+  let den = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = i - meanX;
+    num += dx * (arr[start + i] - meanY);
+    den += dx * dx;
+  }
+  return den > 0 ? num / den : 0;
+}
+
+function computeVibratoBaselineErrors(
+  trace: VocalPitchTrace,
+): { centsError: Float64Array; hasBaseline: Uint8Array } {
+  const frames = trace.frames;
+  const centsError = new Float64Array(frames.length);
+  const hasBaseline = new Uint8Array(frames.length);
+  const hopSeconds = trace.hopSize / Math.max(1, trace.sampleRate);
+  const frameRate = 1 / Math.max(1e-6, hopSeconds);
+
+  let s0 = 0;
+  while (s0 < frames.length) {
+    if (frames[s0].state !== "vibrato" || frames[s0].midi === null) {
+      s0++;
+      continue;
+    }
+    let s1 = s0 + 1;
+    while (
+      s1 < frames.length &&
+      frames[s1].state === "vibrato" &&
+      frames[s1].midi !== null &&
+      frames[s1].chordSymbol === frames[s0].chordSymbol &&
+      Math.abs(((frames[s1].midi as number) - (frames[s1 - 1].midi as number)) * 100) <= MAX_STEP_CENTS_PER_HOP
+    ) {
+      s1++;
+    }
+
+    const len = s1 - s0;
+    const midis = new Float64Array(len);
+    const rateValues: number[] = [];
+    const candidateTargets = new Set<number>();
+    for (let i = 0; i < len; i++) {
+      const f = frames[s0 + i];
+      midis[i] = f.midi as number;
+      if (f.vibratoRateHz !== null && Number.isFinite(f.vibratoRateHz)) {
+        rateValues.push(f.vibratoRateHz);
+      }
+      if (f.targetMidi !== null && !f.nonChordOverride) {
+        candidateTargets.add(f.targetMidi);
+      }
+    }
+
+    let rateHz = 5.5;
+    if (rateValues.length > 0) {
+      rateValues.sort((a, b) => a - b);
+      const mid = rateValues.length >> 1;
+      rateHz = rateValues.length % 2 === 1
+        ? rateValues[mid]
+        : (rateValues[mid - 1] + rateValues[mid]) / 2;
+    }
+    rateHz = clamp(rateHz, VIBRATO_MIN_HZ, VIBRATO_MAX_HZ);
+    const periodFrames = frameRate / rateHz;
+    const baseline = new Float64Array(len);
+
+    // A symmetric Hann window spanning two vibrato periods has a zero at the
+    // fundamental vibrato rate and preserves linear pitch drift with zero lag.
+    const hannRadius = Math.floor(periodFrames);
+    if (len >= 2 * hannRadius + 1 && periodFrames > 1) {
+      const minC = hannRadius;
+      const maxC = len - 1 - hannRadius;
+      for (let c = minC; c <= maxC; c++) {
+        let wSum = 0;
+        let ySum = 0;
+        for (let d = -hannRadius; d <= hannRadius; d++) {
+          const w = Math.abs(d) < periodFrames ? 0.5 * (1 + Math.cos((Math.PI * d) / periodFrames)) : 0;
+          wSum += w;
+          ySum += w * midis[c + d];
+        }
+        baseline[c] = wSum > 0 ? ySum / wSum : midis[c];
+      }
+      const slopeSpan = Math.min(maxC - minC + 1, Math.max(2, Math.round(2 * periodFrames)));
+      const leftSlope = maxC > minC ? estimateLinearSlope(baseline, minC, minC + slopeSpan) : 0;
+      const rightSlope = maxC > minC ? estimateLinearSlope(baseline, maxC - slopeSpan + 1, maxC + 1) : 0;
+      for (let c = 0; c < minC; c++) baseline[c] = baseline[minC] + leftSlope * (c - minC);
+      for (let c = maxC + 1; c < len; c++) baseline[c] = baseline[maxC] + rightSlope * (c - maxC);
+    } else if (len >= Math.ceil(periodFrames) && periodFrames > 1) {
+      const h = Math.max(0, Math.floor((periodFrames - 1) / 2));
+      const edgeW = Math.max(0, (periodFrames - (2 * h + 1)) / 2);
+      const pad = edgeW > 0 ? h + 1 : h;
+      const minC = pad;
+      const maxC = len - 1 - pad;
+      if (minC <= maxC) {
+        for (let c = minC; c <= maxC; c++) {
+          let sum = 0;
+          let wSum = 0;
+          for (let d = -h; d <= h; d++) {
+            sum += midis[c + d];
+            wSum += 1;
+          }
+          if (edgeW > 0) {
+            sum += edgeW * (midis[c - h - 1] + midis[c + h + 1]);
+            wSum += 2 * edgeW;
+          }
+          baseline[c] = sum / wSum;
+        }
+        for (let c = 0; c < minC; c++) baseline[c] = baseline[minC];
+        for (let c = maxC + 1; c < len; c++) baseline[c] = baseline[maxC];
+      } else {
+        let sum = 0;
+        for (let i = 0; i < len; i++) sum += midis[i];
+        baseline.fill(sum / len);
+      }
+    } else {
+      let sum = 0;
+      for (let i = 0; i < len; i++) sum += midis[i];
+      baseline.fill(sum / len);
+    }
+
+    const targets = [...candidateTargets];
+    for (let i = 0; i < len; i++) {
+      const f = frames[s0 + i];
+      if (f.targetMidi === null) continue;
+      let targetMidi = f.targetMidi;
+      if (targets.length > 0) {
+        let bestTarget = targets[0];
+        let bestDist = Math.abs(baseline[i] - bestTarget);
+        for (let t = 1; t < targets.length; t++) {
+          const dist = Math.abs(baseline[i] - targets[t]);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestTarget = targets[t];
+          }
+        }
+        targetMidi = bestTarget;
+      }
+      centsError[s0 + i] = (baseline[i] - targetMidi) * 100;
+      hasBaseline[s0 + i] = 1;
+    }
+
+    s0 = s1;
+  }
+
+  return { centsError, hasBaseline };
+}
+
 export function correctVocalPitchOffline(
   samples: Float32Array,
   sampleRate: number,
@@ -680,6 +867,8 @@ export function correctVocalPitchOffline(
   const timeResponseMs = clamp(params.timeResponseMs, 5, 250);
   const toleranceCents = clamp(params.toleranceCents, 0, 50);
   const maxShift = clamp(params.maxShiftSemitones, 0.5, 4);
+  const preserveExpression = Boolean(params.preserveExpression);
+  const vibratoBaselines = preserveExpression ? computeVibratoBaselineErrors(trace) : null;
 
   const hopMs = (trace.hopSize / sampleRate) * 1000;
   const emaAlpha = 1 - Math.exp(-hopMs / timeResponseMs);
@@ -697,10 +886,21 @@ export function correctVocalPitchOffline(
       frame.frequencyHz !== null &&
       frame.targetMidi !== null;
 
+    if (eligible && preserveExpression && frame.state === "slide") {
+      if (Math.abs(smoothedShiftSemitones) <= 1e-4) return null;
+      correctedFrames++;
+      return 2 ** (smoothedShiftSemitones / 12);
+    }
+
+    const effectiveCentsError =
+      vibratoBaselines && frame.state === "vibrato" && vibratoBaselines.hasBaseline[frame.index]
+        ? vibratoBaselines.centsError[frame.index]
+        : frame.centsError;
+
     let targetShift = 0;
-    if (eligible && Math.abs(frame.centsError as number) > toleranceCents) {
+    if (eligible && effectiveCentsError !== null && Math.abs(effectiveCentsError) > toleranceCents) {
       targetShift = clamp(
-        -((frame.centsError as number) / 100) * amount,
+        -(effectiveCentsError / 100) * amount,
         -maxShift,
         maxShift,
       );

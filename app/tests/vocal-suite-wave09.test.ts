@@ -273,6 +273,10 @@ test("Wave 09: project persistence & .pocket backup preserve vocalSuite and rese
   vs.chainPreset = "upfront";
   vs.breathAttenuationDb = 9;
   vs.pitchCorrection.overrides[5] = true;
+  assert.equal(vs.pitchCorrection.preserveExpression, true);
+  const unmarked = structuredClone(vs);
+  delete unmarked.pitchCorrection.preserveExpression;
+  assert.equal(validateVocalSuiteSettings(unmarked).pitchCorrection.preserveExpression, false);
 
   const project: Project = {
     version: 2,
@@ -307,11 +311,13 @@ test("Wave 09: project persistence & .pocket backup preserve vocalSuite and rese
   assert.equal(restoredVs.chainPreset, "upfront");
   assert.equal(restoredVs.breathAttenuationDb, 9);
   assert.equal(restoredVs.pitchCorrection.overrides[5], true);
+  assert.equal(restoredVs.pitchCorrection.preserveExpression, true);
 
   await store.save(parsed);
   const blob = await createBackup(parsed, store);
   const restored = await restoreBackup(blob, store);
   assert.equal(restored.project.tracks[0].vocalSuite?.chainPreset, "upfront");
+  assert.equal(restored.project.tracks[0].vocalSuite?.pitchCorrection.preserveExpression, true);
   assert.equal(restored.project.tracks[0].vocalSuite?.monitoringEnabled, false);
 });
 
