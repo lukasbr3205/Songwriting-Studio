@@ -23,12 +23,13 @@ try {
     const track = {id: "t", name: "Test", gainDb: -12, pan: 0, mute: false, solo: false, instrument: "synth",
       kind: "midi", clips: [clip], wamInstrument: instrument, plugins: [effect]};
     p.tracks = [track];
-    let pcm;
+    let pcm, right;
     const render = async (sampleRate = 48000, rangeStartTick = 0) => {
       const saved = validateProject(JSON.parse(JSON.stringify(p)));
       if (!saved.ok) throw new Error(JSON.stringify(saved));
       const { wav } = await renderMixdownDetailed(saved.project, { sampleRate, rangeStartTick, tailSeconds: 0, bypassMasterNonlinear: true });
-      const data = decodeWav(wav).channelData[0];
+      const [data, r] = decodeWav(wav).channelData;
+      right = r;
       pcm = data;
       return (start, end) => {
         const samples = data.slice(Math.round(start * sampleRate), Math.round(end * sampleRate));
@@ -76,10 +77,31 @@ try {
     clip.notes = Array.from({length: 320}, (_,i) => ({...note(i*48), durationTicks: 36}));
     const dense = await render();
     const windows = clip.notes.map((_,i) => dense(i*.05 + .01, i*.05 + .035));
-    return { isolated: crossOriginIsolated, blocked, results, tuning, minNote: Math.min(...windows) };
+    // Exceed the native rolling threshold in a mixed project. MIDI and audio
+    // must be queued together before quantum zero, even without shared memory.
+    track.pan = -1;
+    p.tracks.push({
+      id: "native", name: "Native", gainDb: -12, pan: 1, mute: false, solo: false,
+      instrument: "piano", kind: "midi", clips: [{ ...clip, id: "native-clip" }],
+    });
+    const suspend = OfflineAudioContext.prototype.suspend;
+    let pauses = 0;
+    OfflineAudioContext.prototype.suspend = function (at) { pauses++; return suspend.call(this, at); };
+    try {
+      const mixed = await render();
+      const native = [right.subarray(0, 2400), right.subarray(-2400)].map(chunk =>
+        Math.sqrt(chunk.reduce((s, x) => s + x * x, 0) / chunk.length));
+      const wam = clip.notes.map((_, i) => mixed(i * .05 + .01, i * .05 + .035));
+      return { isolated: crossOriginIsolated, blocked, results, tuning, minNote: Math.min(...windows),
+        pauses, minMixed: Math.min(...wam, ...native) };
+    } finally {
+      OfflineAudioContext.prototype.suspend = suspend;
+    }
   });
   console.log(JSON.stringify(result));
   assert.equal(result.isolated, false);
+  assert.equal(result.pauses, 0);
+  assert.ok(result.minMixed > 0.0001);
   assert.equal(result.blocked.length, 2);
   for (const error of result.blocked) assert.match(error, /export blocked|unavailable|unsupported/i);
   for (const r of result.results) {

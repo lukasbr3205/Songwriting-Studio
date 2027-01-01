@@ -146,9 +146,9 @@ export class WebAudioSink implements Sink {
     entry.proc?.dispose();
   }
 
-  syncProject(project: Project, bpm?: number): void {
+  syncProject(project: Project, bpm?: number, staticBounce = false): void {
     if (this.disposed) return;
-    this.graph.syncProject(project, bpm);
+    this.graph.syncProject(project, bpm, staticBounce);
     this.project = project;
     const activeIds = new Set<string>();
     const effectiveBpm = bpm ?? project.tempoMap[0]?.bpm ?? 120;

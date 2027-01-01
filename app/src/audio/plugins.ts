@@ -258,7 +258,10 @@ export function buildPluginChain(
   fx: Record<string, number | string | boolean | undefined>,
   makeImpulse: (ctx: BaseAudioContext) => AudioBuffer,
   bpm = 120,
-  options?: { irBuffers?: ReadonlyMap<string, AudioBuffer> },
+  options?: {
+    irBuffers?: ReadonlyMap<string, AudioBuffer>;
+    offlineReverb?: { input: ConvolverNode; gain: number };
+  },
 ): PluginChainHandle {
   const nodes: AudioNode[] = [];
   const oscillators: OscillatorNode[] = [];
@@ -453,15 +456,19 @@ export function buildPluginChain(
   // 8. Parallel Reverb Send (per-track room insert when fx.reverb > 0; shares 1 impulse buffer per ctx)
   const reverbAmt = readParam(fx, "reverb");
   if (reverbAmt > 0 && !bypassSpace) {
-    const room = track(ctx.createConvolver());
-    room.buffer = makeImpulse(ctx);
-
     const send = track(ctx.createGain());
     send.gain.value = reverbAmt / 100;
-
     connect(last, send);
-    send.connect(room);
-    room.connect(sum);
+    const pool = options?.offlineReverb;
+    if (pool) {
+      send.gain.value *= pool.gain;
+      send.connect(pool.input);
+    } else {
+      const room = track(ctx.createConvolver());
+      room.buffer = makeImpulse(ctx);
+      send.connect(room);
+      room.connect(sum);
+    }
   }
 
   const ceiling = sum === output ? undefined : applyExtendedStudioChain(ctx, sum, output, { limiter: true }, bpm);
