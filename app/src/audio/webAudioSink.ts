@@ -17,6 +17,7 @@ import { renderBankVoice } from "./instrumentBank.ts";
 import type { Effects, Project } from "../storage/project.ts";
 import type { TempoMap } from "./tempo.ts";
 import { MixGraph, resolveMixAudibility, type MixGraphOptions, type StereoMeterReading } from "./mixGraph.ts";
+import { createSeededRandom } from "./seededNoise.ts";
 import { WamMidi } from "./wam/wamMidi.ts";
 import { resolveAllowlistedWam, isWamTypeId } from "./wam/wamAllowlist.ts";
 import { createWamDeviceProcessor, WamDeviceProcessor } from "./wam/wamAdapter.ts";
@@ -534,7 +535,15 @@ export class WebAudioSink implements Sink {
         } catch { /* already stopped */ }
       },
     };
-    sources[0].onended = () => { for (const n of nodes) n.disconnect(); this.voices.delete(voice); };
+    // Drum layers end at different times (e.g. snare body before wires).
+    // Main-thread delivery of the first ended event must not truncate the rest.
+    let remaining = sources.length;
+    for (const source of sources) source.onended = () => {
+      source.onended = null;
+      if (--remaining !== 0) return;
+      for (const n of nodes) n.disconnect();
+      this.voices.delete(voice);
+    };
     return voice;
   }
 
@@ -809,7 +818,10 @@ export class WebAudioSink implements Sink {
       const len = this.ctx.sampleRate;
       const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      // Recreate the same noise table in each offline mix and isolated stem.
+      // Keep normal playback varied and leave sampler round-robin policy alone.
+      const random = isOfflineAudioContext(this.ctx) ? createSeededRandom(0x4452554d) : Math.random;
+      for (let i = 0; i < len; i++) d[i] = random() * 2 - 1;
       this.noise = buf;
     }
     return this.noise;

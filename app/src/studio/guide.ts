@@ -1150,7 +1150,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     whatItDoes: "Combines the Wave 04 Amp & Cabinet Studio with Wave 05 Pedalboard inserts and the transport-locked Looper so you can audition, adjust, and record clean or edge-of-breakup guitar parts without external software.",
     controls: [
       { name: "1. Pick a Base Voice", description: "Choose a guitar track (such as Strat Neck Clean or Electric Guitar) or use Smart Search (⌘K / Ctrl+K) to load an editable tone recipe." },
-      { name: "2. Shape the Insert Chain", description: "The channel amp comes first. Add a compressor or overdrive in the FX Rack, then use the arrows to move it before your other inserts." },
+      { name: "2. Shape the Insert Chain", description: "The channel amp comes first. Add a compressor or overdrive in the FX Rack, then use the arrows to move it before your other inserts. On Distortion and Fuzz, try Reduce aliasing if high notes sound metallic. It softens fast transitions and uses extra processing. Leave it off for the original sound." },
       { name: "3. Set Amp & Cabinet", description: "Choose a clean or crunch amp model and pair it with a 1×12 or 2×12 cabinet (or import your own WAV impulse response)." },
       { name: "4. Add Space & Loop", description: "Place Chorus, Studio Delay, or Spring/Plate Reverb after the amp, then use the Looper to practice rhythm and lead layers in sync with the bar grid." }
     ],
