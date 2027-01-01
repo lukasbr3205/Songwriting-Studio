@@ -236,7 +236,7 @@ export function renderTrustworthyMeterStrip(input: TrustworthyMeterRenderInput):
     `<div class="trust-meter-strip" data-trust-meter="${safeId}" aria-label="Trustworthy Mixing Meters">` +
     `<div class="trust-meter-cell"><span class="trust-meter-lbl">Peak</span><strong class="trust-meter-val" data-meter-peak>${fmtDb(Math.max(frame.peakDbL, frame.peakDbR))} dBFS</strong></div>` +
     `<div class="trust-meter-cell"><span class="trust-meter-lbl">RMS</span><strong class="trust-meter-val" data-meter-rms>${fmtDb(Math.max(frame.rmsDbL, frame.rmsDbR))} dBFS</strong></div>` +
-    `<div class="trust-meter-cell"><span class="trust-meter-lbl" title="Channel strip compressor gain reduction">Strip GR</span><strong class="trust-meter-val" data-meter-gr>${frame.gainReductionDb.toFixed(1)} dB</strong></div>` +
+    `<div class="trust-meter-cell"><span class="trust-meter-lbl" title="Largest gain reduction reported by a single active strip or insert stage">Max GR</span><strong class="trust-meter-val" data-meter-gr>${frame.gainReductionDb.toFixed(1)} dB</strong></div>` +
     `<div class="trust-meter-cell"><span class="trust-meter-lbl">Phase</span><strong class="trust-meter-val" data-meter-corr>${corr >= 0 ? "+" : ""}${corr.toFixed(2)}</strong>` +
     `<span class="trust-corr-bar" aria-hidden="true"><span class="trust-corr-dot" style="left:${corrPct}%"></span></span></div>` +
     `<div class="trust-meter-cell"><span class="trust-meter-lbl" title="Estimated post-fader loudness. M covers 400 ms. I covers this uninterrupted playback in the open rack.">Live LUFS</span><strong class="trust-meter-val" data-meter-lufs>${escapeHtml(lufsText)}</strong></div>` +

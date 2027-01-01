@@ -92,7 +92,9 @@ export interface StereoMeterReading {
   rmsDbR: number;
   clippedL: boolean;
   clippedR: boolean;
+  /** Deepest reported gain reduction across the strip and active inserts. */
   gainReductionDb: number;
+  stripGainReductionDb?: number;
   correlation: number;
 }
 
@@ -272,6 +274,7 @@ export class TrackMixChannel {
   private readonly deviceChain: DeviceChainHost;
   private readonly scheduledDeviceLanes = new Set<string>();
   private fxSig: string;
+  private fxBypassed = false;
   private meter: StereoMeterTap;
   private currentOutput: "master" | "group" = "master";
   private readonly ctx: BaseAudioContext;
@@ -340,7 +343,7 @@ export class TrackMixChannel {
     this.fxSig = fxTopologySignature(initial.fx, bpm);
     this.chain = buildPluginChain(ctx, this.inputTrim, this.wetBus, (initial.fx ?? {}) as Record<string, number | string | boolean | undefined>, impulse, bpm, { irBuffers: this.irBuffers });
     try {
-      this.deviceChain = new DeviceChainHost(ctx, this.wetBus, this.wetGain, { bpm, initial: initial.plugins });
+      this.deviceChain = new DeviceChainHost(ctx, this.wetBus, this.wetGain, { bpm, initial: initial.plugins, calibratedDSP: initial.fx?.calibratedDSP });
     } catch (error) {
       this.chain.disconnect();
       throw error;
@@ -374,6 +377,7 @@ export class TrackMixChannel {
     const now = ctx.currentTime;
     this.inputTrim.gain.setValueAtTime(dbToLinear(initial.inputTrimDb ?? 0), now);
     const bypassed = initial.fxBypass === true;
+    this.fxBypassed = bypassed;
     this.dryBypass.gain.setValueAtTime(bypassed ? 1 : 0, now);
     this.wetGain.gain.setValueAtTime(bypassed ? 0 : 1, now);
     this.fader.gain.setValueAtTime(dbToLinear(initial.gainDb ?? 0), now);
@@ -428,6 +432,7 @@ export class TrackMixChannel {
 
     // Click-free global FX bypass crossfade
     const bypassed = track.fxBypass === true;
+    this.fxBypassed = bypassed;
     setParamSmooth(this.dryBypass.gain, bypassed ? 1 : 0, now, this.isOffline);
     setParamSmooth(this.wetGain.gain, bypassed ? 0 : 1, now, this.isOffline);
 
@@ -458,7 +463,7 @@ export class TrackMixChannel {
       );
     }
     // Update extensible insert devices in place (rebuilds only this track on add/remove/reorder)
-    this.deviceChain.syncInstances(track.plugins, bpm);
+    this.deviceChain.syncInstances(track.plugins, bpm, track.fx?.calibratedDSP === true);
     // Scheduling writes directly to AudioParams, leaving the stored base value
     // unchanged. When a lane disappears, restore just that control and cancel
     // its pending ramps without disrupting the rest of the device.
@@ -576,7 +581,12 @@ export class TrackMixChannel {
 
   readMeter(): StereoMeterReading {
     if (this.disconnected) return SILENT_METER;
-    return this.meter.read(this.chain.getGainReductionDb?.() ?? 0);
+    if (this.fxBypassed) return this.meter.read(0);
+    const stripGr = this.chain.getGainReductionDb?.() ?? 0;
+    const deviceGr = this.deviceChain.getGainReductionDb();
+    const reading = this.meter.read(Math.min(0, stripGr, deviceGr));
+    reading.stripGainReductionDb = stripGr;
+    return reading;
   }
 
   isAmpClipping(): boolean {
@@ -662,6 +672,7 @@ export class MixGraph {
   private masterComp: DynamicsCompressorNode | null = null;
   private masterLimiterDry: GainNode;
   private masterLimiterWet: GainNode;
+  private masterLimiterOn = true;
   private masterOut: GainNode;
   private masterMeter: StereoMeterTap;
 
@@ -886,6 +897,7 @@ export class MixGraph {
     setParamSmooth(this.masterGain.gain, masterLin, now, this.isOffline);
     if (!this.bypassMasterNonlinear && this.masterComp) {
       const limOn = masterCfg.limiter !== false;
+      this.masterLimiterOn = limOn;
       setParamSmooth(this.masterLimiterWet.gain, limOn ? 1 : 0, now, this.isOffline);
       setParamSmooth(this.masterLimiterDry.gain, limOn ? 0 : 1, now, this.isOffline);
     }
@@ -1051,7 +1063,8 @@ export class MixGraph {
     if (busId === "group") return this.groupMeter.read(this.groupChain?.getGainReductionDb?.() ?? 0);
     if (busId === "room") return this.roomMeter.read(0);
     if (busId === "delay") return this.delayMeter.read(0);
-    const masterGr = this.masterComp && typeof this.masterComp.reduction === "number" ? this.masterComp.reduction : 0;
+    const masterGr = this.masterLimiterOn && this.masterComp && typeof this.masterComp.reduction === "number" && Number.isFinite(this.masterComp.reduction)
+      ? Math.min(0, this.masterComp.reduction) : 0;
     return this.masterMeter.read(masterGr);
   }
 

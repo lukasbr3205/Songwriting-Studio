@@ -1962,3 +1962,19 @@ html[data-theme="light"] .pedalboard-shell select { background: white; color: #2
 #smart-search-modal #ss-preset-notice:empty { display: none; }
 html[data-theme="light"] #smart-search-modal :is(.ss-w11-params,.ss-w11-chain-head,.ss-macro-val,.ss-diff-preview,.ss-reason-chip) { color: #3e4258; }
 html[data-theme="light"] #smart-search-modal .ss-mode-btn.is-active { color: white; }
+
+.pro-fx-header .dsp-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pro-fx-header .dsp-mode input { margin: 0; accent-color: var(--pr-accent); }
+.pro-fx-header .dsp-mode span { flex: 1 1 260px; font-weight: 400; line-height: 1.4; }
+@media (pointer: coarse) {
+  .pro-fx-header .dsp-mode { min-height: 44px; }
+}

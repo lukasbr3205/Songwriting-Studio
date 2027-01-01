@@ -1,5 +1,15 @@
 # Current handoff
 
+## CP12 audio integration
+
+`fix/cp12-dsp-integration` builds on [PR #23](https://github.com/lukasbr3205/Songwriting-Studio/pull/23) at `e11b3ae49e36643c47e37edaf16cbc86a723a231`. Review separately before merging. No deployment.
+
+- Both FX Rack options start off. **Calibrated DSP** changes strip filter response, insert gate detection, DC filtering on asymmetric drive stages and stereo linking for the mix compressor. **Tape level match** sets a fixed trim using a sine peaking at −12 dBFS. Lower monitor volume before switching. The trim can raise peaks and does not prevent clipping.
+- Both choices survive a Pro FX preset change, save and backup. Flat resets tape matching and leaves the insert calibration choice intact. **Max GR** shows the deepest reduction reported by a single active processor or band. Strip GR remains separate. Compressor makeup can increase output level.
+- Run `node scripts/browser-dsp-compat.mjs <prior-dist>` and `node scripts/browser-insert-recall.mjs <prior-dist>` against a build of PR #23. Each of six strip and six insert fixtures had zero sample difference with the new settings absent. In Chrome, calibration moved cutoff gain from +0.71 to −3.01 dB. Tape at 60% changed from −4.10 to +0.04 dB gain for the reference sine. Linked compressor reduction for a left-only test rose from 4.47 to 8.99 dB with silent right output.
+- TypeScript, 466 tests, the production build and all 60 Chrome suites passed. The calibrated gate measured 0.0962% THD or less across the tested steady-state knee cases. The settings suite covers preset switching, undo and redo, saved track state and narrow viewports.
+- Keep pedal oversampling out for now. The candidate added 192 samples at 48 kHz. Large-session bounce scaling and per-track convolution remain open. Synthetic browser checks do not establish hardware latency, physical input behavior or Safari and Firefox parity.
+
 ## Vocal expression review
 
 `fix/cp12-vocal-expression` is stacked on [PR #22](https://github.com/lukasbr3205/Songwriting-Studio/pull/22) at `056d6fcdd7a5f0aa46b876cd8be8f192133c88ee`. That PR passed its GitHub check. No merge or deployment.

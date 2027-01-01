@@ -375,6 +375,16 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
           "Increase warmth and density. Start low to preserve the first sound of the pick.",
       },
       {
+        name: "FX Rack → Tape level match",
+        description:
+          "Turn down your monitors before switching this on. It compensates for tape level loss using a reference tone. Peaks can still clip.",
+      },
+      {
+        name: "FX Rack → Calibrated DSP",
+        description:
+          "Switches filter response, gate, drive and stereo dynamics on this track. Compare at low volume. Both options start off and stay with the track when you change FX Rack presets.",
+      },
+      {
         name: "Mixer → Plugins → Tube Drive",
         description:
           "Adds a brighter crunch with speaker filtering. Compare it separately before combining it with an amp.",
@@ -1120,7 +1130,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     title: "Trustworthy Metering (Peak, RMS, GR, Phase & BS.1770-4 LUFS)",
     category: "Studio Tools",
     plainEnglish: "Watch the selected track during playback. Try changing its fader and listen for how the loudness changes.",
-    whatItDoes: "Peak and RMS show the selected track after the fader. Strip GR shows gain reduction in the channel strip compressor. The phase display compares the two channels. M estimates momentary loudness over 400 ms. I follows uninterrupted playback in the visible rack.",
+    whatItDoes: "Peak and RMS show the selected track after the fader. Max GR shows the largest gain reduction reported by one active compressor or insert band. The compressor panel shows only the channel strip compressor. The phase display compares the two channels. M estimates momentary loudness over 400 ms. I follows uninterrupted playback in the visible rack.",
     controls: [
       { name: "Latched Clip Reset", description: "A detected sample at 0 dBFS or higher lights CLIP. Turn down gain and click Reset. Intersample peaks can still exceed the sample peak." },
       { name: "Phase Correlation (-1 to +1)", description: "+1.00 is identical mono, +0.3 to +0.8 is healthy stereo, 0.0 is uncorrelated, and negative values warn of phase cancellation in mono." },

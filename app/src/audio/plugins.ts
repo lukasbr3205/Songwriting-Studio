@@ -1,5 +1,6 @@
+import { createDcBlocker } from "./dcBlocker.ts";
 import { syncedDelaySeconds } from "./automation.ts";
-import { applyExtendedStudioChain, hasExtendedCompressor, type ExtendedStudioFx } from "./ampRack.ts";
+import { applyExtendedStudioChain, BUTTERWORTH_Q_DB, hasExtendedCompressor, type ExtendedStudioFx } from "./ampRack.ts";
 // Pure Web Audio API channel-strip plugins, presets, and shared DSP chain builder.
 // Zero DOM dependencies — usable by both Track Channels (mix.ts) and Live Input Monitoring (liveInput.ts).
 
@@ -288,7 +289,7 @@ export function buildPluginChain(
     const filter = track(ctx.createBiquadFilter());
     filter.type = "highpass";
     filter.frequency.value = clamp(hpf, 20, 400);
-    filter.Q.value = Math.SQRT1_2;
+    filter.Q.value = fx.calibratedDSP === true ? BUTTERWORTH_Q_DB : Math.SQRT1_2;
     last = connect(last, filter);
   }
 
@@ -335,7 +336,7 @@ export function buildPluginChain(
     }
   }
 
-  // 3. Amp / Tube Drive (asymmetric soft-clipper + 4.5 kHz cabinet LPF + auto makeup attenuation)
+  // 3. Amp / Tube Drive (asymmetric soft-clipper + DC blocker + 4.5 kHz cabinet LPF + auto makeup attenuation)
   const drive = readParam(fx, "drive");
   if (drive > 0 && !bypassAmp) {
     const shaper = track(ctx.createWaveShaper());
@@ -345,12 +346,13 @@ export function buildPluginChain(
     const cab = track(ctx.createBiquadFilter());
     cab.type = "lowpass";
     cab.frequency.value = 4500;
-    cab.Q.value = Math.SQRT1_2;
+    cab.Q.value = fx.calibratedDSP === true ? BUTTERWORTH_Q_DB : Math.SQRT1_2;
 
     const makeup = track(ctx.createGain());
     makeup.gain.value = 1 / (1 + (drive / 100) * 1.4);
 
     last = connect(last, shaper);
+    if (fx.calibratedDSP === true && Math.round(drive) > 0) last = connect(last, track(createDcBlocker(ctx)));
     last = connect(last, cab);
     last = connect(last, makeup);
   }
@@ -575,6 +577,8 @@ export function computeEqResponseCurve(
   sampleRate = 48000,
 ): number[] {
   if (fx.bypassEq === true) return frequencies.map(() => 0);
+  // Match the actual resonance on older strips, including their peak at cutoff.
+  const cutQ = fx.calibratedDSP === true ? Math.SQRT1_2 : 10 ** (Math.SQRT1_2 / 20);
   const hpf = readParam(fx, "hpf");
   const low = readParam(fx, "low");
   const mid = readParam(fx, "mid");
@@ -587,12 +591,12 @@ export function computeEqResponseCurve(
 
   return frequencies.map((f) => {
     let db = 0;
-    if (hpf > 0) db += biquadMagDb("highpass", clamp(hpf, 20, 400), Math.SQRT1_2, 0, f, sampleRate);
+    if (hpf > 0) db += biquadMagDb("highpass", clamp(hpf, 20, 400), cutQ, 0, f, sampleRate);
     if (low !== 0) db += biquadMagDb("lowshelf", 200, Math.SQRT1_2, low, f, sampleRate);
     if (mid !== 0) db += biquadMagDb("peaking", midFreq, midQ, mid, f, sampleRate);
     if (high !== 0) db += biquadMagDb("highshelf", 4000, Math.SQRT1_2, high, f, sampleRate);
     if (presence !== 0) db += biquadMagDb("peaking", presenceHz, 1.2, presence, f, sampleRate);
-    if (lpf < 20000) db += biquadMagDb("lowpass", lpf, Math.SQRT1_2, 0, f, sampleRate);
+    if (lpf < 20000) db += biquadMagDb("lowpass", lpf, cutQ, 0, f, sampleRate);
     return Math.max(-36, Math.min(24, db));
   });
 }

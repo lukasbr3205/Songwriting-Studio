@@ -132,7 +132,7 @@ export function buildRigMonitorChain(
     } else {
       const stripFx = target ? target.fx ?? {} : fx;
       strip = buildPluginChain(ctx, input, wetBus, stripFx, impulse, bpm);
-      const options = { initial: target?.plugins, bpm, liveInput: true };
+      const options = { initial: target?.plugins, bpm, liveInput: true, calibratedDSP: stripFx.calibratedDSP };
       devices = new DeviceChainHost(ctx, wetBus, output, options);
     }
     const unavailable = devices?.getProcessors().filter(p => p.unavailableReason).length ?? 0;
@@ -2195,7 +2195,7 @@ export function setupRecording(host: Host) {
     }
   });
 
-  const updateMeterDom = (id: string, m: { peakL: number; peakR: number; rmsL: number; rmsR: number; clippedL?: boolean; clippedR?: boolean; gainReductionDb?: number }, now: number) => {
+  const updateMeterDom = (id: string, m: { peakL: number; peakR: number; rmsL: number; rmsR: number; clippedL?: boolean; clippedR?: boolean; gainReductionDb?: number; stripGainReductionDb?: number }, now: number) => {
     const prev = peakHold.get(id) ?? { l: 0, r: 0, tL: now, tR: now, clipped: false };
     if (m.peakL >= prev.l) { prev.l = m.peakL; prev.tL = now; }
     else if (now - prev.tL > 1200) { prev.l = Math.max(m.peakL, prev.l * 0.92); }
@@ -2227,7 +2227,7 @@ export function setupRecording(host: Host) {
     if (typeof m.gainReductionDb === "number") {
       const grBar = document.querySelector<HTMLElement>(`[data-gr-meter="${esc}"]`);
       const grVal = document.querySelector<HTMLElement>(`[data-gr-readout="${esc}"]`);
-      const grAbs = Math.max(0, -m.gainReductionDb);
+      const grAbs = Math.max(0, -(m.stripGainReductionDb ?? m.gainReductionDb));
       if (grBar) grBar.style.width = `${Math.min(100, (grAbs / 24) * 100).toFixed(1)}%`;
       if (grVal) grVal.textContent = grAbs > 0.05 ? `-${grAbs.toFixed(1)} dB` : "0.0 dB";
     }

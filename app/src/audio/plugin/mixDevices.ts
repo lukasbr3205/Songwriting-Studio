@@ -9,6 +9,7 @@
  * 7. `pocket.mix.stereo`    — Stereo Width M/S Matrix (0–200%, Mono Check, Zero Fake Gain Boost)
  */
 import { makeTubeCurve } from "../ampRack.ts";
+import { wireDriveOutput } from "../dcBlocker.ts";
 import { scheduleDeviceParam } from "./paramSchedule.ts";
 import type {
   DeviceCapabilities,
@@ -97,6 +98,7 @@ export function dynamicsGraph(host: DeviceHostContext, initial: PluginInstance, 
   const values: Record<string, PluginParamValue> = {};
   for (const p of def.parameters) values[p.id] = initial.params[p.id] ?? p.defaultValue;
   const bindings = new Map<string, Binding[]>();
+  const grReaders: (() => number)[] = [];
   function bind(key: string | number, control: AudioParam, map: MapValue = v => v, exponential = false) {
     if (typeof key === "number") { control.value = map(key); return; }
     control.value = map(Number(values[key]));
@@ -106,10 +108,7 @@ export function dynamicsGraph(host: DeviceHostContext, initial: PluginInstance, 
   }
   function compressor(src: AudioNode, threshold: number | string, ratio: number | string,
     attack: number | string, release: number | string, knee: number | string,
-    maps: { ratio?: MapValue; threshold?: MapValue; time?: MapValue } = {}) {
-    // Rectify before folding to mono so opposite phase channels cannot cancel.
-    const abs = shape(Math.abs);
-    src.connect(gain(1 / 8)).connect(abs);
+    maps: { ratio?: MapValue; threshold?: MapValue; time?: MapValue; meter?: boolean | (() => boolean) } = {}) {
     const detector = (time: number | string) => {
       const f = own(ctx.createBiquadFilter());
       f.type = "lowpass";
@@ -120,7 +119,20 @@ export function dynamicsGraph(host: DeviceHostContext, initial: PluginInstance, 
     const fast = detector(attack), slow = detector(release);
     fast.channelCount = 1;
     fast.channelCountMode = "explicit";
-    abs.connect(fast).connect(slow);
+    if (host.calibratedDSP) {
+      // Rectify each channel, then link at max(|L|, |R|) = |L| + max(0, |R| - |L|).
+      // A mono input has a silent second splitter output. Only the detector is split.
+      const channels = own(ctx.createChannelSplitter(2));
+      src.connect(gain(1 / 8)).connect(shape(Math.abs)).connect(channels);
+      const difference = shape(v => Math.max(0, v));
+      channels.connect(difference, 1);
+      channels.connect(gain(-1), 0).connect(difference);
+      channels.connect(fast, 0);
+      difference.connect(fast);
+    } else {
+      src.connect(gain(1 / 8)).connect(shape(Math.abs)).connect(fast);
+    }
+    fast.connect(slow);
     // max(fast, slow) = fast + max(0, slow - fast)
     const hold = shape(v => Math.max(0, v));
     fast.connect(gain(-1)).connect(hold);
@@ -147,6 +159,22 @@ export function dynamicsGraph(host: DeviceHostContext, initial: PluginInstance, 
       above.connect(normalize).connect(shape(v => (1 - Math.abs(v)) ** 2 / 8, 257)).connect(restore).connect(reduction);
     }
     bind(ratio, reduction.gain, v => (1 / clamp(maps.ratio?.(v) ?? v, 1, 20) - 1) / 128);
+    // Observe the actual attenuation control immediately before its dB-to-gain
+    // conversion. No analyser or meter buffer is needed for offline rendering.
+    const meter = maps.meter;
+    if (meter && !host.isOffline && typeof ctx.createAnalyser === "function") {
+      const tap = own(ctx.createAnalyser());
+      tap.fftSize = 2048;
+      const samples = new Float32Array(tap.fftSize);
+      reduction.connect(tap);
+      grReaders.push(() => {
+        if (meter !== true && !meter()) return 0;
+        tap.getFloatTimeDomainData(samples);
+        let min = 0;
+        for (const v of samples) if (v < min && Number.isFinite(v)) min = v;
+        return min * 128;
+      });
+    }
     const attenuator = gain(1);
     reduction.connect(shape(v => dbToGain(Math.min(0, v * 128)) - 1, 4097)).connect(attenuator.gain);
     src.connect(attenuator);
@@ -189,6 +217,15 @@ export function dynamicsGraph(host: DeviceHostContext, initial: PluginInstance, 
       getState: () => ({ ...initial, bypass, params: { ...values } }),
       getLatencySamples: () => 0,
       getTailSeconds: () => tail,
+      getGainReductionDb() {
+        if (disposed || bypass || ctx.state !== "running") return 0;
+        let minGr = 0;
+        for (const read of grReaders) {
+          const gr = read();
+          if (gr < minGr) minGr = gr;
+        }
+        return minGr;
+      },
       dispose() {
         if (disposed) return;
         disposed = true;
@@ -270,7 +307,7 @@ export const MIX_COMP_DEFINITION: DeviceDefinition = {
     const g = dynamicsGraph(host, initialState, MIX_COMP_DEFINITION);
     const makeup = g.gain();
     g.bind("makeup", makeup.gain, dbToGain, true);
-    g.compressor(g.input, "threshold", "ratio", "attack", "release", "knee").connect(makeup).connect(g.wet);
+    g.compressor(g.input, "threshold", "ratio", "attack", "release", "knee", { meter: true }).connect(makeup).connect(g.wet);
     return g.finish(0);
   },
 };
@@ -339,14 +376,15 @@ export const MIX_MULTIBAND_DEFINITION: DeviceDefinition = {
     const band = (name: string, src: AudioNode, attack: number, release: number) => {
       const level = g.gain(), gate = g.gain();
       g.bind(name + "Gain", level.gain, dbToGain, true);
-      g.compressor(src, name + "Threshold", name + "Ratio", attack, release, 12)
+      const meter = () => g.values.soloBand === "none" || g.values.soloBand === name;
+      g.compressor(src, name + "Threshold", name + "Ratio", attack, release, 12, { meter })
         .connect(level).connect(gate).connect(g.wet);
-      return { name, gate };
+      return { meter, gate };
     };
     const bands = [band("low", low, .025, .25), band("mid", mid, .012, .15), band("high", high, .005, .09)];
     return g.finish(.25, (at, immediate) => {
-      for (const { name, gate } of bands) {
-        setSmooth(gate.gain, g.values.soloBand === "none" || g.values.soloBand === name ? 1 : 0, at, immediate);
+      for (const { meter, gate } of bands) {
+        setSmooth(gate.gain, meter() ? 1 : 0, at, immediate);
       }
     });
   },
@@ -383,7 +421,7 @@ export const MIX_DEESSER_DEFINITION: DeviceDefinition = {
     g.input.connect(detector);
     g.input.connect(processed);
     detector.connect(g.gain(-1)).connect(processed);
-    g.compressor(detector, "threshold", "amount", .002, .06, 6, { ratio: amount => 1 + amount * .11 })
+    g.compressor(detector, "threshold", "amount", .002, .06, 6, { ratio: amount => 1 + amount * .11, meter: () => !g.values.audition })
       .connect(processed);
     detector.connect(listen).connect(g.wet);
     processed.connect(g.wet);
@@ -459,7 +497,7 @@ export const MIX_LIMITER_DEFINITION: DeviceDefinition = {
     // envelope stage handles sustained peaks. No lookahead or oversampling.
     const guard = g.shape(x => x);
     g.input.connect(drive);
-    g.compressor(drive, "ceiling", 20, .001, "release", 0)
+    g.compressor(drive, "ceiling", 20, .001, "release", 0, { meter: true })
       .connect(normalize).connect(guard).connect(restore).connect(g.wet);
     return g.finish(0);
   },
@@ -502,7 +540,9 @@ export const MIX_SATURATOR_DEFINITION: DeviceDefinition = {
     const autoComp = ctx.createGain();
 
     input.connect(dryMix); dryMix.connect(output);
-    input.connect(shaper); shaper.connect(lowTilt); lowTilt.connect(highTilt); highTilt.connect(autoComp); autoComp.connect(wetMix); wetMix.connect(output);
+    input.connect(shaper); lowTilt.connect(highTilt); highTilt.connect(autoComp); autoComp.connect(wetMix); wetMix.connect(output);
+
+    const driveOutput = wireDriveOutput(ctx, shaper, lowTilt);
 
     const params: Record<string, PluginParamValue> = {};
     for (const p of MIX_SATURATOR_PARAMS) params[p.id] = initialState.params[p.id] ?? p.defaultValue;
@@ -513,6 +553,7 @@ export const MIX_SATURATOR_DEFINITION: DeviceDefinition = {
       if (id === "drive") {
         const drive = clamp(Number(params.drive), 0, 100);
         shaper.curve = makeTubeCurve(drive / 100, true);
+        driveOutput.setActive(host.calibratedDSP === true && Math.round(drive * 2) > 0);
         setSmooth(autoComp.gain, computeSaturatorAutoGain(drive), at, host.isOffline);
       } else if (id === "tone") {
         const tone = clamp(Number(params.tone), -6, 6);
@@ -551,7 +592,10 @@ export const MIX_SATURATOR_DEFINITION: DeviceDefinition = {
       getLatencySamples: () => 0,
       getTailSeconds: () => 0,
       dispose() {
-        try { for (const n of [input, output, dryMix, wetMix, shaper, lowTilt, highTilt, autoComp]) n.disconnect(); } catch { /* ignore */ }
+        try {
+          driveOutput.disconnect();
+          for (const n of [input, output, dryMix, wetMix, shaper, lowTilt, highTilt, autoComp]) n.disconnect();
+        } catch { /* ignore */ }
       },
     };
   },

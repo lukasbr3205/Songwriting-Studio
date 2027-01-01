@@ -1,3 +1,4 @@
+import { createDcBlocker } from "./dcBlocker.ts";
 // Pro Amp, Compressor, EQ & Studio FX DSP Engine.
 // Pure Web Audio API signal-processing chains with zero DOM dependencies.
 // 100% backward-compatible extension of `Effects` from `../storage/project.ts`.
@@ -701,6 +702,9 @@ function dbToGain(db: number): number {
   return Math.pow(10, db / 20);
 }
 
+/** Web Audio uses dB resonance for lowpass/highpass BiquadFilterNode.Q (-3.0103 dB = linear 1/sqrt(2)). */
+export const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+
 function safeFreq(ctx: BaseAudioContext, hz: number, minHz = 20): number {
   const nyquistGuard = Math.max(minHz + 10, ctx.sampleRate * 0.45);
   return clamp(hz, minHz, nyquistGuard, minHz);
@@ -770,6 +774,56 @@ export function hasExtendedCompressor(fx: ExtendedStudioFx): boolean {
   );
 }
 
+const tapeTrimCache = new Map<number, number>();
+
+/**
+ * Match shaper RMS to a sine peaking at -12 dBFS. Filters and input dynamics
+ * still affect output level. This fixed trim cannot prevent clipping.
+ */
+export function computeTapeAutoGain(tapePct: number): number {
+  const tape = clamp(tapePct, 0, 100, 0) / 100;
+  if (tape <= 0) return 1;
+  const drive = tape * 0.45;
+  const key = Math.round(drive * 200);
+  const cached = tapeTrimCache.get(key);
+  if (cached !== undefined) return cached;
+  if (key === 0) {
+    tapeTrimCache.set(0, 1);
+    return 1;
+  }
+
+  const curve = makeTubeCurve(drive, false);
+  const lastIndex = curve.length - 1;
+  const refAmp = dbToGain(-12);
+  const n = 1024;
+  let refSq = 0;
+  let wetSq = 0;
+  for (let i = 0; i < n; i++) {
+    const x = refAmp * Math.sin((2 * Math.PI * i) / n);
+    const pos = ((x + 1) * 0.5) * lastIndex;
+    const lo = Math.max(0, Math.min(lastIndex, Math.floor(pos)));
+    const hi = Math.min(lastIndex, lo + 1);
+    const y = curve[lo] + (curve[hi] - curve[lo]) * (pos - lo);
+    refSq += x * x;
+    wetSq += y * y;
+  }
+  const refRms = Math.sqrt(refSq / n);
+  const wetRms = Math.sqrt(wetSq / n);
+  const gain = wetRms > 1e-6 ? clamp(refRms / wetRms, 0.1, 1.0, 1) : 1;
+  tapeTrimCache.set(key, gain);
+  return gain;
+}
+
+export interface ExtendedChainOptions {
+  readonly irBuffers?: ReadonlyMap<string, AudioBuffer>;
+  /**
+   * Opt-in calibration mode for the tape saturation output trim.
+   * - `"legacy"` (default): preserves `1 / (1 + tape * 0.45 * 22)` for existing mixes.
+   * - `"rms-12db"`: applies `computeTapeAutoGain(fx.tape)` (-12 dBFS sine RMS match).
+   */
+  readonly tapeTrimMode?: "legacy" | "rms-12db";
+}
+
 /**
  * Connects the extended pro studio DSP chain between `input` and `output`:
  *   input
@@ -785,10 +839,6 @@ export function hasExtendedCompressor(fx: ExtendedStudioFx): boolean {
  * All parameters are finite-clamped and all created nodes/oscillators are tracked so
  * `disconnect()` tears down every resource cleanly with zero leaks.
  */
-export interface ExtendedChainOptions {
-  readonly irBuffers?: ReadonlyMap<string, AudioBuffer>;
-}
-
 export function applyExtendedStudioChain(
   ctx: BaseAudioContext,
   input: AudioNode,
@@ -855,7 +905,7 @@ export function applyExtendedStudioChain(
       const preHpf = track(ctx.createBiquadFilter());
       preHpf.type = "highpass";
       preHpf.frequency.value = safeFreq(ctx, ampSpec.preHpfHz);
-      preHpf.Q.value = Math.SQRT1_2;
+      preHpf.Q.value = fx.calibratedDSP === true ? BUTTERWORTH_Q_DB : Math.SQRT1_2;
       last = connect(last, preHpf);
     }
 
@@ -913,6 +963,11 @@ export function applyExtendedStudioChain(
       powerShaper.curve = makeTubeCurve(clamp(powerDrive, 0, 0.45, 0), false);
       powerShaper.oversample = "2x";
       last = connect(last, powerShaper);
+    }
+
+    // The power stage can reintroduce DC. Filter once, after both stages.
+    if (fx.calibratedDSP === true && ampSpec.asymmetric && effectiveDrive > 0) {
+      last = connect(last, track(createDcBlocker(ctx)));
     }
 
   }
@@ -1015,13 +1070,14 @@ export function applyExtendedStudioChain(
       const lpf = track(ctx.createBiquadFilter());
       lpf.type = "lowpass";
       lpf.frequency.value = safeFreq(ctx, lpfHz, 1200);
-      lpf.Q.value = Math.SQRT1_2;
+      lpf.Q.value = fx.calibratedDSP === true ? BUTTERWORTH_Q_DB : Math.SQRT1_2;
       last = connect(last, lpf);
     }
   }
 
   // 3. Tape Saturation Warmth (0..1)
-  const tape = clamp(fx.tape, 0, 100, 0) / 100;
+  const tapePct = clamp(fx.tape, 0, 100, 0);
+  const tape = tapePct / 100;
   if (tape > 0 && fx.bypassAmp !== true) {
     // Gentle pre-emphasis into tape hysteresis
     const preEmph = track(ctx.createBiquadFilter());
@@ -1045,11 +1101,17 @@ export function applyExtendedStudioChain(
     const tapeRollOff = track(ctx.createBiquadFilter());
     tapeRollOff.type = "lowpass";
     tapeRollOff.frequency.value = safeFreq(ctx, 18000 - tape * 8500, 1200);
-    tapeRollOff.Q.value = Math.SQRT1_2;
+    tapeRollOff.Q.value = fx.calibratedDSP === true ? BUTTERWORTH_Q_DB : Math.SQRT1_2;
 
-    // Level compensation for tape saturation RMS lift
+    // Level compensation for tape saturation RMS lift.
+    // Default keeps the legacy small-signal trim to protect existing mixes.
     const tapeTrim = track(ctx.createGain());
-    tapeTrim.gain.value = 1 / (1 + tape * 0.45 * 22);
+    const useTapeAutoGain =
+      options?.tapeTrimMode === "rms-12db" ||
+      (options?.tapeTrimMode === undefined && fx.tapeAutoGain === true);
+    tapeTrim.gain.value = useTapeAutoGain
+      ? computeTapeAutoGain(tapePct)
+      : 1 / (1 + tape * 0.45 * 22);
 
     last = connect(last, preEmph);
     last = connect(last, tapeShaper);
@@ -1152,7 +1214,7 @@ export function applyExtendedStudioChain(
     const feedbackDamp = track(ctx.createBiquadFilter());
     feedbackDamp.type = "lowpass";
     feedbackDamp.frequency.value = safeFreq(ctx, 4200, 1200);
-    feedbackDamp.Q.value = Math.SQRT1_2;
+    feedbackDamp.Q.value = fx.calibratedDSP === true ? BUTTERWORTH_Q_DB : Math.SQRT1_2;
 
     const feedbackGain = track(ctx.createGain());
     feedbackGain.gain.value = delayFeedback;
@@ -1201,7 +1263,7 @@ export function applyExtendedStudioChain(
     getGainReductionDb() {
       if (disconnected || !activeComp) return 0;
       const r = activeComp.reduction;
-      return typeof r === "number" && Number.isFinite(r) ? r : 0;
+      return typeof r === "number" && Number.isFinite(r) ? Math.min(0, r) : 0;
     },
     isAmpClipping() {
       if (!clipAnalyser || !clipBuf) return false;

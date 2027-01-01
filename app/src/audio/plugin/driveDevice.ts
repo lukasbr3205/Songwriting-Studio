@@ -12,6 +12,7 @@
  */
 
 import { scheduleDeviceParam } from "./paramSchedule.ts";
+import { wireDriveOutput } from "../dcBlocker.ts";
 import { makeDriveCurve } from "../plugins.ts";
 import { dbToLinearGain, formatGainDb, parseTrimDb } from "./gainDevice.ts";
 import {
@@ -182,7 +183,7 @@ export function createDriveProcessor(
 
   // Routing:
   //   inputNode -> bypassDryGain -> outputNode
-  //   inputNode -> inputDriveGain -> { dryBlendGain, shaper -> toneFilter -> makeupGain -> wetBlendGain } -> outputTrimGain -> activeWetBus -> outputNode
+  //   inputNode -> inputDriveGain -> { dryBlendGain, shaper -> [dcBlock] -> toneFilter -> makeupGain -> wetBlendGain } -> outputTrimGain -> activeWetBus -> outputNode
   inputNode.connect(bypassDryGain);
   bypassDryGain.connect(outputNode);
 
@@ -191,7 +192,7 @@ export function createDriveProcessor(
   dryBlendGain.connect(outputTrimGain);
 
   inputDriveGain.connect(shaper);
-  shaper.connect(toneFilter);
+  const driveOutput = wireDriveOutput(ctx, shaper, toneFilter);
   toneFilter.connect(makeupGain);
   makeupGain.connect(wetBlendGain);
   wetBlendGain.connect(outputTrimGain);
@@ -213,6 +214,7 @@ export function createDriveProcessor(
   // Initial exact values
   const tInit = Math.max(0, ctx.currentTime);
   shaper.curve = makeDriveCurve(drive) as Float32Array<ArrayBuffer>;
+  driveOutput.setActive(host.calibratedDSP === true && Math.round(drive) > 0);
   inputDriveGain.gain.setValueAtTime(dbToLinearGain(inputDb), tInit);
   toneFilter.frequency.setValueAtTime(Math.min(toneHz, ctx.sampleRate * 0.45), tInit);
   makeupGain.gain.setValueAtTime(1 / (1 + (drive / 100) * 1.15), tInit);
@@ -261,6 +263,7 @@ export function createDriveProcessor(
       } else if (paramId === "drive") {
         drive = clamp(value, 0, 100, drive);
         shaper.curve = makeDriveCurve(drive);
+        driveOutput.setActive(host.calibratedDSP === true && Math.round(drive) > 0);
         set(makeupGain.gain, 1 / (1 + (drive / 100) * 1.15));
       }
     },
@@ -318,6 +321,7 @@ export function createDriveProcessor(
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      driveOutput.disconnect();
       for (const n of nodes) {
         try {
           n.disconnect();
