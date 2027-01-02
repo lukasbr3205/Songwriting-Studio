@@ -1,3 +1,4 @@
+import type { SyncedDelay } from "./delaySync.ts";
 import { createDcBlocker } from "./dcBlocker.ts";
 // Pro Amp, Compressor, EQ & Studio FX DSP Engine.
 // Pure Web Audio API signal-processing chains with zero DOM dependencies.
@@ -846,7 +847,7 @@ export function applyExtendedStudioChain(
   fx: ExtendedStudioFx,
   bpm = 120,
   options?: ExtendedChainOptions,
-): { disconnect: () => void; getGainReductionDb: () => number; isAmpClipping: () => boolean; nodeCount: number; cabinetIrFallback: boolean } {
+): { disconnect: () => void; getGainReductionDb: () => number; isAmpClipping: () => boolean; nodeCount: number; cabinetIrFallback: boolean; syncedDelay?: SyncedDelay } {
   const nodes: AudioNode[] = [];
   const oscillators: OscillatorNode[] = [];
   const inputTargets: AudioNode[] = [];
@@ -1192,6 +1193,7 @@ export function applyExtendedStudioChain(
     last = sum;
   }
 
+  let syncedDelay: SyncedDelay | undefined;
   // 6. Extended Studio Delay (delayTime 0.05..0.8s, delayFeedback 0..0.75, delayMix 0..100%)
   const delayMix = clamp(fx.delayMix, 0, 100, 0) / 100;
   if (delayMix > 0 && fx.bypassSpace !== true) {
@@ -1209,6 +1211,7 @@ export function applyExtendedStudioChain(
 
     const delayNode = track(ctx.createDelay(2.0));
     delayNode.delayTime.value = delayTime;
+    if (fx.delaySync) syncedDelay = { param: delayNode.delayTime, division: fx.delayDivision ?? "1/8" };
 
     // Gentle high-frequency damping in the feedback loop for warm studio echoes
     const feedbackDamp = track(ctx.createBiquadFilter());
@@ -1259,6 +1262,7 @@ export function applyExtendedStudioChain(
   let disconnected = false;
   return {
     nodeCount: nodes.length,
+    syncedDelay,
     cabinetIrFallback,
     getGainReductionDb() {
       if (disconnected || !activeComp) return 0;

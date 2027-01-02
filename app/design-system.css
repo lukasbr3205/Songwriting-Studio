@@ -548,13 +548,13 @@ section.transport #key-display {
 
 .save-pill[data-state="dirty"] {
   border-color: var(--pr-accent);
-  color: var(--pr-accent);
+  color: var(--pr-accent-text);
   background: var(--pr-accent-soft);
 }
 
 .save-pill[data-state="saved"] {
   border-color: var(--pr-border);
-  color: var(--pr-play);
+  color: var(--pr-play-text);
 }
 
 section.transport .controls {
@@ -1953,10 +1953,22 @@ summary > svg {
 }
 
 /* Zero layout shift on hover or active press across all buttons */
-button,
-.menu summary,
-.ss-trigger-btn {
-  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease, box-shadow 110ms ease !important;
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .menu summary,
+  .ss-trigger-btn {
+    transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease, box-shadow 110ms ease !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .menu summary,
+  .ss-trigger-btn {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 button:hover:not(:disabled):not([aria-busy="true"]),
@@ -2385,9 +2397,9 @@ section.transport #save-pill {
 }
 
 section.transport #save-pill[data-state="error"] {
-  background: color-mix(in srgb, var(--pr-record) 18%, var(--pr-bg-2)) !important;
-  color: var(--pr-record) !important;
-  border: 1px solid color-mix(in srgb, var(--pr-record) 55%, transparent) !important;
+  background: color-mix(in srgb, var(--pr-rec, var(--pr-record)) 14%, var(--pr-surface)) !important;
+  color: var(--pr-rec-text, var(--pr-record)) !important;
+  border: 1px solid color-mix(in srgb, var(--pr-rec, var(--pr-record)) 55%, transparent) !important;
   font-weight: 650 !important;
 }
 
@@ -6803,12 +6815,7 @@ main.melody {
 }
 
 .mel-chord-source {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   color: var(--muted);
 }
 
@@ -8201,8 +8208,38 @@ dialog:not(.live-rig-dialog):not(.rehearsal) {
 }
 
 @media (max-width: 360px) {
-  section.transport #save-pill {
-    display: none !important;
+  html body header.top .mobile-active-view {
+    display: block !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  html body section.transport .project {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    gap: 2px !important;
+  }
+  html body section.transport #project-name {
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    height: 24px !important;
+    min-height: 24px !important;
+    padding: 0 4px !important;
+    font-size: 12px !important;
+    line-height: 1.2 !important;
+  }
+  html body section.transport #save-pill {
+    display: inline-block !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 16px !important;
+    padding: 0 5px !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
   }
   section.transport .controls {
     gap: 6px !important;

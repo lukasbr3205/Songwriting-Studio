@@ -2074,14 +2074,22 @@ export function setupRecording(host: Host) {
     input.click();
   });
   const button = element<HTMLButtonElement>("wav-export");
-  button.addEventListener("click", async () => {
+  const protectedButton = element<HTMLButtonElement>("wav-protected");
+  const exportMix = async (protectPeaks: boolean) => {
     const p = host.project();
-    button.disabled = true;
+    button.disabled = protectedButton.disabled = true;
     try {
       host.status("Rendering stereo WAV…");
       await prepareAudio(p, host.db);
-      const res = await renderMixdownDetailed(p);
-      saveFile(p.name, res.wav);
+      const res = await renderMixdownDetailed(p, { protectPeaks });
+      saveFile(protectPeaks ? p.name.slice(0, 68) + "-protected" : p.name, res.wav);
+      if (protectPeaks) {
+        const reduction = res.peakReductionDb ?? 0;
+        host.status(reduction > 0
+          ? `Exported protected WAV. Both channels lowered by ${reduction.toFixed(2)} dB for an estimated −1 dBTP ceiling.`
+          : "Exported protected WAV. Estimated peaks were within −1 dBTP. No reduction needed.");
+        return;
+      }
       const peakStr = Number.isFinite(res.peakDb) ? `${res.peakDb.toFixed(1)} dBFS` : "-∞ dBFS";
       if (res.clippedSamples > 0 || res.peakDb >= -0.1) {
         host.status(
@@ -2096,9 +2104,11 @@ export function setupRecording(host: Host) {
     } catch (e) {
       fail(e);
     } finally {
-      button.disabled = false;
+      button.disabled = protectedButton.disabled = false;
     }
-  });
+  };
+  button.addEventListener("click", () => exportMix(false));
+  protectedButton.addEventListener("click", () => exportMix(true));
   document.addEventListener(
     "toggle",
     (event) => {

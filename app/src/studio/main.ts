@@ -1184,7 +1184,9 @@ function updateLoop() {
 function seek(t: number) {
   seekTick = Math.max(0, t);
   transport?.seek(seekTick);
-  sink?.applyAutomationAtTick(project, seekTick);
+  // A running seek immediately schedules the first window. A static reset
+  // here would cancel its ramps and tempo changes.
+  if (transport?.state !== "playing") sink?.applyAutomationAtTick(project, seekTick);
   renderTransport();
 }
 function sync(old?: Project) {
@@ -2168,13 +2170,13 @@ function renderTimeline() {
         ? 'disabled aria-describedby="reason-add-clip-audio" data-tooltip="Select a chord, instrument, or drum track to add a clip"'
         : 'data-tooltip="Add a new clip to the selected track"',
     ) +
-    button("ranges", icon("loop",15) + " Range", 'aria-pressed="' + loopTools + '"') +
-    button("pin-loop", icon("pin",15), 'aria-label="Pin loop" aria-pressed="' + loopPinned + '" title="Keep playback loop fixed when selecting other clips"') +
-    button("rehearse", icon("guitar") + " Rehearse", 'title="Loop a chord section with your lyrics and a slower guitar guide"') +
-    '<span class="tool-sep" aria-hidden="true"></span>' +
     '<label>Snap <select id="timeline-step">' +
     SNAP_OPTIONS.map((o) => opt(o.mode, o.shortLabel, o.mode === snapMode)).join("") +
     "</select></label>" +
+    '<span class="tool-sep" aria-hidden="true"></span>' +
+    button("ranges", icon("loop",15) + " Range", 'aria-pressed="' + loopTools + '"') +
+    button("pin-loop", icon("pin",15), 'aria-label="Pin loop" aria-pressed="' + loopPinned + '" title="Keep playback loop fixed when selecting other clips"') +
+    button("rehearse", icon("guitar") + " Rehearse", 'title="Loop a chord section with your lyrics and a slower guitar guide"') +
     '<span class="tool-sep" aria-hidden="true"></span>' +
     button("zoom", icon("zoom-out", 16), dat("amount", -8) + ' class="pr-icon-btn" aria-label="Zoom out timeline" data-tooltip="Zoom out" data-shortcut="-"') +
     button("zoom", icon("zoom-in", 16), dat("amount", 8) + ' class="pr-icon-btn" aria-label="Zoom in timeline" data-tooltip="Zoom in" data-shortcut="+"') +

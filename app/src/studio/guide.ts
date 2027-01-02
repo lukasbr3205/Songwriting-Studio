@@ -1103,7 +1103,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     controls: [
       { name: "Compressor Models", description: "VCA is tight and transparent, Opto is smooth and vocal-friendly, and FET grabs fast drum or strum transients." },
       { name: "De-Esser Audition", description: "Toggle Audition to hear only the isolated high-frequency sibilance band while sweeping Frequency (4–9 kHz) onto harsh 'S' and 'T' sounds." },
-      { name: "Sample-Peak Limiter", description: "Sets a hard digital sample-peak ceiling (default -0.5 dBFS) at zero latency. Note: inter-sample true peaks on D/A conversion are not oversampled here—leave at least -1.0 dBFS headroom for streaming exports." },
+      { name: "Sample-Peak Limiter", description: "The insert limits individual samples at its output (default −1 dBFS). Later effects and mixing can raise peaks. Choose File → Export protected WAV to reduce the final stereo mix if its 4× estimated peak exceeds −1 dBTP." },
       { name: "Listening Exercise", description: "Place the Transient Shaper on a drum track, push Attack to +40% and Sustain to -20%, then toggle Bypass to hear how stick snap tightens without raising overall track volume." }
     ],
     whenToUse: "Use Compressor for steady vocal/bass levels, Multiband to tame boomy chords only when they peak, De-Esser for sharp consonants, and Limiter as a final peak safety net.",

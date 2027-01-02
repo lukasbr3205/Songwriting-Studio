@@ -899,8 +899,13 @@ html[data-theme="light"] .amp-cab-toggle {
   cursor: pointer;
 }
 .fx-view-tab.is-active {
-  background: var(--accent, #2563eb);
-  color: #ffffff;
+  background: var(--pr-accent, #2563eb);
+  color: var(--pr-accent-ink, #ffffff);
+}
+.fx-view-tab.is-active:hover:not(:disabled) {
+  background: var(--pr-accent, #2563eb);
+  color: var(--pr-accent-ink, #ffffff);
+  filter: brightness(0.94);
 }
 .pedalboard-shell {
   display: flex;
@@ -1138,6 +1143,11 @@ html[data-theme="light"] .amp-cab-toggle {
   background: var(--surface-2, rgba(15, 23, 42, 0.35));
   font-size: 0.74rem;
 }
+html[data-theme="light"] .trust-meter-strip {
+  background: var(--pr-surface, #fffdf9);
+  border-color: var(--pr-border, #d8cfc0);
+  color: var(--pr-ink, #171a1d);
+}
 .trust-meter-cell {
   display: inline-flex;
   align-items: center;
@@ -1288,9 +1298,17 @@ html[data-theme="light"] .pedalboard-shell select { background: white; color: #2
   font-size: 11px;
 }
 .synth-btn-primary, .synth-seg-btn.is-active, .synth-tab-btn.is-active {
-  background: var(--pr-accent, #6366f1);
-  color: #ffffff;
-  border-color: var(--pr-accent, #6366f1);
+  background: var(--pr-accent, #4f46e5);
+  color: var(--pr-accent-ink, #ffffff);
+  border-color: var(--pr-accent, #4f46e5);
+}
+.synth-btn-primary:hover:not(:disabled),
+.synth-seg-btn.is-active:hover:not(:disabled),
+.synth-tab-btn.is-active:hover:not(:disabled) {
+  background: var(--pr-accent, #4f46e5);
+  color: var(--pr-accent-ink, #ffffff);
+  border-color: var(--pr-accent, #4f46e5);
+  filter: brightness(0.94);
 }
 .synth-tabs, .synth-mode-bar {
   display: flex;
@@ -1591,7 +1609,7 @@ html[data-theme="light"] .pedalboard-shell select { background: white; color: #2
 }
 .sampler-key.is-mapped { border-color: rgba(56, 189, 248, 0.7); }
 .sampler-key.is-in-zone { background: #38bdf8; color: #082f49; }
-.sampler-key.is-black.is-in-zone { background: #0284c7; color: #f0f9ff; }
+.sampler-key.is-black.is-in-zone { background: #0369a1; color: #f0f9ff; }
 .sampler-key.is-root { background: #f59e0b !important; color: #1c1917 !important; font-weight: 700; }
 .sampler-zone-list {
   display: flex;
@@ -1977,4 +1995,115 @@ html[data-theme="light"] #smart-search-modal .ss-mode-btn.is-active { color: whi
 .pro-fx-header .dsp-mode span { flex: 1 1 260px; font-weight: 400; line-height: 1.4; }
 @media (pointer: coarse) {
   .pro-fx-header .dsp-mode { min-height: 44px; }
+}
+
+/* Desktop FX editor dock compaction & sticky view switcher (1280x720 / 1440x900) */
+@media (min-width: 1025px) {
+  .pro-fx-rack {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .pro-fx-rack > .pro-fx-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding-bottom: 6px;
+  }
+  .pro-fx-rack > .pro-fx-header .pro-fx-title-row {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .pro-fx-rack > .pro-fx-header .pro-fx-track-name {
+    max-width: 180px;
+  }
+  .pro-fx-rack > .pro-fx-header .pro-fx-status {
+    margin-left: 0;
+  }
+  .pro-fx-rack > .pro-fx-header .pro-fx-preset-bar {
+    flex: 1 1 360px;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 3px 6px;
+  }
+  .pro-fx-rack > .pro-fx-header .pro-fx-preset-select {
+    flex: 1 1 140px;
+    min-width: 110px;
+  }
+  .pro-fx-rack > .pro-fx-header .pro-fx-preset-bar > button {
+    flex: none;
+    white-space: nowrap;
+  }
+  .pro-fx-rack > .pro-fx-header .dsp-mode {
+    flex: 1 1 100%;
+    font-size: 11px;
+    line-height: 1.25;
+  }
+  .pro-fx-rack > .pro-fx-header .dsp-mode span {
+    flex: 1 1 auto;
+    font-size: 11px;
+    line-height: 1.25;
+  }
+  .pro-fx-rack > .trust-meter-strip {
+    margin: 0;
+    padding: 3px 8px;
+    gap: 4px 10px;
+    font-size: 0.7rem;
+    line-height: 1.2;
+  }
+  .pro-fx-rack > .fx-view-switch {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    justify-self: start;
+    margin: 0;
+    padding: 2px;
+    gap: 3px;
+    background: var(--pr-surface, var(--amp-panel-bg, #1d2028));
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  }
+  .pro-fx-rack > .fx-view-switch .fx-view-tab {
+    padding: 3px 10px;
+    font-size: 0.78rem;
+    line-height: 1.25;
+  }
+  .pro-fx-rack > :is(.device-chain-section, .pedalboard-shell) {
+    margin-bottom: 0;
+  }
+  .pro-fx-rack > .pro-fx-grid {
+    gap: 8px;
+  }
+  .pro-fx-rack .pro-fx-module {
+    padding: 9px 10px;
+    gap: 7px;
+  }
+  .pro-fx-rack :is(button, select, input, a, summary):not(.fx-view-tab) {
+    scroll-margin-top: 40px;
+  }
+}
+
+@media (min-width: 1025px) and (pointer: fine) {
+  .pro-fx-rack > .pro-fx-header .pro-fx-preset-select {
+    min-height: 28px;
+    padding: 3px 8px;
+  }
+  .pro-fx-rack > .pro-fx-header .pro-fx-preset-bar > button {
+    min-height: 28px;
+    padding: 3px 8px;
+    font-size: 0.76rem;
+  }
+  .pro-fx-rack > .pro-fx-header .dsp-mode {
+    min-height: 24px;
+  }
+  .pro-fx-rack > .fx-view-switch .fx-view-tab {
+    min-height: 26px;
+  }
+}
+
+@media (min-width: 1025px) and (forced-colors: active) {
+  .pro-fx-rack > .fx-view-switch {
+    background: Canvas;
+    box-shadow: none;
+  }
 }
