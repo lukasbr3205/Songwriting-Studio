@@ -61,6 +61,45 @@ const DEFAULT_MAX_HZ = 1200;
 const DEFAULT_THRESHOLD = 0.15;
 const DEFAULT_MIN_RMS = 0.01;
 const MAX_STRING_CENTS = 600;
+const MIN_ANALYSER_FFT_SIZE = 32;
+const MAX_ANALYSER_FFT_SIZE = 32768;
+const MIN_DECIMATED_RATE = 44100;
+const MIN_DECIMATED_NYQUIST_MULT = 8;
+
+/** Allow two periods and interpolation margins, rounded up to a legal analyser size. */
+export function tunerAnalyserFftSize(sampleRate: number, minHz = DEFAULT_MIN_HZ): number {
+  const rate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000;
+  const floorHz = Number.isFinite(minHz) && minHz > 0 ? minHz : DEFAULT_MIN_HZ;
+  const minSamples = 2 * (Math.ceil(rate / floorHz) + 2);
+  let size = MIN_ANALYSER_FFT_SIZE;
+  while (size < minSamples && size < MAX_ANALYSER_FFT_SIZE) {
+    size *= 2;
+  }
+  return size;
+}
+
+/**
+ * DC-removed triangular (CIC^2) decimator for high sample rates.
+ * Places double zeros at multiples of `sampleRate / factor` to suppress ultrasonic
+ * aliases while preserving sub-cent YIN accuracy at 44.1–64 kHz effective rates.
+ */
+function decimateForYin(samples: Float32Array, mean: number, factor: number): Float32Array {
+  const m = Math.floor((samples.length - factor + 1) / factor);
+  const out = new Float32Array(m);
+  const norm = factor * factor;
+  for (let k = 0; k < m; k++) {
+    const base = k * factor;
+    let acc = 0;
+    for (let r = 0; r < factor; r++) {
+      acc += (r + 1) * (samples[base + r] - mean);
+    }
+    for (let r = 0; r < factor - 1; r++) {
+      acc += (factor - 1 - r) * (samples[base + factor + r] - mean);
+    }
+    out[k] = acc / norm;
+  }
+  return out;
+}
 
 /**
  * Detect the fundamental pitch of a mono audio buffer using the YIN algorithm.
@@ -109,11 +148,43 @@ export function detectPitch(
     return null;
   }
 
-  const halfN = Math.floor(n / 2);
+  // At high sample rates (e.g. 88.2–384 kHz), decimate with an anti-aliased CIC^2
+  // filter so YIN keeps ~44.1–48 kHz CPU cost without shrinking the low-end range.
+  let factor = Math.max(
+    1,
+    Math.min(8, Math.floor(sampleRate / Math.max(MIN_DECIMATED_RATE, maxHz * MIN_DECIMATED_NYQUIST_MULT))),
+  );
+  while (factor > 1) {
+    const m = Math.floor((n - factor + 1) / factor);
+    const effRate = sampleRate / factor;
+    const effHalfN = Math.floor(m / 2);
+    const effMinTau = Math.max(2, Math.floor(effRate / maxHz) - 1);
+    const effMaxTau = Math.ceil(effRate / minHz) + 1;
+    if (m >= 8 && effMaxTau <= effHalfN - 1 && effMaxTau > effMinTau) {
+      break;
+    }
+    factor--;
+  }
+
+  let signal = samples;
+  let effectiveRate = sampleRate;
+  if (factor > 1) {
+    signal = decimateForYin(samples, mean, factor);
+    effectiveRate = sampleRate / factor;
+    let decEnergy = 0;
+    for (let i = 0; i < signal.length; i++) {
+      decEnergy += signal[i] * signal[i];
+    }
+    if (Math.sqrt(decEnergy / signal.length) < minRms * 0.5) {
+      return null;
+    }
+  }
+
+  const halfN = Math.floor(signal.length / 2);
   // Leave a 1-sample margin on both ends so boundary frequencies (e.g. 60 Hz, 1200 Hz)
   // have valid neighbors for parabolic interpolation.
-  const minTau = Math.max(2, Math.floor(sampleRate / maxHz) - 1);
-  const maxTau = Math.min(Math.ceil(sampleRate / minHz) + 1, halfN - 1);
+  const minTau = Math.max(2, Math.floor(effectiveRate / maxHz) - 1);
+  const maxTau = Math.min(Math.ceil(effectiveRate / minHz) + 1, halfN - 1);
   if (maxTau <= minTau) {
     return null;
   }
@@ -130,7 +201,7 @@ export function detectPitch(
   for (let tau = 1; tau <= maxLag; tau++) {
     let sum = 0;
     for (let j = 0; j < windowSize; j++) {
-      const delta = samples[j] - samples[j + tau];
+      const delta = signal[j] - signal[j + tau];
       sum += delta * delta;
     }
     diff[tau] = sum;
@@ -184,7 +255,7 @@ export function detectPitch(
     return null;
   }
 
-  const frequency = sampleRate / refinedTau;
+  const frequency = effectiveRate / refinedTau;
   // Allow a tiny 0.1% boundary margin (~1.7 cents) so exact minHz/maxHz tones are not dropped.
   if (frequency < minHz * 0.999 || frequency > maxHz * 1.001) {
     return null;
@@ -281,13 +352,18 @@ export class TunerTracker {
   }
 }
 
+export interface TunerMuteTapOptions {
+  minHz?: number;
+}
+
 export function createTunerMuteTap(
   ctx: BaseAudioContext,
   input: AudioNode,
   output: AudioNode,
+  options?: TunerMuteTapOptions,
 ): { analyser: AnalyserNode; setMuted: (muted: boolean) => void; isMuted: () => boolean; dispose: () => void } {
   const analyser = ctx.createAnalyser();
-  analyser.fftSize = 2048;
+  analyser.fftSize = tunerAnalyserFftSize(ctx.sampleRate, options?.minHz);
   const muteGain = ctx.createGain();
   muteGain.gain.value = 1;
   input.connect(analyser);

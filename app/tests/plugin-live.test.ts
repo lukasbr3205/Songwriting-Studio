@@ -64,6 +64,19 @@ test("dry tap is isolated from monitor mode, bypass, cleanup and failed inserts"
     createMediaStreamSource: () => source, destination: headphones,
     sampleRate: 48000, currentTime: 0,
   } as unknown as AudioContext;
+  // The session learns its actual sample rate only when the input opens.
+  for (const [sampleRate, requested, expected] of [[48000, undefined, 2048], [96000, undefined, 4096],
+    [192000, undefined, 8192], [96000, 1024, 1024]] as const) {
+    const probe = new LiveInputSession({
+      audioContext: { ...ctx, sampleRate, createAnalyser: () => Object.assign(new Port(), {
+        getFloatTimeDomainData() {},
+      }) } as unknown as AudioContext,
+      analyserFftSize: requested,
+    });
+    await probe.open({ mode: "instrument", gainDb: 0, monitor: "off" });
+    try { assert.equal(probe.readMeter().samples.length, expected); }
+    finally { probe.close(); }
+  }
   const track = sourceTrack();
   let fail = false;
   const session = new LiveInputSession({

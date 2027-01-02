@@ -903,6 +903,34 @@ function prepareZoneBuffer(
   return result;
 }
 
+function chokeGroupVoices(
+  registry: Map<number, SamplerVoiceHandle[]> | undefined,
+  group: number,
+  at: number,
+): void {
+  if (group <= 0 || !registry) return;
+  const active = registry.get(group);
+  if (!active) return;
+  for (const h of [...active]) {
+    if (h.end > at) {
+      try { h.stop(at); } catch { /* ignore */ }
+    }
+  }
+}
+
+function unregisterChokeVoice(
+  registry: Map<number, SamplerVoiceHandle[]> | undefined,
+  group: number,
+  handle: SamplerVoiceHandle,
+): void {
+  if (group <= 0 || !registry) return;
+  const list = registry.get(group);
+  if (!list) return;
+  const next = list.filter((h) => h !== handle);
+  if (next.length > 0) registry.set(group, next);
+  else registry.delete(group);
+}
+
 export function renderSamplerVoice(
   ctx: BaseAudioContext,
   dest: AudioNode,
@@ -939,30 +967,35 @@ export function renderSamplerVoice(
       z.lowKey === zone.lowKey && z.highKey === zone.highKey && z.rrGroup === zone.rrGroup &&
       (down ? z.velMax === zone.velMin - 1 : z.velMin === zone.velMax + 1));
     if (other && (buffers.has(other.assetId) || isDemoSampleAssetId(other.assetId))) {
+      const registry = opts.chokeRegistry;
+      // Only a shared group needs joint ownership. Different groups keep
+      // their normal independent retrigger and cleanup paths.
+      const shared = registry && zone.chokeGroup > 0 && other.chokeGroup === zone.chokeGroup;
+      if (shared) chokeGroupVoices(registry, zone.chokeGroup, startAt);
       let remaining = 2;
+      const onEnded = () => {
+        if (--remaining !== 0) return;
+        if (shared) unregisterChokeVoice(registry, zone.chokeGroup, handle);
+        opts.onEnded?.();
+      };
       const weight = 0.5 * (1 - (distance + 0.5) / width);
       const layer = (selectedZone: SamplerZone, gain: number) => renderSamplerVoice(ctx, dest,
         { ...patch, velocityFade: 0, gainDb: patch.gainDb + 20 * Math.log10(gain) }, buffers,
-        { ...opts, selectedZone, onEnded: () => { if (--remaining === 0) opts.onEnded?.(); } });
+        { ...opts, selectedZone, chokeRegistry: shared ? undefined : registry, onEnded });
       const first = layer(zone, 1 - weight);
       const second = layer(other, weight);
-      return {
+      const handle: SamplerVoiceHandle = {
         zoneId: zone.id, chokeGroup: zone.chokeGroup, end: Math.max(first.end, second.end),
         release(at) { first.release(at); second.release(at); },
         stop(at) { first.stop(at); second.stop(at); },
       };
+      if (shared) registry.set(zone.chokeGroup, [handle]);
+      return handle;
     }
   }
 
   // Choke any active voices in the same choke group
-  if (zone.chokeGroup > 0 && opts.chokeRegistry) {
-    const active = opts.chokeRegistry.get(zone.chokeGroup) ?? [];
-    for (const h of active) {
-      if (h.end > startAt) {
-        try { h.stop(startAt); } catch { /* ignore */ }
-      }
-    }
-  }
+  chokeGroupVoices(opts.chokeRegistry, zone.chokeGroup, startAt);
 
   const { buffer, loopStartSec, loopEndSec } = prepareZoneBuffer(ctx, rawBuf, zone);
   const src = ctx.createBufferSource();
@@ -1050,7 +1083,7 @@ export function renderSamplerVoice(
   fade(Math.min(gateEnd, fadeAt));
   const cancel = createCancelFn(ctx, [src], nodes, envGain, startAt, () => {
     finished = true;
-    if (opts.chokeRegistry?.get(zone.chokeGroup)?.includes(handle)) opts.chokeRegistry.delete(zone.chokeGroup);
+    unregisterChokeVoice(opts.chokeRegistry, zone.chokeGroup, handle);
     opts.onEnded?.();
   });
   const handle: SamplerVoiceHandle = {
