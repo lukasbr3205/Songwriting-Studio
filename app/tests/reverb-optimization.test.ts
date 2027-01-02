@@ -70,6 +70,10 @@ class FakeAudioContext {
     } as unknown as AudioBuffer;
   }
 
+  createWaveShaper() {
+    return Object.assign(new FakeNode(this), { curve: null, oversample: "none" });
+  }
+
   createGain() {
     return Object.assign(new FakeNode(this), { gain: new FakeParam(1) });
   }

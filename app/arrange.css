@@ -1544,3 +1544,43 @@
   color: var(--accent, #66d9a8);
   border-radius: 4px;
 }
+
+/* Fit both rows inside the existing 28px timeline ruler. */
+#main .timeline .ruler .section-flag {
+  height: 12px !important;
+  line-height: 12px !important;
+  padding-block: 0 !important;
+  border: 0 !important;
+}
+
+/* Keep Snap and Clip together. The rest of the tools remain in the same
+   scrollable row so a larger touch target does not displace the tracks. */
+@media (max-width: 640px) {
+  #main .workspace .panel.arrangement > .heading {
+    padding-block: 0 !important;
+    margin-block: 0 !important;
+    row-gap: 1px !important;
+  }
+  #main .workspace .panel.arrangement .arrange-tools {
+    gap: 4px !important;
+    padding-block: 0 !important;
+    margin-block: 0 !important;
+  }
+  #main .workspace .arrange-tools label {
+    margin-left: 0 !important;
+  }
+  #main .workspace .arrange-tools .tool-sep {
+    display: none !important;
+  }
+  #main .workspace .panel.arrangement .arrange-tools :is(button, select) {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    touch-action: manipulation;
+  }
+  #main .workspace .panel.arrangement .arrange-tools .segmented {
+    height: auto !important;
+  }
+  #main .workspace .panel.arrangement .section-bar {
+    padding-block: 1px !important;
+  }
+}

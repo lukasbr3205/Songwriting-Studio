@@ -1,3 +1,4 @@
+import { delayBeats } from "./delaySync.ts";
 /**
  * Tick-based AudioParam automation engine for Pocket Rehearsal (Step 06).
  *
@@ -214,12 +215,5 @@ export function upsertAutomationPoint(
 export function syncedDelaySeconds(bpm: number, division: "1/4" | "1/8" | "1/8d" | "1/16" | "1/4t"): number {
   const safeBpm = Math.max(20, Math.min(400, Number.isFinite(bpm) ? bpm : 120));
   const quarter = 60 / safeBpm;
-  const mult: Record<typeof division, number> = {
-    "1/4": 1,
-    "1/8": 0.5,
-    "1/8d": 0.75,
-    "1/16": 0.25,
-    "1/4t": 2 / 3,
-  };
-  return Math.max(0.02, Math.min(2.0, quarter * (mult[division] ?? 0.5)));
+  return Math.max(0.02, Math.min(2.0, quarter * (delayBeats[division] ?? 0.5)));
 }

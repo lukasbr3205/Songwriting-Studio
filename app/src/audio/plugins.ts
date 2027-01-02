@@ -1,3 +1,4 @@
+import type { SyncedDelay } from "./delaySync.ts";
 import { createDcBlocker } from "./dcBlocker.ts";
 import { syncedDelaySeconds } from "./automation.ts";
 import { applyExtendedStudioChain, BUTTERWORTH_Q_DB, hasExtendedCompressor, type ExtendedStudioFx } from "./ampRack.ts";
@@ -180,6 +181,7 @@ export const FX_PRESET_LABELS: Record<FxPresetId, string> = {
 };
 
 export interface PluginChainHandle {
+  readonly syncedDelays: readonly SyncedDelay[];
   readonly cabinetIrFallback: boolean;
   /** Returns true when the amp input stage is clipping (>= -0.5 dBFS). */
   isAmpClipping?: () => boolean;
@@ -432,13 +434,14 @@ export function buildPluginChain(
   const sum = fx.limiter === true ? track(ctx.createGain()) : output;
   connect(last, sum);
 
+  const syncedDelays = extChain?.syncedDelay ? [extChain.syncedDelay] : [];
   // 7. Parallel Delay Send (legacy slider; tempo-synced when delaySync is true)
   const delayAmt = readParam(fx, "delay");
   if (delayAmt > 0 && !bypassSpace) {
     const delayNode = track(ctx.createDelay(2.0));
-    delayNode.delayTime.value = fx.delaySync
-      ? syncedDelaySeconds(bpm, (fx.delayDivision as "1/4" | "1/8" | "1/8d" | "1/16" | "1/4t") ?? "1/8")
-      : 0.32;
+    const division = (fx as ExtendedStudioFx).delayDivision ?? "1/8";
+    delayNode.delayTime.value = fx.delaySync ? syncedDelaySeconds(bpm, division) : 0.32;
+    if (fx.delaySync) syncedDelays.push({ param: delayNode.delayTime, division });
 
     const send = track(ctx.createGain());
     send.gain.value = delayAmt / 125;
@@ -475,6 +478,7 @@ export function buildPluginChain(
 
   let disconnected = false;
   return {
+    syncedDelays,
     cabinetIrFallback: extChain?.cabinetIrFallback ?? false,
     nodeCount: nodes.length + (extChain?.nodeCount ?? 0) + (ceiling?.nodeCount ?? 0),
     getGainReductionDb() {

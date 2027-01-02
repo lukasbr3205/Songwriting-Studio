@@ -760,10 +760,22 @@
 .mel-gutter-degree {
   font-size: 0.72rem;
   font-weight: 800;
-  color: var(--mel-row-color, var(--mel-deg-color, var(--mel-muted)));
+  color: color-mix(in srgb, var(--mel-row-color, var(--mel-deg-color, var(--mel-muted))) 56%, #f3efe8);
   font-variant-numeric: tabular-nums;
   min-width: 15px;
   text-align: left;
+}
+
+.mel-gutter .mel-gutter-deg,
+.mel-gutter .mel-gutter-degree {
+  color: color-mix(in srgb, var(--mel-row-color, var(--mel-deg-color, var(--mel-muted))) 56%, #f3efe8) !important;
+}
+
+:root[data-theme="light"] .mel-gutter .mel-gutter-deg,
+:root[data-theme="light"] .mel-gutter .mel-gutter-degree,
+:root.theme-light .mel-gutter .mel-gutter-deg,
+:root.theme-light .mel-gutter .mel-gutter-degree {
+  color: color-mix(in srgb, var(--mel-row-color, var(--mel-deg-color, var(--mel-muted))) 45%, #161412) !important;
 }
 
 .mel-gutter-note {
@@ -795,7 +807,7 @@
   transform: translateY(-50%);
   font-size: 0.62rem;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.42);
+  color: var(--mel-text-soft);
   pointer-events: none;
   z-index: 2;
 }
@@ -1055,20 +1067,28 @@
 }
 
 .mel-chord-gutter {
+  flex-direction: column;
   justify-content: center;
-  padding: 6px 4px;
-  color: var(--mel-dim);
+  padding: 6px 3px;
+  color: var(--mel-muted);
   font-size: 0.64rem;
   font-weight: 750;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
   text-align: center;
 }
 
 .mel-chord-source {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+  text-align: center;
 }
 
 .mel-chord-track {
@@ -2211,7 +2231,7 @@
 
 @media (max-width: 760px) {
   :root {
-    --mel-gutter-w: 56px;
+    --mel-gutter-w: 62px;
     --mel-row-h: 32px;
     --mel-cell-min-w: 32px;
   }
@@ -2302,9 +2322,15 @@
 
 @media (max-width: 480px) {
   :root {
-    --mel-gutter-w: 50px;
+    --mel-gutter-w: 58px;
     --mel-row-h: 34px;
     --mel-cell-min-w: 32px;
+  }
+
+  .mel-chord-gutter {
+    padding: 6px 2px;
+    font-size: 0.62rem;
+    letter-spacing: 0.015em;
   }
 
   .mel-workspace {

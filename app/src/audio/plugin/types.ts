@@ -1,3 +1,4 @@
+import type { SyncedDelay } from "../delaySync.ts";
 /**
  * Core browser plugin architecture contract (Waves 01–03).
  *
@@ -152,6 +153,7 @@ export interface DeviceProcessor {
     windowStartSeconds?: number,
   ): void;
   updateParam(paramId: string, value: PluginParamValue, atTime?: number): void;
+  readonly syncedDelay?: SyncedDelay;
   setTempo?(bpm: number): void;
   setBypass(bypass: boolean, atTime?: number): void;
   getState(): PluginInstance;

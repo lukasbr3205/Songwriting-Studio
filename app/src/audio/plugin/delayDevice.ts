@@ -301,6 +301,7 @@ export function createDelayProcessor(
     typeId: DELAY_DEVICE_TYPE_ID,
     input: inputNode,
     output: outputNode,
+    get syncedDelay() { return sync && !disposed ? { param: delayNode.delayTime, division } : undefined; },
     setTempo(nextBpm) {
       if (disposed || nextBpm === bpm || !Number.isFinite(nextBpm) || nextBpm <= 0) return;
       bpm = nextBpm;
@@ -390,6 +391,7 @@ export function createDelayProcessor(
     cancelScheduled(atTime?: number): void {
       if (disposed) return;
       const t = Math.max(0, atTime ?? ctx.currentTime);
+      if (sync) delayNode.delayTime.cancelScheduledValues?.(t);
       inputStageGain.gain.cancelScheduledValues?.(t);
       outputTrimGain.gain.cancelScheduledValues?.(t);
       feedbackGain.gain.cancelScheduledValues?.(t);

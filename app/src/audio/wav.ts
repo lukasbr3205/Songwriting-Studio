@@ -1,3 +1,4 @@
+import { protectExportPeak } from "./exportPeak.ts";
 import type { Project } from "../storage/project.ts";
 import { projectEndTick, projectEventProvider } from "./events.ts";
 import { isDemoSampleAssetId } from "./samplerEngine.ts";
@@ -9,6 +10,8 @@ import { TempoMap } from "./tempo.ts";
 import { linearToDb, resolveMixAudibility } from "./mixGraph.ts";
 
 export interface MixdownOptions {
+  /** Optional final stereo-linked gain trim to an estimated −1 dBTP. */
+  protectPeaks?: boolean;
   sampleRate?: 44100 | 48000;
   rangeStartTick?: number;
   rangeEndTick?: number;
@@ -25,6 +28,7 @@ export interface MixdownOptions {
 }
 
 export interface MixdownResult {
+  peakReductionDb?: number;
   wav: ArrayBuffer;
   peak: number;
   peakDb: number;
@@ -294,6 +298,7 @@ export async function renderMixdownDetailed(
 
   const ch0 = buffer.getChannelData(0);
   const ch1 = buffer.getChannelData(1);
+  const peakReductionDb = options.protectPeaks ? await protectExportPeak([ch0, ch1], options.signal) : undefined;
   let peak = 0;
   let sumSq = 0;
   let clippedSamples = 0;
@@ -314,6 +319,7 @@ export async function renderMixdownDetailed(
 
   return {
     wav: encodeWav([ch0, ch1], sampleRate),
+    peakReductionDb,
     peak,
     peakDb: linearToDb(peak),
     rmsDb: linearToDb(rms),

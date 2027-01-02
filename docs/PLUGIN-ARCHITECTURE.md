@@ -34,10 +34,13 @@ Read [Instruments and vocals](INSTRUMENTS-AND-VOCALS.md) for the saved fields an
    - **Group Bus:** `groupInput` → optional `buildPluginChain` → `groupPostInsert` → `groupFader` → `groupPanner` → `groupMuteGate` → `masterInput`.
    - **Shared Room Return:** `roomInput` → `120 Hz` HPF → `9500 Hz` LPF → single `ConvolverNode` (`1.6 s` stereo IR) → `roomFader` → `roomPanner` → `roomMuteGate` → `masterInput`.
    - **Shared Delay Return:** `delayInput` → `180 Hz` HPF → tempo-synced `DelayNode` + `5500 Hz` feedback LPF (`0.35` feedback) → `delayFader` → `delayPanner` → `delayMuteGate` → `masterInput`.
-   - **Master Bus:** `masterInput` → `masterGain` (`0.8 * dbToLinear(gainDb)`) → optional `masterComp` (`-3 dB`, `8:1`, crossfaded dry/wet) → `masterOut` → `ctx.destination`.
+   - **Master Bus:** `masterInput` → `masterGain` (`0.8 * dbToLinear(gainDb)`) → optional `masterComp` (`-3 dB`, `8:1`, full-scale sample guard on the wet branch, crossfaded dry/wet) → `masterOut` → `ctx.destination`.
+
+The transport and offline renderer use the same `delaySync.ts` clock. A synchronized insert exposes its current `syncedDelay` control. Channel strips and groups can have both a legacy send and an extended delay. The shared return participates even if the project has no automation lanes. Each lag equals the elapsed time over the preceding subdivision. Schedule ramps at both ends of every tempo crossing, including when the delayed read head reaches the change. Free-time delays do not register. Keep the existing two-second node capacity.
 
 ### 1.2 Trace B — Offline WAV & Stem Export
 - **WAV (`app/src/audio/wav.ts:117-202`):** `renderMixdownDetailed()` creates one ephemeral `OfflineAudioContext(2, totalFrames, sampleRate)` (`44100` or `48000 Hz`), instantiates `WebAudioSink`, calls `syncProject(p)` and `scheduleAutomationWindow(p, tempo, startTick, endTick, startTick, 0)`, schedules all non-click events in one loop anchored at `t = 0`, awaits `startRendering()`, computes peak/RMS/clipping metrics, calls `sink.dispose()`, and encodes 16-bit PCM WAV.
+- **Protected WAV** uses `protectPeaks: true` on `renderMixdownDetailed`. After rendering, `exportPeak.ts` checks each original sample and three intermediate phases with a 32-tap Blackman-windowed sinc. It applies one stereo-linked gain with a PCM16 rounding allowance before telemetry and encoding. The reported `peakDb` remains a sample peak and `peakReductionDb` reports the gain trim. This optional offline estimate is separate from live sample limiting.
 - **Stems (`app/src/audio/stems.ts:75-165`):** Renders one `OfflineAudioContext` per selected track (soloing only that track, muting others). When `!includeEffects`, strips `t.fx`, `t.plugins`, `t.sends`, and `mixer.group.fx`, and disables returns and master nonlinear dynamics.
 - **Differences vs Real-Time:**
   - `StereoMeterTap` skips `ChannelSplitterNode` and `AnalyserNode` allocation offline (`mixGraph.ts:158-161`).

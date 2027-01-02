@@ -57,7 +57,8 @@ import {
   scheduleAutomationOnParam,
   syncedDelaySeconds,
 } from "./automation.ts";
-import type { TempoMap } from "./tempo.ts";
+import { TempoMap } from "./tempo.ts";
+import { delayWindow, type SyncedDelay } from "./delaySync.ts";
 
 export const LEGACY_MASTER_HEADROOM = 0.8;
 
@@ -236,11 +237,10 @@ function setParamSmooth(param: AudioParam, value: number, now: number, isOffline
   }
 }
 
-function fxTopologySignature(fx: Effects | undefined, bpm: number): string {
+function fxTopologySignature(fx: Effects | undefined): string {
   if (!fx) return "empty";
-  const roundedBpm = fx.delaySync ? Math.round(bpm * 10) : 0;
   const irVer = fx.cabModel === "custom-ir" && fx.cabIrAssetId ? getCabinetIrCacheVersion() : 0;
-  return JSON.stringify({ ...fx, _bpm: roundedBpm, _irVer: irVer });
+  return JSON.stringify({ ...fx, _irVer: irVer });
 }
 
 const sendAutomation = [
@@ -255,6 +255,7 @@ function sendGain(level: number): number {
 export class TrackMixChannel {
   readonly trackId: string;
   readonly input: GainNode;
+  private stripBpm: number;
   private readonly tunerGate: GainNode;
   readonly inputTrim: GainNode;
   readonly postInsert: GainNode;
@@ -345,7 +346,8 @@ export class TrackMixChannel {
     this.wetGain.connect(this.postInsert);
 
     const bpm = initial.bpm ?? 120;
-    this.fxSig = fxTopologySignature(initial.fx, bpm);
+    this.stripBpm = bpm;
+    this.fxSig = fxTopologySignature(initial.fx);
     const pool = initial.offlineReverb;
     const strip = pool && "strip" in pool ? pool.strip : undefined;
     const pedal = pool && "pedal" in pool ? pool.pedal : undefined;
@@ -466,7 +468,7 @@ export class TrackMixChannel {
     }
 
     // Rebuild insert chain ONLY when FX settings actually changed
-    const nextSig = fxTopologySignature(track.fx, bpm);
+    const nextSig = fxTopologySignature(track.fx);
     if (nextSig !== this.fxSig) {
       this.fxSig = nextSig;
       this.chain.disconnect();
@@ -479,6 +481,10 @@ export class TrackMixChannel {
         bpm,
         { irBuffers: this.irBuffers },
       );
+    }
+    if (this.stripBpm !== bpm) {
+      this.stripBpm = bpm;
+      for (const { param, division } of this.chain.syncedDelays) setParamSmooth(param, syncedDelaySeconds(bpm, division), now, this.isOffline);
     }
     // Update extensible insert devices in place (rebuilds only this track on add/remove/reorder)
     this.deviceChain.syncInstances(track.plugins, bpm, track.fx?.calibratedDSP === true);
@@ -507,6 +513,14 @@ export class TrackMixChannel {
 
   get cabinetIrFallback(): boolean {
     return this.chain.cabinetIrFallback;
+  }
+
+  forEachSyncedDelay(visit: (delay: SyncedDelay) => void): void {
+    for (const delay of this.chain.syncedDelays) visit(delay);
+    for (const proc of this.deviceChain.getProcessors()) {
+      const delay = proc.syncedDelay;
+      if (delay) visit(delay);
+    }
   }
 
   getPluginChainHost(): DeviceChainHost {
@@ -685,6 +699,7 @@ export class MixGraph {
   // Shared Delay Return (1 tempo-synced DelayNode per context)
   private delayHpf: BiquadFilterNode;
   private delayLpf: BiquadFilterNode;
+  private sharedDivision?: SyncedDelay["division"];
   private delayNode: DelayNode;
   private delayFeedback: GainNode;
   private delayFader: GainNode;
@@ -695,6 +710,7 @@ export class MixGraph {
   // Master bus
   readonly masterGain: GainNode;
   private masterComp: DynamicsCompressorNode | null = null;
+  private masterGuard: WaveShaperNode | null = null;
   private masterLimiterDry: GainNode;
   private masterLimiterWet: GainNode;
   private masterLimiterOn = true;
@@ -741,7 +757,13 @@ export class MixGraph {
       comp.release.value = 0.15;
       this.masterComp = comp;
       this.masterGain.connect(comp);
-      comp.connect(this.masterLimiterWet);
+      // A finite attack leaves transients above full scale. Guard the wet
+      // branch only. Bypass and linear stem summing must remain unrestricted.
+      const guard = this.masterGuard = ctx.createWaveShaper();
+      guard.curve = new Float32Array([-1, 0, 1]);
+      guard.oversample = "none";
+      comp.connect(guard);
+      guard.connect(this.masterLimiterWet);
       this.masterLimiterWet.connect(this.masterOut);
       this.masterLimiterDry.gain.setValueAtTime(0, now);
       this.masterLimiterWet.gain.setValueAtTime(1, now);
@@ -908,6 +930,7 @@ export class MixGraph {
   syncProject(project: Project, bpmOverride?: number, staticBounce = false): void {
     if (this.disposed) return;
     const bpm = bpmOverride ?? project.tempoMap[0]?.bpm ?? 120;
+    const tempoChanged = bpm !== this.currentBpm;
     this.currentBpm = bpm;
     const now = this.ctx.currentTime;
     const defaults = defaultProjectMixer();
@@ -922,7 +945,7 @@ export class MixGraph {
     setParamSmooth(this.groupFader.gain, dbToLinear(grp.gainDb), now, this.isOffline);
     if ("pan" in this.groupPanner) setParamSmooth(this.groupPanner.pan, Math.max(-1, Math.min(1, grp.pan)), now, this.isOffline);
     setParamSmooth(this.groupMuteGate.gain, aud.groupAudible ? 1 : 0, now, this.isOffline);
-    const grpSig = fxTopologySignature(grp.fx, bpm);
+    const grpSig = fxTopologySignature(grp.fx);
     if (grpSig !== this.groupFxSig) {
       this.groupFxSig = grpSig;
       this.groupChain?.disconnect();
@@ -932,6 +955,12 @@ export class MixGraph {
         this.groupChain = buildPluginChain(this.ctx, this.groupInput, this.groupPostInsert, grp.fx as Record<string, number | string | boolean | undefined>, impulse, bpm, { irBuffers: this.irBuffers });
       } else {
         this.groupInput.connect(this.groupPostInsert);
+      }
+    }
+
+    if (tempoChanged) {
+      for (const { param, division } of this.groupChain?.syncedDelays ?? []) {
+        setParamSmooth(param, syncedDelaySeconds(bpm, division), now, this.isOffline);
       }
     }
 
@@ -948,10 +977,14 @@ export class MixGraph {
     setParamSmooth(this.delayFader.gain, dbToLinear(dly.gainDb), now, this.isOffline);
     if ("pan" in this.delayPanner) setParamSmooth(this.delayPanner.pan, Math.max(-1, Math.min(1, dly.pan)), now, this.isOffline);
     setParamSmooth(this.delayMuteGate.gain, this.includeReturns && aud.delayAudible ? 1 : 0, now, this.isOffline);
-    const dlyTime = dly.fx?.delaySync === false && typeof dly.fx.delayTime === "number"
-      ? Math.max(0.05, Math.min(0.8, dly.fx.delayTime))
-      : syncedDelaySeconds(bpm, dly.fx?.delayDivision ?? "1/8");
-    setParamSmooth(this.delayNode.delayTime, dlyTime, now, this.isOffline);
+    const previousDivision = this.sharedDivision;
+    this.sharedDivision = dly.fx?.delaySync === false ? undefined : dly.fx?.delayDivision ?? "1/8";
+    if (!this.sharedDivision || tempoChanged || previousDivision !== this.sharedDivision) {
+      const dlyTime = this.sharedDivision
+        ? syncedDelaySeconds(bpm, this.sharedDivision)
+        : Math.max(0.05, Math.min(0.8, dly.fx?.delayTime ?? 0.32));
+      setParamSmooth(this.delayNode.delayTime, dlyTime, now, this.isOffline);
+    }
     const fb = typeof dly.fx?.delayFeedback === "number" ? Math.max(0, Math.min(0.75, dly.fx.delayFeedback)) : 0.35;
     setParamSmooth(this.delayFeedback.gain, fb, now, this.isOffline);
 
@@ -1050,6 +1083,12 @@ export class MixGraph {
     }
   }
 
+  private forEachSyncedDelay(visit: (delay: SyncedDelay) => void): void {
+    if (this.sharedDivision) visit({ param: this.delayNode.delayTime, division: this.sharedDivision });
+    for (const delay of this.groupChain?.syncedDelays ?? []) visit(delay);
+    for (const ch of this.channels.values()) ch.forEachSyncedDelay(visit);
+  }
+
   /** Schedules AudioParam automation for every track over [windowStartTick, windowEndTick]. */
   scheduleAutomationWindow(
     project: Project,
@@ -1062,7 +1101,8 @@ export class MixGraph {
     if (this.disposed) return;
     // A playing seek retires all channels before scheduling its first window.
     // Recreate complete strips before automation or events request fallback strips.
-    if (project.tracks.some((track) => !this.channels.has(track.id))) this.syncProject(project);
+    if (project.tracks.some((track) => !this.channels.has(track.id))) this.syncProject(project, tempo.bpmAt(windowStartTick));
+    this.forEachSyncedDelay(delayWindow(tempo, windowStartTick, windowEndTick, anchorTick, anchorTime));
     for (const track of project.tracks) {
       if (!track.automation?.length) continue;
       const ch = this.channels.get(track.id);
@@ -1075,6 +1115,8 @@ export class MixGraph {
   applyAutomationAtTick(project: Project, tick: number): void {
     if (this.disposed) return;
     const now = this.ctx.currentTime;
+    const tempo = new TempoMap(project.tempoMap);
+    this.forEachSyncedDelay(delayWindow(tempo, tick, tick, tick, now));
     for (const track of project.tracks) {
       if (!track.automation?.length) continue;
       const ch = this.channels.get(track.id);
@@ -1135,6 +1177,7 @@ export class MixGraph {
 
   /** Keep prepared worklets and their input connections alive across transport resets. */
   resetTrackChannels(delayDisconnectMs = 0, instrumentTracks?: ReadonlySet<string>): void {
+    this.forEachSyncedDelay(({ param }) => param.cancelScheduledValues(this.ctx.currentTime));
     const retired: TrackMixChannel[] = [];
     for (const [id, channel] of this.channels) {
       const chain = channel.getPluginChainHost();
@@ -1173,7 +1216,7 @@ export class MixGraph {
       this.groupInput, this.groupPostInsert, this.groupFader, this.groupPanner, this.groupMuteGate,
       this.roomSendInput, this.roomHpf, this.roomLpf, this.roomConvolver, this.roomFader, this.roomPanner, this.roomMuteGate,
       this.delayInput, this.delayHpf, this.delayLpf, this.delayNode, this.delayFeedback, this.delayFader, this.delayPanner, this.delayMuteGate,
-      this.masterInput, this.masterGain, this.masterComp, this.masterLimiterDry, this.masterLimiterWet, this.masterOut,
+      this.masterInput, this.masterGain, this.masterComp, this.masterGuard, this.masterLimiterDry, this.masterLimiterWet, this.masterOut,
     ]) {
       try { n?.disconnect(); } catch {}
     }

@@ -234,7 +234,17 @@ export function dynamicsGraph(host: DeviceHostContext, initial: PluginInstance, 
       },
     };
   }
-  return { input, wet, compressor, bind, gain, own, shape, values, finish };
+  // Derive both reciprocal gains from a single control in dB. Smoothing
+  // opposite linear gains independently boosts even signals far below threshold.
+  function ceilingGains(normalize: GainNode, restore: GainNode) {
+    const control = own(ctx.createConstantSource());
+    sources.push(control);
+    bind("ceiling", control.offset, db => -db / 12);
+    control.connect(shape(v => dbToGain(12 * v), 2049)).connect(normalize.gain);
+    control.connect(shape(v => dbToGain(-12 * v), 2049)).connect(restore.gain);
+    control.start();
+  }
+  return { input, wet, compressor, bind, gain, own, shape, values, finish, ceilingGains };
 }
 
 const satCompCache = new Map<number, number>();
@@ -489,15 +499,14 @@ export const MIX_LIMITER_DEFINITION: DeviceDefinition = {
   parameters: MIX_LIMITER_PARAMS,
   createProcessor(host: DeviceHostContext, initialState: PluginInstance): DeviceProcessor {
     const g = dynamicsGraph(host, initialState, MIX_LIMITER_DEFINITION);
-    const drive = g.gain(), normalize = g.gain(), restore = g.gain();
+    const drive = g.gain(), normalize = g.gain(0), restore = g.gain(0);
     g.bind("drive", drive.gain, dbToGain, true);
-    g.bind("ceiling", normalize.gain, v => dbToGain(-v), true);
-    g.bind("ceiling", restore.gain, dbToGain, true);
+    g.ceilingGains(normalize, restore);
     // Sample-peak guard clamps the normalized transient immediately, while the
     // envelope stage handles sustained peaks. No lookahead or oversampling.
     const guard = g.shape(x => x);
     g.input.connect(drive);
-    g.compressor(drive, "ceiling", 20, .001, "release", 0, { meter: true })
+    g.compressor(drive, "ceiling", 20, .006, "release", 0, { meter: true, threshold: v => v - 0.5 })
       .connect(normalize).connect(guard).connect(restore).connect(g.wet);
     return g.finish(0);
   },

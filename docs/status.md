@@ -1,5 +1,16 @@
 # Current handoff
 
+## CP12 limiter, tempo sync and accessibility
+
+`fix/cp12-limiter-tempo-access` builds on [PR #27](https://github.com/lukasbr3205/Songwriting-Studio/pull/27) at `0405cddaf153429a7d9fe72e6bc36675f9f24ca3`. No merge or deployment.
+
+- **Limiter (M16)** — The existing insert already enforced its sample ceiling. In the synthetic 100 Hz, amplitude 2 test, the ratio of residual RMS to fundamental RMS fell from 10.99% to 0.82% after smoothing the detector over 6 ms and lowering its threshold by 0.5 dB. The sample guard still catches transients immediately. A 0 to −12 dB ceiling edit used to raise a quiet 0.05 peak to 0.0774. The reciprocal gains now share one control and keep the peak at 0.05. Saved limiter settings are unchanged, but loud material can sound different.
+- The enabled master safety limiter now bounds its wet samples at full scale. A test impulse peaked at 1.0 with the limiter on and 6.4 with it off or bypassed for linear stems. Live limiting has no inter-sample guarantee.
+- **File → Export protected WAV** estimates the final stereo peak at 4× and lowers both channels equally only when required. A quarter-sample-rate sine at 45° phase measured 0 dBTP in the regular export and about −1.002 dBTP in the protected file using an independent quadrature measurement. Both had 36,000 frames and 2:1 channel balance. This is a finite-filter estimate, with no codec guarantee. Regular WAV export and stems do not run the extra stage.
+- **Tempo (M23)** — Shared, group, strip, extended and insert delays follow tempo changes during playback and export without rebuilding the strip. For a 120 → 90 BPM change half a beat after an impulse, the quarter-note echo moved from frame 24,000 to 28,000 at 48 kHz. The insert and shared return filters shift the peak by one and two samples respectively. Full and split windows agreed. The fixed 200 ms insert stayed at frame 9,601. Long divisions still cap at two seconds.
+- **Accessibility (M25–M32)** — Adjusted tab, instrument, meter, melody and mobile save colors, chord labels, reduced motion and timeline badges. Moved Snap next to Clip and kept the toolbar scrollable. The 44 px Snap target passed edge hit tests, emulated taps and keyboard type-ahead at 320 and 390 px. The first clip begins at y=320 at 390 px. FX tabs precede preset controls, stay visible on desktop scroll and pass a hit test before scrolling at 1280×720. Active tab text measured 7.12:1 in dark and 6.51:1 in light.
+- TypeScript, 518 automated tests, production compilation and 66 distinct Chrome suites passed across the integration pass. After `npm run build` and `npm run preview`, run `node scripts/browser-limiter-tempo.mjs` (optionally append `webkit`) and `node scripts/browser-studio-access.mjs`. These use synthetic audio, actual WAV downloads and browser interactions. Physical devices, VoiceOver, Safari and Firefox remain unverified. Follow up separately on sampler loop crossfade levels, transient processing, initial load cost and live legacy strip rebuilds (M15, M21, M22, M24).
+
 ## CP12 instrument reliability
 
 `fix/cp12-instrument-reliability` builds on [PR #26](https://github.com/lukasbr3205/Songwriting-Studio/pull/26) at `18f57fd72f0d8bcaf1303afa3e78be61ea158074`. No merge or deployment.
