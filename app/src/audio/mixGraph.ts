@@ -255,6 +255,7 @@ function sendGain(level: number): number {
 export class TrackMixChannel {
   readonly trackId: string;
   readonly input: GainNode;
+  private readonly tunerGate: GainNode;
   readonly inputTrim: GainNode;
   readonly postInsert: GainNode;
   readonly fader: GainNode;
@@ -319,6 +320,7 @@ export class TrackMixChannel {
     this.isOffline = typeof OfflineAudioContext !== "undefined" && ctx instanceof OfflineAudioContext;
 
     this.input = ctx.createGain();
+    this.tunerGate = ctx.createGain();
     this.inputTrim = ctx.createGain();
     this.wetBus = ctx.createGain();
     this.wetGain = ctx.createGain();
@@ -335,8 +337,9 @@ export class TrackMixChannel {
     this.sendDelayPost = ctx.createGain();
 
     // Wire fixed structural path:
-    // input -> inputTrim -> [dryBypass | pluginChain -> wetGain] -> postInsert -> fader -> panner -> postPan -> muteGate -> dest
-    this.input.connect(this.inputTrim);
+    // input -> tunerGate -> inputTrim -> [dryBypass | pluginChain -> wetGain] -> postInsert -> fader -> panner -> postPan -> muteGate -> dest
+    this.input.connect(this.tunerGate);
+    this.tunerGate.connect(this.inputTrim);
     this.inputTrim.connect(this.dryBypass);
     this.dryBypass.connect(this.postInsert);
     this.wetGain.connect(this.postInsert);
@@ -594,6 +597,13 @@ export class TrackMixChannel {
     }
   }
 
+  /** Keep the pre-strip tuner listening without touching trim automation or rewiring audio. */
+  setTunerMuted(muted: boolean): void {
+    if (this.disconnected) return;
+    // This dedicated parameter has no scheduled automation to cancel.
+    this.tunerGate.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.008);
+  }
+
   readMeter(): StereoMeterReading {
     if (this.disconnected) return SILENT_METER;
     if (this.fxBypassed) return this.meter.read(0);
@@ -621,7 +631,7 @@ export class TrackMixChannel {
     this.chain.disconnect();
     this.meter.disconnect();
     for (const n of [
-      this.input, this.inputTrim, this.wetBus, this.wetGain, this.dryBypass,
+      this.input, this.tunerGate, this.inputTrim, this.wetBus, this.wetGain, this.dryBypass,
       this.postInsert, this.fader, this.panner, this.postPan, this.muteGate,
       this.sendRoomPre, this.sendRoomPost, this.sendDelayPre, this.sendDelayPost,
     ]) {

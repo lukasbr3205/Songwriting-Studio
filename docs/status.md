@@ -1,5 +1,16 @@
 # Current handoff
 
+## CP12 instrument reliability
+
+`fix/cp12-instrument-reliability` builds on [PR #26](https://github.com/lukasbr3205/Songwriting-Studio/pull/26) at `18f57fd72f0d8bcaf1303afa3e78be61ea158074`. No merge or deployment.
+
+- **M14** — A shared choke group now treats a velocity blend as one hit in the direct sampler API. Two identical layers at velocity 64/127 produced 47.5% of a single hit's level on PR #26 and 100% after the fix. The transport already handled choking separately.
+- **M18** — The first overdub playback started at 0.2 in the constant-signal test. It now starts and wraps at zero. The looper applies its 3 ms edge fade to the sum on playback and export and leaves the original layers intact. The pedalboard's output mute uses an independent gain stage with an 8 ms time constant. The pre-strip tuner remains live.
+- **M19** — Live input, pedalboard and tuner taps size their analysis windows for the audio context. At 96 kHz the tap now uses 4,096 frames and measured 82.4069 Hz for guitar E2. The old 2,048-frame tap returned no note. The default detector range remains 60–1,200 Hz. Custom lower limits require a matching analysis window.
+- **M20** — Cabinet IR downsampling uses a windowed sinc filter with silence outside the original impulse. A 30 kHz probe at 96 kHz folded at −2.69 dB and 0 dB on PR #26. The residual measured −95.59 dB at 44.1 kHz and −96.68 dB at 48 kHz, excluding boundary transients. The 1 kHz level changed by less than 0.01 dB. Same-rate and upsampling behavior is unchanged. Previously imported high-rate cabinets can sound different when converted.
+- Separate checks at 192 kHz preserved the one-second impulse length at both output rates. A 30 kHz input folded below −95 dB in both cases. A synthetic E2 with a stronger second and third harmonic read within 0.01 cents from 44.1 through 192 kHz.
+- TypeScript, 511 automated tests, the production build and all 64 Chrome suites passed. Run `npm run build`, start `npm run preview`, then run `node scripts/browser-instrument-reliability.mjs` or append `webkit` or `firefox`. Chrome and Playwright WebKit 27.2 passed the synthetic signal and pedalboard checks. Firefox failed before page load with “Could not find profile folder” even with a fresh profile. Physical input, hardware latency and Safari remain unverified.
+
 ## CP12 repeatability and low-latency distortion
 
 `fix/cp12-render-consistency` builds on [PR #25](https://github.com/lukasbr3205/Songwriting-Studio/pull/25) at `5d19581ea77d1cec2292c71efffbca242c799893`. No merge or deployment.

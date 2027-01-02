@@ -206,11 +206,98 @@ export function parseWavIr(buffer: ArrayBuffer | Uint8Array): IrParseResult {
   };
 }
 
-/** Linear-interpolation resampler for bounded IR buffers. */
+const DOWNSAMPLE_CUTOFF_SCALE = 0.45; // 21.6 kHz @ 48 kHz, 19.845 kHz @ 44.1 kHz
+const DOWNSAMPLE_TAPS_PER_RATIO = 16; // Half-width = 16 * ratio (e.g. 32 @ 2x)
+const DOWNSAMPLE_MIN_HALF_WIDTH = 16;
+const MAX_DOWNSAMPLE_HALF_WIDTH = 256;
+const MAX_PHASE_CACHE = 256;
+const MAX_PHASE_TABLE_FLOATS = 32768;
+
+function gcd(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
+function blackmanSincWeight(d: number, twoFc: number, halfWidth: number): number {
+  if (Math.abs(d) >= halfWidth) return 0;
+  const x = Math.PI * twoFc * d;
+  const sinc = Math.abs(x) < 1e-9 ? 1 : Math.sin(x) / x;
+  const c = Math.cos((Math.PI * d) / halfWidth);
+  const window = 0.42 + 0.5 * c + 0.08 * (2 * c * c - 1);
+  return sinc * window;
+}
+
+function downsampleWindowedSinc(
+  src: Float32Array,
+  fromRate: number,
+  toRate: number,
+  outLen: number,
+): Float32Array {
+  const ratio = fromRate / toRate;
+  const halfWidth = Math.min(
+    MAX_DOWNSAMPLE_HALF_WIDTH,
+    Math.max(DOWNSAMPLE_MIN_HALF_WIDTH, Math.ceil(DOWNSAMPLE_TAPS_PER_RATIO * ratio)),
+  );
+  const tapCount = halfWidth * 2 + 1;
+  const twoFc = (2 * DOWNSAMPLE_CUTOFF_SCALE) / ratio;
+  const out = new Float32Array(outLen);
+  const srcLen = src.length;
+
+  const canCache = Number.isInteger(fromRate) && Number.isInteger(toRate);
+  const g = canCache ? gcd(fromRate, toRate) : 0;
+  const stepNum = canCache ? fromRate / g : 0;
+  const stepDen = canCache ? toRate / g : 0;
+  const useCache = canCache && stepDen <= MAX_PHASE_CACHE && stepDen * tapCount <= MAX_PHASE_TABLE_FLOATS;
+  const phases: (Float64Array | undefined)[] | null = useCache ? new Array(stepDen) : null;
+
+  // Normalize the full filter, even at frame zero. Cabinet IRs have silence
+  // outside their bounds. Renormalizing a partial kernel boosts the earlier
+  // channel of a stereo pair when its onset coincides with the trim point.
+  const scratch = new Float64Array(tapCount);
+  for (let i = 0; i < outLen; i++) {
+    const index = phases ? Math.floor(i * stepNum / stepDen) : Math.floor(i * ratio);
+    const phase = phases ? (i * stepNum) % stepDen : 0;
+    let kernel = phases?.[phase];
+    if (!kernel) {
+      const frac = phases ? phase / stepDen : i * ratio - index;
+      kernel = phases ? new Float64Array(tapCount) : scratch;
+      let sum = 0;
+      for (let m = 0; m < tapCount; m++) {
+        kernel[m] = blackmanSincWeight(m - halfWidth - frac, twoFc, halfWidth);
+        sum += kernel[m];
+      }
+      for (let m = 0; m < tapCount; m++) kernel[m] /= sum;
+      if (phases) phases[phase] = kernel;
+    }
+    const base = index - halfWidth;
+    const end = Math.min(tapCount, srcLen - base);
+    let acc = 0;
+    for (let m = Math.max(0, -base); m < end; m++) acc += src[base + m] * kernel[m];
+    out[i] = acc;
+  }
+  return out;
+}
+
+/**
+ * Bounded resampler for IR buffers.
+ * Uses zero-phase Blackman-windowed sinc when downsampling and linear interpolation when upsampling.
+ */
 export function resampleChannel(src: Float32Array, fromRate: number, toRate: number): Float32Array {
   if (fromRate === toRate || src.length <= 1) return src.slice();
+  if (!(fromRate > 0 && toRate > 0 && Number.isFinite(fromRate) && Number.isFinite(toRate))) {
+    return src.slice();
+  }
   const ratio = fromRate / toRate;
   const outLen = Math.max(1, Math.min(Math.round(src.length / ratio), Math.floor(MAX_IR_SECONDS * toRate)));
+  if (toRate < fromRate) {
+    return downsampleWindowedSinc(src, fromRate, toRate, outLen);
+  }
   const out = new Float32Array(outLen);
   for (let i = 0; i < outLen; i++) {
     const idx = i * ratio;
@@ -268,7 +355,9 @@ export function prepareIrData(decoded: DecodedIrData, options: IrPrepareOptions 
   }
 
   // 3. Resample to target rate
-  working = working.map((ch) => resampleChannel(ch, decoded.sampleRate, targetRate));
+  if (decoded.sampleRate !== targetRate) {
+    working = working.map((ch) => resampleChannel(ch, decoded.sampleRate, targetRate));
+  }
 
   // 4. Measure energy & optional energy normalization (target unit convolution energy ~0.45)
   let sumSq = 0;
@@ -436,13 +525,19 @@ export function resolveCabinetIrBuffer(
   function matchRate(buffer: AudioBuffer): AudioBuffer | undefined {
     if ((buffer.numberOfChannels !== 1 && buffer.numberOfChannels !== 2) ||
         !(buffer.sampleRate >= MIN_IR_SAMPLE_RATE && buffer.sampleRate <= MAX_IR_SAMPLE_RATE) ||
+        !(ctx.sampleRate >= MIN_IR_SAMPLE_RATE && ctx.sampleRate <= MAX_IR_SAMPLE_RATE) ||
         !(buffer.length > 0 && buffer.length / buffer.sampleRate <= MAX_IR_SECONDS + 0.001)) return undefined;
+    const sameRate = buffer.sampleRate === ctx.sampleRate;
     let hasEnergy = false;
     const data: Float32Array[] = [];
     for (let i = 0; i < buffer.numberOfChannels; i++) {
       const channel = buffer.getChannelData(i);
-      const samples = buffer.sampleRate === ctx.sampleRate ? channel :
-        resampleChannel(channel, buffer.sampleRate, ctx.sampleRate);
+      for (let j = 0; j < channel.length; j++) {
+        if (!Number.isFinite(channel[j])) return undefined;
+        if (sameRate && Math.abs(channel[j]) > 1e-7) hasEnergy = true;
+      }
+      if (sameRate) continue;
+      const samples = resampleChannel(channel, buffer.sampleRate, ctx.sampleRate);
       for (let j = 0; j < samples.length; j++) {
         if (!Number.isFinite(samples[j])) return undefined;
         if (Math.abs(samples[j]) > 1e-7) hasEnergy = true;
@@ -450,7 +545,7 @@ export function resolveCabinetIrBuffer(
       data.push(samples);
     }
     if (!hasEnergy) return undefined;
-    if (buffer.sampleRate === ctx.sampleRate) return buffer;
+    if (sameRate) return buffer;
     const output = ctx.createBuffer(data.length, data[0].length, ctx.sampleRate);
     data.forEach((samples, i) => output.getChannelData(i).set(samples));
     return output;

@@ -190,7 +190,6 @@ export class TransportLooper {
         this.currentPhaseFrame = 0;
         wrapped = true;
         if (this.state === "recording") {
-          this.applyEdgeCrossfade(target);
           this.state = "playing";
           break;
         }
@@ -217,16 +216,12 @@ export class TransportLooper {
 
   play(): void {
     if (this.layers.length > 0) {
-      if (this.state === "overdubbing") this.applyEdgeCrossfade(this.layers[this.layers.length - 1]);
       this.state = "playing";
     }
   }
 
   stop(): void {
     if (this.layers.length > 0) {
-      if (this.state === "recording" || this.state === "overdubbing") {
-        this.applyEdgeCrossfade(this.layers[this.layers.length - 1]);
-      }
       this.state = "stopped";
     } else {
       this.state = "empty";
@@ -272,8 +267,10 @@ export class TransportLooper {
         }
       }
     }
+    // Keep raw layers intact so previews, playback and exports fade exactly once.
+    const fadeSamples = this.edgeFadeSamples();
     for (const channel of out) {
-      for (let i = 0; i < channel.length; i++) channel[i] = Math.max(-1, Math.min(1, channel[i]));
+      for (let i = 0; i < channel.length; i++) channel[i] = Math.max(-1, Math.min(1, channel[i] * this.edgeFadeGain(i, fadeSamples)));
     }
     return out;
   }
@@ -284,13 +281,15 @@ export class TransportLooper {
     if ((this.state !== "playing" && this.state !== "overdubbing") || this.layers.length === 0 || this.loopFrames <= 0) {
       return { channels: out, wraps: 0, phaseFrame: this.currentPhaseFrame };
     }
+    const fadeSamples = this.edgeFadeSamples();
     let wraps = 0;
     for (let i = 0; i < frames; i++) {
       const idx = this.currentPhaseFrame;
+      const gain = this.edgeFadeGain(idx, fadeSamples);
       for (let ch = 0; ch < this.channels; ch++) {
         let value = 0;
         for (const layer of this.layers) value += layer[ch][idx];
-        out[ch][i] = Math.max(-1, Math.min(1, value));
+        out[ch][i] = Math.max(-1, Math.min(1, value * gain));
       }
       this.currentPhaseFrame += 1;
       if (this.currentPhaseFrame >= this.loopFrames) {
@@ -324,15 +323,15 @@ export class TransportLooper {
     };
   }
 
-  private applyEdgeCrossfade(layer: Float32Array[]): void {
-    const fadeSamples = Math.min(Math.floor(this.sampleRate * 0.003), Math.floor(this.loopFrames / 8));
-    if (fadeSamples <= 1) return;
-    for (const ch of layer) {
-      for (let i = 0; i < fadeSamples; i++) {
-        const g = i / fadeSamples;
-        ch[i] *= g;
-        ch[this.loopFrames - 1 - i] *= g;
-      }
-    }
+  private edgeFadeSamples(): number {
+    return Math.min(Math.floor(this.sampleRate * 0.003), Math.floor(this.loopFrames / 8));
+  }
+
+  private edgeFadeGain(frame: number, fadeSamples: number): number {
+    if (fadeSamples <= 1) return 1;
+    if (frame < fadeSamples) return frame / fadeSamples;
+    const fromEnd = this.loopFrames - 1 - frame;
+    if (fromEnd < fadeSamples) return fromEnd / fadeSamples;
+    return 1;
   }
 }

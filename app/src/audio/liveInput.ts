@@ -1,6 +1,8 @@
 // Live Input Rig: manages an active plugged-in guitar or microphone session
 // with raw/mic capture constraints, gain staging, metering/tuner buffer, and click-free monitoring.
 
+import { tunerAnalyserFftSize } from "./tuner.ts";
+
 export type InputMode = "instrument" | "microphone";
 export type MonitorMode = "off" | "dry" | "fx";
 type MonitorEffects = Record<string, number | string | boolean | undefined>;
@@ -112,7 +114,7 @@ export interface LiveInputSessionOptions {
   audioContext?: AudioContext;
   /** Optional custom FX chain builder (e.g. from plugins.ts). Falls back to a local Biquad/WaveShaper chain. */
   buildFxChain?: BuildFxChain;
-  /** Analyser FFT size (power of 2, default 2048 for accurate low-string pitch detection). */
+  /** Optional analyser size. By default the window scales with the actual input sample rate. */
   analyserFftSize?: number;
 }
 
@@ -313,7 +315,7 @@ export class LiveInputSession {
   private readonly onInputEnded?: () => void;
   private readonly externalContext?: AudioContext;
   private readonly buildFxChain?: BuildFxChain;
-  private readonly analyserFftSize: number;
+  private readonly analyserFftSize?: number;
 
   private ctx?: AudioContext;
   private ownsContext = false;
@@ -340,8 +342,8 @@ export class LiveInputSession {
     this.onInputEnded = options.onInputEnded;
     this.externalContext = options.audioContext;
     this.buildFxChain = options.buildFxChain;
-    this.analyserFftSize = normalizeFftSize(options.analyserFftSize);
-    this.meterBuffer = new Float32Array(this.analyserFftSize);
+    this.analyserFftSize = options.analyserFftSize === undefined ? undefined : normalizeFftSize(options.analyserFftSize);
+    this.meterBuffer = new Float32Array(this.analyserFftSize ?? 2048);
   }
 
   async open(config: LiveInputConfig): Promise<{ sampleRate: number; deviceLabel: string; granted: GrantedInputInfo; latency: LatencyDisclosure }> {
@@ -392,7 +394,7 @@ export class LiveInputSession {
       const source = ctx.createMediaStreamSource(stream);
       const inputGain = ctx.createGain();
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = this.analyserFftSize;
+      analyser.fftSize = this.analyserFftSize ?? tunerAnalyserFftSize(ctx.sampleRate);
       analyser.smoothingTimeConstant = 0;
 
       source.connect(inputGain);

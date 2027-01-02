@@ -2,7 +2,7 @@ import type { Project, Track } from "../storage/project.ts";
 import { projectEventProvider } from "./events.ts";
 import { TransportLooper, computeLoopSpan, MAX_LOOP_SECONDS } from "./looper.ts";
 import { TempoMap, MeterMap } from "./tempo.ts";
-import { TunerTracker } from "./tuner.ts";
+import { TunerTracker, tunerAnalyserFftSize } from "./tuner.ts";
 import { WebAudioSink } from "./webAudioSink.ts";
 
 /** Capture a selected arrangement track through its actual strip and inserts.
@@ -142,13 +142,13 @@ export class TrackTools {
     if (!label) return;
     const tracker = new TunerTracker();
     const tap = sink.ctx.createAnalyser();
-    tap.fftSize = 4096;
+    tap.fftSize = Math.max(4096, tunerAnalyserFftSize(sink.sampleRate));
     const samples = new Float32Array(tap.fftSize);
     let channel: ReturnType<typeof sink.graph.ensureTrackChannel> | undefined;
     const detach = () => {
       if (!channel) return;
       try { channel.input.disconnect(tap); } catch { /* retired graph */ }
-      if (muted) channel.input.connect(channel.inputTrim);
+      if (muted) channel.setTunerMuted(false);
     };
     const read = () => {
       if (!label.isConnected) { this.releaseTuner?.(); return; }
@@ -158,7 +158,7 @@ export class TrackTools {
         channel = active;
         tracker.reset();
         active.input.connect(tap);
-        if (muted) active.input.disconnect(active.inputTrim);
+        if (muted) active.setTunerMuted(true);
       }
       if (document.hidden) return;
       tap.getFloatTimeDomainData(samples);
